@@ -14,3 +14,7 @@ __pycache__/
 *.ses
 /package-lock.json
 /backend/package-lock.json
+
+# Research PDFs and binary fixtures are fetched, not committed
+backend/app/fixtures/*.pdf
+backend/benchmarks/**/*.jpg
