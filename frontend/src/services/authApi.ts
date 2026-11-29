@@ -1,3 +1,4 @@
+import { observedFetch } from "./telemetry";
 export type SignedInUser = {
   id: string;
   email: string;
@@ -21,7 +22,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
 
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await observedFetch("auth", `${apiBaseUrl}${path}`, {
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       ...options,
@@ -64,6 +65,15 @@ export function signInWithGoogle(credential: string) {
 
 export function getCurrentUser() {
   return request<SignedInUser>("/api/v1/auth/me");
+}
+
+export async function getDemoMode() {
+  const info = await request<{ demo_mode: boolean }>("/api/v1/auth/demo");
+  return info.demo_mode === true;
+}
+
+export function enterDemo() {
+  return request<AuthenticationResponse & { paper_id: string }>("/api/v1/auth/demo", { method: "POST" });
 }
 
 export function getAdminUsers() {
