@@ -1,0 +1,92 @@
+{
+  "query": "Attention Is All You Need",
+  "results": [
+    {
+      "id": "doi:10.1201/9781003561460-19",
+      "title": "Attention Is All You Need",
+      "authors": [
+        "J. Mark Bishop",
+        "Gabriel Seiberth"
+      ],
+      "year": 2025,
+      "publication_type": "book-chapter",
+      "status": "verified_published",
+      "sources": [
+        "Crossref",
+        "OpenAlex"
+      ],
+      "venue": "Driving Intelligence: The Green Book",
+      "version_group": null
+    },
+    {
+      "id": "arxiv:1706.03762v7",
+      "title": "Attention Is All You Need",
+      "authors": [
+        "Ashish Vaswani",
+        "Noam Shazeer",
+        "Niki Parmar",
+        "Jakob Uszkoreit",
+        "Llion Jones",
+        "Aidan N. Gomez",
+        "Lukasz Kaiser",
+        "Illia Polosukhin"
+      ],
+      "year": 2017,
+      "publication_type": "preprint",
+      "status": "verified_preprint",
+      "sources": [
+        "arXiv"
+      ],
+      "venue": null,
+      "version_group": "arxiv:1706.03762"
+    },
+    {
+      "id": "doi:10.1007/978-3-031-84300-6_13",
+      "title": "Is Attention All You Need?",
+      "authors": [
+        "Patrick Mineault"
+      ],
+      "year": 2025,
+      "publication_type": "book-chapter",
+      "status": "registry_record",
+      "sources": [
+        "Crossref"
+      ],
+      "venue": "From Human Attention to Computational Attention",
+      "version_group": null
+    },
+    {
+      "id": "arxiv:2104.04692v3",
+      "title": "Not All Attention Is All You Need",
+      "authors": [
+        "Hongqiu Wu",
+        "Hai Zhao",
+        "Min Zhang"
+      ],
+      "year": 2021,
+      "publication_type": "preprint",
+      "status": "verified_preprint",
+      "sources": [
+        "arXiv"
+      ],
+      "venue": null,
+      "version_group": "arxiv:2104.04692"
+    },
+    {
+      "id": "arxiv:2501.05730v1",
+      "title": "Element-wise Attention Is All You Need",
+      "authors": [
+        "Guoxin Feng"
+      ],
+      "year": 2025,
+      "publication_type": "preprint",
+      "status": "verified_preprint",
+      "sources": [
+        "arXiv"
+      ],
+      "venue": null,
+      "version_group": "arxiv:2501.05730"
+    }
+  ],
+  "provider_errors": {}
+}

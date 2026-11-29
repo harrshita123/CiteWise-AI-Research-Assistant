@@ -1,0 +1,72 @@
+[
+  {
+    "case": "fake-doi",
+    "source": "constructed PDF, live academic providers",
+    "expected": "verification_unavailable",
+    "actual": {
+      "status": "verification_unavailable",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T16:14:29.213751+00:00"
+    },
+    "correct": true
+  },
+  {
+    "case": "wrong-publication",
+    "source": "constructed PDF, live academic providers",
+    "expected": "verification_unavailable",
+    "actual": {
+      "status": "verification_unavailable",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T16:14:32.097853+00:00"
+    },
+    "correct": true
+  },
+  {
+    "case": "nonresearch",
+    "source": "constructed PDF, live academic providers",
+    "expected": "verification_unavailable",
+    "actual": {
+      "status": "verification_unavailable",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T16:14:36.607984+00:00"
+    },
+    "correct": true
+  },
+  {
+    "case": "second-page-doi",
+    "source": "constructed PDF, live academic providers",
+    "expected": "verified_published",
+    "actual": {
+      "status": "verified_published",
+      "title": "Preferred Reporting Items for Systematic Reviews and Meta-Analyses: The PRISMA Statement",
+      "doi": "10.1371/journal.pmed.1000097",
+      "arxiv_id": null,
+      "pmid": "19621072",
+      "pmcid": "PMC2707599",
+      "evidence": {
+        "authors_matched": [
+          "David Moher"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": false,
+        "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete. PubMed publication types and linked retraction notices checked."
+      },
+      "source": "Crossref, PubMed",
+      "source_url": "https://doi.org/10.1371/journal.pmed.1000097",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-23T16:14:49.169443+00:00"
+    },
+    "correct": true
+  },
+  {
+    "case": "no-identifier",
+    "source": "constructed PDF, live academic providers",
+    "expected": "verified_published",
+    "actual": {
+      "status": "verification_unavailable",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T16:14:50.013235+00:00"
+    },
+    "correct": false
+  }
+]

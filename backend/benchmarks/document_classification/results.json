@@ -1,0 +1,74 @@
+[
+  {
+    "document": "Experimental astrophysics",
+    "source": "https://arxiv.org/pdf/1710.05832",
+    "expected": "research_paper",
+    "actual": "research_paper",
+    "category": null,
+    "sha256": "0fcadae9d35e72c6c903ce6466e105e6ea84358397384a88471080acfbd2d024"
+  },
+  {
+    "document": "Short theoretical physics",
+    "source": "https://arxiv.org/pdf/1710.06168",
+    "expected": "research_paper",
+    "actual": "research_paper",
+    "category": null,
+    "sha256": "b9e9f835a0bc9ddb94152c0fa880127c025bdc6f4eaa2ca1333af2655fc34660"
+  },
+  {
+    "document": "Qualitative clinical research",
+    "source": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0194191&type=printable",
+    "expected": "research_paper",
+    "actual": "research_paper",
+    "category": null,
+    "sha256": "d66db6a7ea410f6450a1e58fd9f302be92c2b50256abeeb786a1a830bf93082f"
+  },
+  {
+    "document": "Geometric analysis",
+    "source": "https://arxiv.org/pdf/math/0312213",
+    "expected": "research_paper",
+    "actual": "research_paper",
+    "category": null,
+    "sha256": "619bbfb87ca4d270090a54b154458103b79ba112a026670aabeae3f414f1ad19"
+  },
+  {
+    "document": "Workshop attendance certificate",
+    "source": null,
+    "expected": "not_research_paper",
+    "actual": "not_research_paper",
+    "category": "a certificate",
+    "sha256": null
+  },
+  {
+    "document": "Travel expense receipt",
+    "source": null,
+    "expected": "not_research_paper",
+    "actual": "not_research_paper",
+    "category": "an invoice or receipt",
+    "sha256": null
+  },
+  {
+    "document": "Volunteer application",
+    "source": null,
+    "expected": "not_research_paper",
+    "actual": "not_research_paper",
+    "category": "an application form",
+    "sha256": null
+  },
+  {
+    "document": "Sparse project note",
+    "source": null,
+    "expected": "inconclusive",
+    "actual": "inconclusive",
+    "category": null,
+    "sha256": null
+  },
+  {
+    "document": "Unlabeled technical memo",
+    "source": null,
+    "expected": "inconclusive",
+    "actual": "inconclusive",
+    "category": null,
+    "sha256": null
+  }
+]

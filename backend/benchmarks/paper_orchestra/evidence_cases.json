@@ -1,0 +1,26 @@
+[
+  {
+    "domain": "ecology", "format": "pdf", "page": 6,
+    "passage": "Seedling survival was 80 percent in the shaded plots.",
+    "claim": "Seedling survival was 80 percent in the shaded plots.",
+    "expected": "Supported"
+  },
+  {
+    "domain": "transport policy", "format": "xml", "section": "Results, paragraph 3",
+    "passage": "Bus ridership increased by 7 percent in the surveyed cities.",
+    "claim": "Bus ridership increased by 17 percent in the surveyed cities.",
+    "expected": "Unsupported"
+  },
+  {
+    "domain": "materials science", "format": "pdf", "page": 10,
+    "passage": "The coated samples reached a tensile strength of 210 MPa.",
+    "claim": "The coated samples reached a tensile strength of 210 MPa.",
+    "expected": "Supported"
+  },
+  {
+    "domain": "education", "format": "xml", "section": "Results",
+    "passage": "The intervention improved test scores for grade six students.",
+    "claim": "The intervention improved test scores for grade six students.",
+    "expected": "Supported"
+  }
+]

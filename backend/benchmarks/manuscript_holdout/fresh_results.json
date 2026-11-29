@@ -1,0 +1,153 @@
+{
+  "papers": [
+    {
+      "discipline": "Fresh conference",
+      "reference": "https://aclanthology.org/2021.acl-long.353/",
+      "correct_abstract": null,
+      "expected_year": 2021,
+      "expected_venue": "Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers)",
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": false,
+      "title": "Prefix-Tuning: Optimizing Continuous Prompts for Generation",
+      "authors": [
+        "Xiang Lisa Li",
+        "Percy Liang"
+      ],
+      "doi": "10.18653/v1/2021.acl-long.353",
+      "pdf_url": "https://aclanthology.org/2021.acl-long.353.pdf",
+      "pages": 16,
+      "sha256": "89b23665c4e377361bae6b3924b8670d69739669b8af0bafe9d64b6a2e2d9d87",
+      "classification": "research_paper",
+      "extracted": {
+        "venue": "Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics",
+        "title": "Prefix-Tuning: Optimizing Continuous Prompts for Generation",
+        "authors": [
+          "Xiang Lisa Li",
+          "Percy Liang"
+        ],
+        "abstract": true
+      },
+      "correct_title": true,
+      "corroborated_author_count": 2,
+      "correct_doi": false
+    },
+    {
+      "discipline": "Fresh clinical review",
+      "reference": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0258460",
+      "correct_abstract": true,
+      "expected_year": 2021,
+      "expected_venue": "PLOS ONE",
+      "front_page": 1,
+      "correct_year": true,
+      "correct_venue": true,
+      "title": "Smartphone applications for physical activity and sedentary behaviour change in people with cardiovascular disease: A systematic review and meta-analysis",
+      "authors": [
+        "Kacie Patterson",
+        "Rachel Davey",
+        "Richard Keegan",
+        "Nicole Freene"
+      ],
+      "doi": "10.1371/journal.pone.0258460",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0258460&type=printable",
+      "pages": 23,
+      "sha256": "c2f9c9bea45941e3e061fc6f07abc6ea72fd6561235719facc49747f9d1a1eb2",
+      "classification": "research_paper",
+      "extracted": {
+        "year": 2021,
+        "venue": "PLOS ONE",
+        "title": "Smartphone applications for physical activity and sedentary behaviour change in people with cardiovascular disease: A systematic review and meta-analysis",
+        "authors": [
+          "Kacie Patterson",
+          "Rachel Davey",
+          "Richard Keegan",
+          "Nicole Freene"
+        ],
+        "abstract": true,
+        "doi": "10.1371/journal.pone.0258460"
+      },
+      "correct_title": true,
+      "corroborated_author_count": 4,
+      "correct_doi": true
+    },
+    {
+      "discipline": "Fresh engineering preprint",
+      "reference": "https://arxiv.org/abs/1905.11946",
+      "correct_abstract": true,
+      "expected_year": 2019,
+      "expected_venue": null,
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": null,
+      "title": "EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks",
+      "authors": [
+        "Tan, Mingxing",
+        "Le, Quoc V."
+      ],
+      "doi": null,
+      "pdf_url": "https://arxiv.org/pdf/1905.11946",
+      "pages": 11,
+      "sha256": "af6b1bd620f81bfaea81edf8227484588e1fcc2427d6b5020fa17454d7566c70",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks",
+        "authors": [
+          "Mingxing Tan Quoc V. Le"
+        ],
+        "abstract": true,
+        "arxiv_id": "1905.11946v5"
+      },
+      "correct_title": true,
+      "corroborated_author_count": 1,
+      "correct_doi": null,
+      "verification": {
+        "status": "verification_unavailable",
+        "reason": "The academic source could not be checked.",
+        "checked_at": "2026-11-24T08:58:33.959120+00:00"
+      },
+      "correct_identity": false
+    }
+  ],
+  "controls": [
+    {
+      "control": "Certificate",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "R\u00e9sum\u00e9",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Admission",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Invoice",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Borrowed DOI",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Fabricated academic styling",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    },
+    {
+      "control": "Sparse manuscript",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    },
+    {
+      "control": "Image-only scan",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    }
+  ]
+}

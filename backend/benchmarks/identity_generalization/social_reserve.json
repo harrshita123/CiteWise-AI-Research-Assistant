@@ -1,0 +1,9 @@
+[
+  {
+    "discipline": "Social sciences",
+    "source": "https://arxiv.org/abs/1103.6930",
+    "intended": "1103.6930",
+    "expected_type": "preprint",
+    "error": "404 Client Error: Not Found for url: https://arxiv.org/abs/1103.6930"
+  }
+]

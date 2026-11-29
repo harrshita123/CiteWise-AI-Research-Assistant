@@ -1,0 +1,26 @@
+[
+  {
+    "wrong_or_fake_identifier": "10.18653/v1/n19-1423",
+    "result": {
+      "status": "not_verified",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T17:17:40.575161+00:00"
+    }
+  },
+  {
+    "wrong_or_fake_identifier": "arXiv:1506.01497",
+    "result": {
+      "status": "not_verified",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T17:17:43.349602+00:00"
+    }
+  },
+  {
+    "wrong_or_fake_identifier": "10.99999/citewise-unregistered-control",
+    "result": {
+      "status": "not_verified",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T17:17:43.707061+00:00"
+    }
+  }
+]

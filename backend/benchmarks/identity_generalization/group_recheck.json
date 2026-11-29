@@ -1,0 +1,161 @@
+{
+  "pairs": [
+    {
+      "arxiv": "math/0303109",
+      "doi": "10.48550/arxiv.math/0303109",
+      "ground_truth_link": "https://api.datacite.org/dois/10.48550/arxiv.math/0303109",
+      "grouped": true,
+      "provider_errors": {}
+    },
+    {
+      "arxiv": "1506.01497",
+      "doi": "10.48550/arxiv.1506.01497",
+      "ground_truth_link": "https://api.datacite.org/dois/10.48550/arxiv.1506.01497",
+      "grouped": true,
+      "provider_errors": {}
+    }
+  ],
+  "title_regression": {
+    "results": [
+      {
+        "id": "arxiv:1706.03762v7",
+        "doi": null,
+        "arxiv_id": "1706.03762v7",
+        "title": "Attention Is All You Need",
+        "authors": [
+          "Ashish Vaswani",
+          "Noam Shazeer",
+          "Niki Parmar",
+          "Jakob Uszkoreit",
+          "Llion Jones",
+          "Aidan N. Gomez",
+          "Lukasz Kaiser",
+          "Illia Polosukhin"
+        ],
+        "year": 2017,
+        "venue": null,
+        "publisher": "arXiv",
+        "publication_type": "preprint",
+        "version_group": "arxiv:1706.03762",
+        "published_doi": null,
+        "status": "verified_preprint",
+        "landing_url": "https://arxiv.org/abs/1706.03762v7",
+        "pdf_url": "https://arxiv.org/pdf/1706.03762v7",
+        "sources": [
+          "arXiv"
+        ],
+        "status_note": "Official preprint; peer review and completeness of withdrawal reporting are not established.",
+        "verified_at": "2026-11-24T04:14:40.440310+00:00"
+      },
+      {
+        "id": "doi:10.1201/9781003561460-19",
+        "doi": "10.1201/9781003561460-19",
+        "arxiv_id": null,
+        "title": "Attention Is All You Need",
+        "authors": [
+          "J. Mark Bishop",
+          "Gabriel Seiberth"
+        ],
+        "year": 2025,
+        "venue": "Driving Intelligence: The Green Book",
+        "publisher": "Routledge",
+        "publication_type": "book-chapter",
+        "publication_years": [
+          2025
+        ],
+        "status": "verified_published",
+        "landing_url": "https://doi.org/10.1201/9781003561460-19",
+        "pdf_url": null,
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "status_note": "No retraction identified in checked Crossref metadata; coverage may be incomplete.",
+        "verified_at": "2026-11-24T04:14:38.831883+00:00"
+      },
+      {
+        "id": "doi:10.1007/978-3-031-84300-6_13",
+        "doi": "10.1007/978-3-031-84300-6_13",
+        "arxiv_id": null,
+        "title": "Is Attention All You Need?",
+        "authors": [
+          "Patrick Mineault"
+        ],
+        "year": 2025,
+        "venue": "From Human Attention to Computational Attention",
+        "publisher": "Springer Nature Switzerland",
+        "publication_type": "book-chapter",
+        "publication_years": [
+          2025
+        ],
+        "status": "registry_record",
+        "landing_url": "https://doi.org/10.1007/978-3-031-84300-6_13",
+        "pdf_url": null,
+        "sources": [
+          "Crossref"
+        ],
+        "status_note": "No retraction identified in checked Crossref metadata; coverage may be incomplete.",
+        "verified_at": "2026-11-24T04:14:32.204218+00:00"
+      },
+      {
+        "id": "arxiv:2104.04692v3",
+        "doi": null,
+        "arxiv_id": "2104.04692v3",
+        "title": "Not All Attention Is All You Need",
+        "authors": [
+          "Hongqiu Wu",
+          "Hai Zhao",
+          "Min Zhang"
+        ],
+        "year": 2021,
+        "venue": null,
+        "publisher": "arXiv",
+        "publication_type": "preprint",
+        "version_group": "arxiv:2104.04692",
+        "published_doi": null,
+        "status": "verified_preprint",
+        "landing_url": "https://arxiv.org/abs/2104.04692v3",
+        "pdf_url": "https://arxiv.org/pdf/2104.04692v3",
+        "sources": [
+          "arXiv"
+        ],
+        "status_note": "Official preprint; peer review and completeness of withdrawal reporting are not established.",
+        "verified_at": "2026-11-24T04:14:40.440375+00:00"
+      },
+      {
+        "id": "arxiv:2501.05730v1",
+        "doi": null,
+        "arxiv_id": "2501.05730v1",
+        "title": "Element-wise Attention Is All You Need",
+        "authors": [
+          "Guoxin Feng"
+        ],
+        "year": 2025,
+        "venue": null,
+        "publisher": "arXiv",
+        "publication_type": "preprint",
+        "version_group": "arxiv:2501.05730",
+        "published_doi": null,
+        "status": "verified_preprint",
+        "landing_url": "https://arxiv.org/abs/2501.05730v1",
+        "pdf_url": "https://arxiv.org/pdf/2501.05730v1",
+        "sources": [
+          "arXiv"
+        ],
+        "status_note": "Official preprint; peer review and completeness of withdrawal reporting are not established.",
+        "verified_at": "2026-11-24T04:14:40.440439+00:00"
+      }
+    ],
+    "provider_errors": {},
+    "offset": 0,
+    "limit": 5,
+    "has_more": true,
+    "_diagnostics": [
+      {
+        "id": "doi:10.5040/9781350101272.00000005",
+        "reason": "identity_or_status_check_failed",
+        "source": "Crossref"
+      }
+    ]
+  }
+}

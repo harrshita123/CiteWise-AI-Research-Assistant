@@ -1,0 +1,193 @@
+[
+  {
+    "discipline": "Computer science",
+    "source": "https://arxiv.org/abs/1409.0473",
+    "intended": "1409.0473",
+    "expected_type": "preprint",
+    "query": "Neural Machine Translation by Jointly Learning to Align and Translate",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "arxiv:1409.0473v7",
+        "doi": null,
+        "arxiv_id": "1409.0473v7",
+        "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1409.0473",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.48550/arxiv.1409.0473",
+        "doi": "10.48550/arxiv.1409.0473",
+        "arxiv_id": null,
+        "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": "arxiv:1409.0473",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.18653/v1/2021.emnlp-main.1",
+        "doi": "10.18653/v1/2021.emnlp-main.1",
+        "arxiv_id": null,
+        "title": "AligNART: Non-autoregressive Neural Machine Translation by Jointly Learning to Estimate Alignment and Translate",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      },
+      {
+        "id": "doi:10.18653/v1/p17-2012",
+        "doi": "10.18653/v1/p17-2012",
+        "arxiv_id": null,
+        "title": "Learning to Parse and Translate Improves Neural Machine Translation",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      },
+      {
+        "id": "doi:10.18653/v1/2023.findings-emnlp.3",
+        "doi": "10.18653/v1/2023.findings-emnlp.3",
+        "arxiv_id": null,
+        "title": "Translate the Beauty in Songs: Jointly Learning to Align Melody and Translate Lyrics",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      }
+    ],
+    "rank": 1,
+    "sha256": "84801c8410da51b449d379d2fa4939a416123f2c93991077a680f863026022a7",
+    "pages": 15,
+    "pdf_result": {
+      "status": "verified_preprint",
+      "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+      "doi": null,
+      "arxiv_id": "1409.0473v7",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Dzmitry Bahdanau",
+          "Kyunghyun Cho",
+          "Yoshua Bengio"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/1409.0473v7",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T04:14:57.780753+00:00"
+    },
+    "pdf_identifier_match": true
+  },
+  {
+    "discipline": "Physics",
+    "source": "https://arxiv.org/abs/0704.0646",
+    "intended": "0704.0646",
+    "expected_type": "preprint",
+    "query": "The Mathematical Universe",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1007/s10701-007-9186-9",
+        "doi": "10.1007/s10701-007-9186-9",
+        "arxiv_id": null,
+        "title": "The Mathematical Universe",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": "arxiv:0704.0646",
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "arxiv:0704.0646v2",
+        "doi": null,
+        "arxiv_id": "0704.0646v2",
+        "title": "The Mathematical Universe",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:0704.0646",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "arxiv:math/0208009v1",
+        "doi": null,
+        "arxiv_id": "math/0208009v1",
+        "title": "The Mathematical Universe in a Nutshell",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:math/0208009",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.5281/zenodo.23821458",
+        "doi": "10.5281/zenodo.23821458",
+        "arxiv_id": null,
+        "title": "New ideas on the mathematical universe hypothesis",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "preprint"
+      },
+      {
+        "id": "arxiv:0803.0944v1",
+        "doi": null,
+        "arxiv_id": "0803.0944v1",
+        "title": "Physics from scratch. Letter on M. Tegmark's ``The Mathematical Universe''",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:0803.0944",
+        "publication_type": "preprint"
+      }
+    ],
+    "rank": 2,
+    "sha256": "857128711762c4018c9d9f4fb0ceeb965f6fb459a8b5ee84aff1d41d2eb85d3b",
+    "pages": 31,
+    "pdf_result": {
+      "status": "verified_preprint",
+      "title": "The Mathematical Universe",
+      "doi": null,
+      "arxiv_id": "0704.0646v2",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Max Tegmark"
+        ],
+        "year_on_title_page": true,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/0704.0646v2",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T04:15:12.955506+00:00"
+    },
+    "pdf_identifier_match": true
+  }
+]

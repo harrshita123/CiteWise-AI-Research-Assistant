@@ -1,0 +1,11 @@
+{
+  "url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0349675&type=printable",
+  "doi": "10.1371/journal.pone.0349675",
+  "pmid": "42247418",
+  "expected": "PubMed Retracted Publication",
+  "actual": {
+    "status": "verification_unavailable",
+    "reason": "The document could not be matched to a single reliable source record.",
+    "checked_at": "2026-11-23T16:10:36.548505+00:00"
+  }
+}

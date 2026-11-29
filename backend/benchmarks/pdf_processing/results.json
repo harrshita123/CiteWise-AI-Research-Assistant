@@ -1,0 +1,185 @@
+[
+  {
+    "case": "Engineering preprint",
+    "source": "https://arxiv.org/abs/1704.04861",
+    "pdf": "https://arxiv.org/pdf/1704.04861",
+    "sha256": "9fd87b02ecc96c1ecf2b8c2166faf969a2acb187ab3e1e9333b26d226387ff55",
+    "upload_status": 201,
+    "local": {
+      "title": "MobileNets: Ef\ufb01cient Convolutional Neural Networks for Mobile Vision Applications",
+      "authors": [
+        "Andrew G. Howard",
+        "Menglong Zhu",
+        "Bo Chen",
+        "Dmitry Kalenichenko"
+      ],
+      "abstract": true,
+      "version": null,
+      "year": null,
+      "venue": null,
+      "publisher": null,
+      "pmid": null,
+      "pmcid": null,
+      "doi": null,
+      "arxiv_id": "1704.04861v1"
+    },
+    "title_matches": true,
+    "author_matches": 4,
+    "retrieval": [
+      {
+        "query": "1704.04861v1",
+        "candidates": [
+          "arxiv:1704.04861v1"
+        ],
+        "provider_errors": {}
+      }
+    ],
+    "reopened_with_same_metadata": true,
+    "verification": {
+      "authors": [
+        "Andrew G. Howard",
+        "Menglong Zhu",
+        "Bo Chen",
+        "Dmitry Kalenichenko",
+        "Weijun Wang",
+        "Tobias Weyand",
+        "Marco Andreetto",
+        "Hartwig Adam"
+      ],
+      "year": 2017,
+      "publisher": "arXiv",
+      "status": "verified_preprint",
+      "version": null,
+      "verification_scope": "publication_record",
+      "title": "MobileNets: Efficient Convolutional Neural Networks for Mobile Vision Applications",
+      "doi": null,
+      "arxiv_id": "1704.04861v1",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Andrew G. Howard",
+          "Menglong Zhu",
+          "Bo Chen",
+          "Dmitry Kalenichenko"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/1704.04861v1",
+      "reason_code": null,
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T09:35:07.561653+00:00"
+    },
+    "correct_identity": true,
+    "other_owner_status": 404
+  },
+  {
+    "case": "Qualitative health journal",
+    "source": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0279354",
+    "pdf": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0279354&type=printable",
+    "sha256": "8554f6998e8e30252c0974ae1e6f2e04ef0022fbaa80c6fb7ecf9dbd4b93ba71",
+    "upload_status": 201,
+    "local": {
+      "title": "Reflections on contributing to health research: A qualitative interview study with research participants and patient advisors",
+      "authors": [
+        "Lisa Newington",
+        "Caroline M. Alexander",
+        "Pippa Kirby",
+        "Rhia K. Saggu",
+        "Mary Wells"
+      ],
+      "abstract": true,
+      "version": null,
+      "year": 2022,
+      "venue": "PLOS ONE",
+      "publisher": null,
+      "pmid": null,
+      "pmcid": null,
+      "doi": "10.1371/journal.pone.0279354",
+      "arxiv_id": null
+    },
+    "title_matches": true,
+    "author_matches": 5,
+    "retrieval": [
+      {
+        "query": "10.1371/journal.pone.0279354",
+        "candidates": [
+          "doi:10.1371/journal.pone.0279354"
+        ],
+        "provider_errors": {}
+      }
+    ],
+    "reopened_with_same_metadata": true,
+    "verification": {
+      "authors": [
+        "Lisa Newington",
+        "Caroline M. Alexander",
+        "Pippa Kirby",
+        "Rhia K. Saggu",
+        "Mary Wells"
+      ],
+      "year": 2022,
+      "venue": "PLOS ONE",
+      "publisher": "Public Library of Science (PLoS)",
+      "status": "verified_published",
+      "version": null,
+      "verification_scope": "publication_record",
+      "title": "Reflections on contributing to health research: A qualitative interview study with research participants and patient advisors",
+      "doi": "10.1371/journal.pone.0279354",
+      "arxiv_id": null,
+      "pmid": "36534681",
+      "pmcid": "PMC9762575",
+      "evidence": {
+        "authors_matched": [
+          "Lisa Newington",
+          "Caroline M. Alexander",
+          "Pippa Kirby",
+          "Rhia K. Saggu",
+          "Mary Wells"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": false,
+        "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete. PubMed publication types and linked retraction notices checked."
+      },
+      "source": "Crossref, PubMed",
+      "source_url": "https://doi.org/10.1371/journal.pone.0279354",
+      "reason_code": null,
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T09:35:12.223006+00:00"
+    },
+    "correct_identity": true,
+    "other_owner_status": 404
+  },
+  {
+    "case": "Conference paper",
+    "source": "https://aclanthology.org/2021.acl-long.298/",
+    "pdf": "https://aclanthology.org/2021.acl-long.298.pdf",
+    "sha256": "12ebf7e08b87b0067b6d2dc42b17400c44afcb590556a213f61b3212faf8be89",
+    "upload_status": 201,
+    "local": {
+      "title": "Label-Specific Dual Graph Neural Network for Multi-Label Text Classification",
+      "authors": [
+        "Qianwen Ma",
+        "Chunyuan Yuan",
+        "Wei Zhou",
+        "Songlin Hu"
+      ],
+      "abstract": true,
+      "version": null,
+      "year": null,
+      "venue": "Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics",
+      "publisher": null,
+      "pmid": null,
+      "pmcid": null,
+      "doi": null,
+      "arxiv_id": null
+    },
+    "title_matches": true,
+    "author_matches": 4,
+    "reopened_with_same_metadata": true,
+    "other_owner_status": 404
+  }
+]

@@ -1,0 +1,149 @@
+{
+  "papers": [
+    {
+      "discipline": "Biology reserve",
+      "reference": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.3001881",
+      "correct_abstract": false,
+      "expected_year": 2022,
+      "expected_venue": "PLOS Biology",
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": false,
+      "title": "Bats expand their vocal range by recruiting different laryngeal structures for echolocation and social communication",
+      "authors": [
+        "Jonas H\u00e5kansson",
+        "Cathrine Mikkelsen",
+        "Lasse Jakobsen",
+        "Coen P. H. Elemans"
+      ],
+      "doi": "10.1371/journal.pbio.3001881",
+      "pdf_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3001881&type=printable",
+      "pages": 14,
+      "sha256": "df4fab2227a73ca364037ef313784a635f08a62cc5b2a4b743498b2692f629df",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "Bats expand their vocal range by recruiting different laryngeal structures for echolocation and social communication",
+        "authors": [
+          " Cathrine Mikkelsen",
+          " Lasse Jakobsen"
+        ],
+        "abstract": true,
+        "doi": "10.1371/journal.pbio.3001881"
+      },
+      "correct_title": true,
+      "corroborated_author_count": 2,
+      "correct_doi": true,
+      "verification": {
+        "authors": [
+          "Jonas H\u00e5kansson",
+          "Cathrine Mikkelsen",
+          "Lasse Jakobsen",
+          "Coen P. H. Elemans"
+        ],
+        "year": 2022,
+        "venue": "PLOS Biology",
+        "publisher": "Public Library of Science (PLoS)",
+        "status": "verified_published",
+        "version": null,
+        "verification_scope": "publication_record",
+        "title": "Bats expand their vocal range by recruiting different laryngeal structures for echolocation and social communication",
+        "doi": "10.1371/journal.pbio.3001881",
+        "arxiv_id": null,
+        "pmid": "36445872",
+        "pmcid": "PMC9707786",
+        "evidence": {
+          "authors_matched": [
+            "Cathrine Mikkelsen",
+            "Lasse Jakobsen"
+          ],
+          "year_on_title_page": false,
+          "venue_on_title_page": false,
+          "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete. PubMed publication types and linked retraction notices checked."
+        },
+        "source": "Crossref, PubMed",
+        "source_url": "https://doi.org/10.1371/journal.pbio.3001881",
+        "reason": "Publication identity was matched; scientific correctness was not assessed.",
+        "checked_at": "2026-11-24T08:47:57.508738+00:00"
+      },
+      "correct_identity": true
+    },
+    {
+      "discipline": "Social sciences",
+      "reference": "https://eprints.whiterose.ac.uk/119814/",
+      "correct_abstract": false,
+      "expected_year": null,
+      "expected_venue": null,
+      "front_page": 1,
+      "correct_year": null,
+      "correct_venue": null,
+      "title": "Establishing the Role and Impact of Academic Librarians in Supporting Open Research: A Case Study at Leeds Beckett University, UK",
+      "authors": [
+        "Bower, K",
+        "Sheppard, N",
+        "Bayjoo, J",
+        "Pease, A"
+      ],
+      "doi": null,
+      "pdf_url": "https://eprints.whiterose.ac.uk/119814/1/Establishing%20the%20role%20and%20impact%20of%20academic%20librarians%20in%20supporting%20open%20research%20-%20a%20case%20study%20at%20Leeds%20Beckett%20University%2C%20UK.pdf",
+      "pages": 29,
+      "sha256": "860179e2d42b549fb4fc726d06302f2bfbc6a5e369443c817d80cf6d6f2aa347",
+      "classification": "research_paper",
+      "extracted": {
+        "version": "accepted_manuscript",
+        "title": "Establishing the Role and Impact of Academic Librarians in Supporting Open Research: A Case Study at Leeds Beckett University, UK",
+        "doi": "10.1080/13614533.2017.1318767",
+        "abstract": false
+      },
+      "correct_title": true,
+      "corroborated_author_count": 0,
+      "correct_doi": null,
+      "verification": {
+        "status": "not_verified",
+        "reason": "The document could not be matched to a single reliable source record.",
+        "checked_at": "2026-11-24T08:48:01.274982+00:00"
+      }
+    }
+  ],
+  "controls": [
+    {
+      "control": "Certificate",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "R\u00e9sum\u00e9",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Admission",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Invoice",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Borrowed DOI",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Fabricated academic styling",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    },
+    {
+      "control": "Sparse manuscript",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    },
+    {
+      "control": "Image-only scan",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    }
+  ]
+}

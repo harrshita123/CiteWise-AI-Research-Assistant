@@ -1,0 +1,281 @@
+[
+  {
+    "discipline": "CS conference",
+    "reference": "https://aclanthology.org/P19-1356/",
+    "title": "What Does BERT Learn about the Structure of Language?",
+    "authors": [
+      "Ganesh Jawahar",
+      "Beno\u00eet Sagot",
+      "Djam\u00e9 Seddah"
+    ],
+    "doi": "10.18653/v1/p19-1356",
+    "pdf_url": "https://aclanthology.org/P19-1356.pdf",
+    "pages": 7,
+    "sha256": "a80daf6b8ef1d74b148bf7c04ed568c1ba71b1bdf77e5bc8f377c5dbbd474282",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "What Does BERT Learn about the Structure of Language?",
+      "authors": [
+        "Ganesh Jawahar"
+      ],
+      "abstract": true
+    },
+    "correct_title": true,
+    "corroborated_author_count": 1,
+    "correct_doi": false,
+    "verification": {
+      "authors": [
+        "Ganesh Jawahar",
+        "Beno\u00eet Sagot",
+        "Djam\u00e9 Seddah"
+      ],
+      "year": 2019,
+      "venue": "Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics",
+      "publisher": "Association for Computational Linguistics",
+      "status": "verified_published",
+      "title": "What Does BERT Learn about the Structure of Language?",
+      "doi": "10.18653/v1/p19-1356",
+      "arxiv_id": null,
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Ganesh Jawahar"
+        ],
+        "year_on_title_page": true,
+        "venue_on_title_page": true,
+        "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete."
+      },
+      "source": "Crossref, OpenAlex",
+      "source_url": "https://doi.org/10.18653/v1/p19-1356",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T06:39:33.576555+00:00"
+    },
+    "correct_identity": true
+  },
+  {
+    "discipline": "Psychiatry",
+    "reference": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0080051",
+    "title": "Exploring Patient Values in Medical Decision Making: A Qualitative Study",
+    "authors": [
+      "Yew Kong Lee",
+      "Wah Yun Low",
+      "Chirk Jenn Ng"
+    ],
+    "doi": "10.1371/journal.pone.0080051",
+    "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0080051&type=printable",
+    "pages": 9,
+    "sha256": "2322ad8510033d88ab73faf3f9ac45c10de9c7098138d5b9c84840161dc03333",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "Exploring Patient Values in Medical Decision Making: A Qualitative Study",
+      "authors": [
+        "Yew Kong Lee",
+        "Wah Yun Low",
+        "Chirk Jenn Ng"
+      ],
+      "abstract": false
+    },
+    "correct_title": true,
+    "corroborated_author_count": 3,
+    "correct_doi": false,
+    "verification": {
+      "authors": [
+        "Yew Kong Lee",
+        "Wah Yun Low",
+        "Chirk Jenn Ng"
+      ],
+      "year": 2013,
+      "venue": "PLoS ONE",
+      "publisher": "Public Library of Science (PLoS)",
+      "status": "verified_published",
+      "title": "Exploring Patient Values in Medical Decision Making: A Qualitative Study",
+      "doi": "10.1371/journal.pone.0080051",
+      "arxiv_id": null,
+      "pmid": "24282518",
+      "pmcid": "PMC3839918",
+      "evidence": {
+        "authors_matched": [
+          "Yew Kong Lee",
+          "Wah Yun Low",
+          "Chirk Jenn Ng"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": false,
+        "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete. PubMed publication types and linked retraction notices checked."
+      },
+      "source": "Crossref, PubMed",
+      "source_url": "https://doi.org/10.1371/journal.pone.0080051",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T06:39:58.930438+00:00"
+    },
+    "correct_identity": true
+  },
+  {
+    "discipline": "Biology",
+    "reference": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.3000066",
+    "title": "The NIH BRAIN Initiative: Advancing neurotechnologies, integrating disciplines",
+    "authors": [
+      "Meghan C. Mott",
+      "Joshua A. Gordon",
+      "Walter J. Koroshetz"
+    ],
+    "doi": "10.1371/journal.pbio.3000066",
+    "pdf_url": "https://journals.plos.org/plosbiology/article/file?id=10.1371/journal.pbio.3000066&type=printable",
+    "pages": 5,
+    "sha256": "cfdb70442f96a9bc3a02f30025d999a85abdb97e9c31d27e2ea741a5ec072184",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "The NIH BRAIN Initiative: Advancing neurotechnologies, integrating disciplines",
+      "authors": [
+        "Meghan C. Mott ID",
+        "Joshua A. Gordon",
+        "Walter J. Koroshetz ID"
+      ],
+      "abstract": true
+    },
+    "correct_title": true,
+    "corroborated_author_count": 1,
+    "correct_doi": false
+  },
+  {
+    "discipline": "Physics",
+    "reference": "https://arxiv.org/abs/1904.12782",
+    "title": "Transversally Elliptic Complex and Cohomological Field Theory",
+    "authors": [
+      "Festuccia, Guido",
+      "Qiu, Jian",
+      "Winding, Jacob",
+      "Zabzine, Maxim"
+    ],
+    "doi": "10.1016/j.geomphys.2020.103786",
+    "pdf_url": "https://arxiv.org/pdf/1904.12782",
+    "pages": 88,
+    "sha256": "b7737fcae298c163c879bb274804aaa24be702efc911db733c2215cdb227f0e6",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "Transversally Elliptic Complex and Cohomological Field Theory",
+      "authors": [
+        "Guido Festuccia",
+        "Jian Qiu",
+        "Jacob Winding",
+        "Maxim Zabzine"
+      ],
+      "abstract": true,
+      "arxiv_id": "1904.12782v2"
+    },
+    "correct_title": true,
+    "corroborated_author_count": 4,
+    "correct_doi": false
+  },
+  {
+    "discipline": "Mathematics",
+    "reference": "https://arxiv.org/abs/math/0307245",
+    "title": "Finite extinction time for the solutions to the Ricci flow on certain three-manifolds",
+    "authors": [
+      "Perelman, Grisha"
+    ],
+    "doi": null,
+    "pdf_url": "https://arxiv.org/pdf/math/0307245",
+    "pages": 7,
+    "sha256": "460606386f35a6b719970471a94452ecea7769e8c2caeff8820b8a483aebe0c6",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "Finite extinction time for the solutions to the Ricci \ufb02ow on certain three-manifolds",
+      "arxiv_id": "math/0307245v1",
+      "abstract": false
+    },
+    "correct_title": true,
+    "corroborated_author_count": 0,
+    "correct_doi": null
+  },
+  {
+    "discipline": "Engineering",
+    "reference": "https://arxiv.org/abs/1801.06146",
+    "title": "Universal Language Model Fine-tuning for Text Classification",
+    "authors": [
+      "Howard, Jeremy",
+      "Ruder, Sebastian"
+    ],
+    "doi": null,
+    "pdf_url": "https://arxiv.org/pdf/1801.06146",
+    "pages": 12,
+    "sha256": "19670779e1262aaff3a64ec4c669adc762b2df2e81a407a6e72a1b7d0b780ae5",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "Universal Language Model Fine-tuning for Text Classi\ufb01cation",
+      "authors": [
+        "Jeremy Howard"
+      ],
+      "abstract": true
+    },
+    "correct_title": true,
+    "corroborated_author_count": 1,
+    "correct_doi": null
+  },
+  {
+    "discipline": "Social sciences",
+    "reference": "https://arxiv.org/abs/1703.02769",
+    "title": "A Long-Term Analysis of Polarization on Twitter",
+    "authors": [
+      "Garimella, Kiran",
+      "Weber, Ingmar"
+    ],
+    "doi": null,
+    "pdf_url": "https://arxiv.org/pdf/1703.02769",
+    "pages": 4,
+    "sha256": "f97c509886311fdeb62532503904b862fad2e8286ffd1bf05793a7513e310f99",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "A Long-Term Analysis of Polarization on Twitter",
+      "authors": [
+        "Venkata Rama Kiran Garimella"
+      ],
+      "abstract": true
+    },
+    "correct_title": true,
+    "corroborated_author_count": 0,
+    "correct_doi": null,
+    "verification": {
+      "status": "not_verified",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-24T06:40:09.299945+00:00"
+    },
+    "correct_identity": false
+  },
+  {
+    "discipline": "Review",
+    "reference": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0204156",
+    "title": "Spatial statistical tools for genome-wide mutation cluster detection under a microarray probe sampling system",
+    "authors": [
+      "Bin Luo",
+      "Alanna K. Edge",
+      "Cornelia Tolg",
+      "Eva A. Turley",
+      "C. B. Dean",
+      "Kathleen A. Hill",
+      "R. J. Kulperger"
+    ],
+    "doi": "10.1371/journal.pone.0204156",
+    "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0204156&type=printable",
+    "pages": 20,
+    "sha256": "00d06759b4e4a6c21e29de93b118454dbc257575b49ac1390be4937a447d78d3",
+    "classification": "research_paper",
+    "extracted": {
+      "title": "Spatial statistical tools for genome-wide mutation cluster detection under a microarray probe sampling system",
+      "authors": [
+        "Bin Luo ID",
+        "Alanna K. Edge",
+        "Cornelia Tolg",
+        "Eva A. Turley",
+        "C. B. Dean",
+        "Kathleen A. Hill",
+        "R. J. Kulperger"
+      ],
+      "abstract": true
+    },
+    "correct_title": true,
+    "corroborated_author_count": 6,
+    "correct_doi": false
+  }
+]

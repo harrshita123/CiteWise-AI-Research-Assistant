@@ -1,0 +1,100 @@
+[
+  {
+    "discipline": "Social sciences",
+    "source": "https://arxiv.org/abs/1205.1010",
+    "intended": "1205.1010",
+    "expected_type": "preprint",
+    "query": "Partisan Asymmetries in Online Political Activity",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1140/epjds6",
+        "doi": "10.1140/epjds6",
+        "arxiv_id": null,
+        "title": "Partisan asymmetries in online political activity",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": "arxiv:1205.1010",
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "arxiv:1205.1010v2",
+        "doi": null,
+        "arxiv_id": "1205.1010v2",
+        "title": "Partisan Asymmetries in Online Political Activity",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1205.1010",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.1177/10659129231175865",
+        "doi": "10.1177/10659129231175865",
+        "arxiv_id": null,
+        "title": "Partisan Asymmetries in Earmark Representation",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.33774/apsa-2022-vzx8f",
+        "doi": "10.33774/apsa-2022-vzx8f",
+        "arxiv_id": null,
+        "title": "Partisan Asymmetries in Earmark Representation",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "posted-content"
+      },
+      {
+        "id": "doi:10.1038/s41598-022-19837-7",
+        "doi": "10.1038/s41598-022-19837-7",
+        "arxiv_id": null,
+        "title": "Partisan asymmetries in exposure to misinformation",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      }
+    ],
+    "rank": 2,
+    "sha256": "86c9dc97580f656511b7de0e2d6cc0e6621b42d9f4a069c0513de423e24b4653",
+    "pages": 17,
+    "pdf_result": {
+      "status": "verified_preprint",
+      "title": "Partisan Asymmetries in Online Political Activity",
+      "doi": null,
+      "arxiv_id": "1205.1010v2",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Michael D. Conover",
+          "Alessandro Flammini",
+          "Filippo Menczer"
+        ],
+        "year_on_title_page": true,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/1205.1010v2",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-24T04:43:28.198007+00:00"
+    },
+    "pdf_identifier_match": true
+  }
+]

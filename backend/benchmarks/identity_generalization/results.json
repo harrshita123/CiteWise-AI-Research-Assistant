@@ -1,0 +1,745 @@
+[
+  {
+    "discipline": "Computer science",
+    "source": "https://aclanthology.org/N19-1423/",
+    "intended": "10.18653/v1/n19-1423",
+    "expected_type": "conference",
+    "query": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.18653/v1/n19-1423",
+        "doi": "10.18653/v1/n19-1423",
+        "arxiv_id": null,
+        "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      },
+      {
+        "id": "arxiv:1810.04805v2",
+        "doi": null,
+        "arxiv_id": "1810.04805v2",
+        "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1810.04805",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.48550/arxiv.1810.04805",
+        "doi": "10.48550/arxiv.1810.04805",
+        "arxiv_id": null,
+        "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.1016/j.compbiomed.2021.104258",
+        "doi": "10.1016/j.compbiomed.2021.104258",
+        "arxiv_id": null,
+        "title": "FAD-BERT: Improved prediction of FAD binding sites using pre-training of deep bidirectional transformers",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.18653/v1/2022.inlg-main.4",
+        "doi": "10.18653/v1/2022.inlg-main.4",
+        "arxiv_id": null,
+        "title": "Arabic Image Captioning using Pre-training of Deep Bidirectional Transformers",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      }
+    ],
+    "rank": 1,
+    "sha256": "987545ffb087f1ece898142c403a516baeabeb70ce19089397fac6f7db12c3d4",
+    "pages": 16,
+    "pdf_result": {
+      "status": "conflicting",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T17:16:58.781503+00:00"
+    },
+    "pdf_identifier_match": false
+  },
+  {
+    "discipline": "Mathematics",
+    "source": "https://arxiv.org/abs/math/0303109",
+    "intended": "math/0303109",
+    "expected_type": "preprint",
+    "query": "Ricci flow with surgery on three-manifolds",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "arxiv:math/0303109v1",
+        "doi": null,
+        "arxiv_id": "math/0303109v1",
+        "title": "Ricci flow with surgery on three-manifolds",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:math/0303109",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.48550/arxiv.math/0303109",
+        "doi": "10.48550/arxiv.math/0303109",
+        "arxiv_id": null,
+        "title": "Ricci flow with surgery on three-manifolds",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.13140/rg.2.2.25856.39684",
+        "doi": "10.13140/rg.2.2.25856.39684",
+        "arxiv_id": null,
+        "title": "A Constructive Spectral-Optical Derivation of Perelman's Ricci Flow with Surgery on Three-Manifolds 3D Double-Hodge Einstein Duality, Proper-Time L-Optics, and Agmon-IMS Spectral Surgery Without Non-Constructive Contradiction Loops",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.4171/cmh/311",
+        "doi": "10.4171/cmh/311",
+        "arxiv_id": null,
+        "title": "Ricci flow on three-dimensional manifolds with symmetry",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1142/9789812792730_0003",
+        "doi": "10.1142/9789812792730_0003",
+        "arxiv_id": null,
+        "title": "THE RICCI FLOW ON COMPLETE THREE-MANIFOLDS",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "book-chapter"
+      }
+    ],
+    "rank": 1,
+    "sha256": "6290421ec45e459a16a5ecad86d1162eecfed9f2c2646c7b2728f0503de8f706",
+    "pages": 22,
+    "pdf_result": {
+      "status": "verified_preprint",
+      "title": "Ricci flow with surgery on three-manifolds",
+      "doi": null,
+      "arxiv_id": "math/0303109v1",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Grisha Perelman"
+        ],
+        "year_on_title_page": true,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/math/0303109v1",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-23T17:17:14.708745+00:00"
+    },
+    "pdf_identifier_match": true
+  },
+  {
+    "discipline": "Physics",
+    "source": "https://arxiv.org/abs/1001.0785",
+    "intended": "1001.0785",
+    "expected_type": "preprint",
+    "query": "On the Origin of Gravity and the Laws of Newton",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1007/jhep04(2011)029",
+        "doi": "10.1007/jhep04(2011)029",
+        "arxiv_id": null,
+        "title": "On the origin of gravity and the laws of Newton",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": "arxiv:1001.0785",
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "arxiv:1001.0785v1",
+        "doi": null,
+        "arxiv_id": "1001.0785v1",
+        "title": "On the Origin of Gravity and the Laws of Newton",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1001.0785",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "arxiv:1012.5858v2",
+        "doi": null,
+        "arxiv_id": "1012.5858v2",
+        "title": "Notes on the Origin of Gravity and the Laws of Newton",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1012.5858",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.48550/arxiv.1012.5858",
+        "doi": "10.48550/arxiv.1012.5858",
+        "arxiv_id": null,
+        "title": "Notes on the Origin of Gravity and the Laws of Newton",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "preprint"
+      },
+      {
+        "id": "arxiv:1002.3876v2",
+        "doi": null,
+        "arxiv_id": "1002.3876v2",
+        "title": "Comments on \"On the Origin of Gravity and the Laws of Newton\", by Erik Verlinde",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1002.3876",
+        "publication_type": "preprint"
+      }
+    ],
+    "rank": 2,
+    "sha256": "427de7805bac04b97c39a1cbf62766f3739822965ca69e14ace6816b84efcf6c",
+    "pages": 29,
+    "pdf_result": {
+      "status": "verified_preprint",
+      "title": "On the Origin of Gravity and the Laws of Newton",
+      "doi": null,
+      "arxiv_id": "1001.0785v1",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Erik P. Verlinde"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/1001.0785v1",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-23T17:17:26.963811+00:00"
+    },
+    "pdf_identifier_match": true
+  },
+  {
+    "discipline": "Engineering",
+    "source": "https://arxiv.org/abs/1506.01497",
+    "intended": "1506.01497",
+    "expected_type": "preprint",
+    "query": "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1109/tpami.2016.2577031",
+        "doi": "10.1109/tpami.2016.2577031",
+        "arxiv_id": null,
+        "title": "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "arxiv:1506.01497v3",
+        "doi": null,
+        "arxiv_id": "1506.01497v3",
+        "title": "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+        "status": "verified_preprint",
+        "sources": [
+          "arXiv"
+        ],
+        "version_group": "arxiv:1506.01497",
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.48550/arxiv.1506.01497",
+        "doi": "10.48550/arxiv.1506.01497",
+        "arxiv_id": null,
+        "title": "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "preprint"
+      },
+      {
+        "id": "doi:10.1109/icdar.2017.343",
+        "doi": "10.1109/icdar.2017.343",
+        "arxiv_id": null,
+        "title": "Text Detection by Faster R-CNN with Multiple Region Proposal Networks",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      },
+      {
+        "id": "doi:10.1109/icemcsi67638.2026.11602944",
+        "doi": "10.1109/icemcsi67638.2026.11602944",
+        "arxiv_id": null,
+        "title": "Real Time Object Detection using R-CNN and Faster R-CNN",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "proceedings-article"
+      }
+    ],
+    "rank": 2,
+    "sha256": "f2630182ccfabd6fc89ac20270b4daf15a0ca849298a7db1e5d124ca443051f1",
+    "pages": 14,
+    "pdf_result": {
+      "status": "verified_preprint",
+      "title": "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+      "doi": null,
+      "arxiv_id": "1506.01497v3",
+      "pmid": null,
+      "pmcid": null,
+      "evidence": {
+        "authors_matched": [
+          "Shaoqing Ren",
+          "Kaiming He",
+          "Ross Girshick",
+          "Jian Sun"
+        ],
+        "year_on_title_page": true,
+        "venue_on_title_page": null,
+        "status_check": "Official preprint; peer review and completeness of withdrawal reporting are not established."
+      },
+      "source": "arXiv",
+      "source_url": "https://arxiv.org/abs/1506.01497v3",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-23T17:17:41.218733+00:00"
+    },
+    "pdf_identifier_match": true
+  },
+  {
+    "discipline": "Medicine",
+    "source": "https://journals.plos.org/plosmedicine/article?id=10.1371/journal.pmed.0020124",
+    "intended": "10.1371/journal.pmed.0020124",
+    "expected_type": "journal",
+    "query": "Why Most Published Research Findings Are False",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1371/journal.pmed.0020124",
+        "doi": "10.1371/journal.pmed.0020124",
+        "arxiv_id": null,
+        "title": "Why Most Published Research Findings Are False",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1080/09332480.2019.1579573",
+        "doi": "10.1080/09332480.2019.1579573",
+        "arxiv_id": null,
+        "title": "Why Most Published Research Findings Are False",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1080/09332480.2005.10722754",
+        "doi": "10.1080/09332480.2005.10722754",
+        "arxiv_id": null,
+        "title": "Why Most Published Research Findings Are False",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1016/j.urolonc.2008.07.015",
+        "doi": "10.1016/j.urolonc.2008.07.015",
+        "arxiv_id": null,
+        "title": "Why most published research findings are false",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.5281/zenodo.13525448",
+        "doi": "10.5281/zenodo.13525448",
+        "arxiv_id": null,
+        "title": "Why Most Published Research Findings Are False",
+        "status": "registry_record",
+        "sources": [
+          "DataCite"
+        ],
+        "version_group": null,
+        "publication_type": "journalarticle"
+      }
+    ],
+    "rank": 1,
+    "sha256": "ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362",
+    "pages": 6,
+    "pdf_result": {
+      "status": "not_verified",
+      "reason": "Too many candidate identifiers were found to establish document identity.",
+      "checked_at": "2026-11-23T17:17:56.735140+00:00"
+    },
+    "pdf_identifier_match": false
+  },
+  {
+    "discipline": "Biology",
+    "source": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.1002195",
+    "intended": "10.1371/journal.pbio.1002195",
+    "expected_type": "journal",
+    "query": "Big Data: Astronomical or Genomical?",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1371/journal.pbio.1002195",
+        "doi": "10.1371/journal.pbio.1002195",
+        "arxiv_id": null,
+        "title": "Big Data: Astronomical or Genomical?",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.23880/oaja-16000116",
+        "doi": "10.23880/oaja-16000116",
+        "arxiv_id": null,
+        "title": "Big Data in the Astronomical Field",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1016/b978-0-12-819084-5.00006-7",
+        "doi": "10.1016/b978-0-12-819084-5.00006-7",
+        "arxiv_id": null,
+        "title": "Applications of artificial intelligence in astronomical big data",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "book-chapter"
+      },
+      {
+        "id": "doi:10.3390/ijms18020412",
+        "doi": "10.3390/ijms18020412",
+        "arxiv_id": null,
+        "title": "Big Data Analytics for Genomic Medicine",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1089/clinomi.02.08.03",
+        "doi": "10.1089/clinomi.02.08.03",
+        "arxiv_id": null,
+        "title": "\u201cGenomical\u201d Set to Eclipse \u201cAstronomical\u201d",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      }
+    ],
+    "rank": 1,
+    "sha256": "04ba52aaa1e5be5dee4d0d154addd495a84a891cd1b1abb07d913284b4d755f0",
+    "pages": 11,
+    "pdf_result": {
+      "status": "verified_published",
+      "title": "Big Data: Astronomical or Genomical?",
+      "doi": "10.1371/journal.pbio.1002195",
+      "arxiv_id": null,
+      "pmid": "26151137",
+      "pmcid": "PMC4494865",
+      "evidence": {
+        "authors_matched": [
+          "Zachary D. Stephens",
+          "Skylar Y. Lee",
+          "Faraz Faghri",
+          "Roy H. Campbell",
+          "Chengxiang Zhai",
+          "Miles J. Efron",
+          "Ravishankar Iyer",
+          "Michael C. Schatz",
+          "Saurabh Sinha",
+          "Gene E. Robinson"
+        ],
+        "year_on_title_page": false,
+        "venue_on_title_page": false,
+        "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete. PubMed publication types and linked retraction notices checked."
+      },
+      "source": "Crossref, PubMed",
+      "source_url": "https://doi.org/10.1371/journal.pbio.1002195",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-23T17:18:12.773848+00:00"
+    },
+    "pdf_identifier_match": true
+  },
+  {
+    "discipline": "Social sciences",
+    "source": "https://www.aeaweb.org/articles?id=10.1257/aer.90.4.847",
+    "intended": "10.1257/aer.90.4.847",
+    "expected_type": "journal",
+    "query": "Aid, Policies, and Growth",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1257/aer.90.4.847",
+        "doi": "10.1257/aer.90.4.847",
+        "arxiv_id": null,
+        "title": "Aid, Policies, and Growth",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1257/0002828041464524",
+        "doi": "10.1257/0002828041464524",
+        "arxiv_id": null,
+        "title": "Aid, Policies, and Growth: Reply",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1257/0002828041464560",
+        "doi": "10.1257/0002828041464560",
+        "arxiv_id": null,
+        "title": "Aid, Policies, and Growth: Comment",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.4337/9781783474592.00032",
+        "doi": "10.4337/9781783474592.00032",
+        "arxiv_id": null,
+        "title": "Aid, growth, policies and fragility",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "book-chapter"
+      },
+      {
+        "id": "doi:10.4324/9781315827834-2",
+        "doi": "10.4324/9781315827834-2",
+        "arxiv_id": null,
+        "title": "On Aid, Growth and Good Policies",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "book-chapter"
+      }
+    ],
+    "rank": 1,
+    "sha256": "67ebfdecee7c5a5502c39eb7ac9daa0b97ce38a86ed5e9ff75e89f17acb8e5ec",
+    "pages": 4,
+    "pdf_result": {
+      "status": "not_verified",
+      "reason": "The document could not be matched to a single reliable source record.",
+      "checked_at": "2026-11-23T17:18:35.739319+00:00"
+    },
+    "pdf_identifier_match": false
+  },
+  {
+    "discipline": "Interdisciplinary",
+    "source": "https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1001745",
+    "intended": "10.1371/journal.pcbi.1001745",
+    "expected_type": "journal",
+    "error": "404 Client Error: Not Found for url: https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1001745"
+  },
+  {
+    "discipline": "Interdisciplinary",
+    "source": "https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1003285",
+    "intended": "10.1371/journal.pcbi.1003285",
+    "expected_type": "journal",
+    "query": "Ten Simple Rules for Reproducible Computational Research",
+    "provider_errors": {},
+    "results": [
+      {
+        "id": "doi:10.1371/journal.pcbi.1003285",
+        "doi": "10.1371/journal.pcbi.1003285",
+        "arxiv_id": null,
+        "title": "Ten Simple Rules for Reproducible Computational Research",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1371/journal.pcbi.1003506",
+        "doi": "10.1371/journal.pcbi.1003506",
+        "arxiv_id": null,
+        "title": "Ten Simple Rules for Effective Computational Research",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1371/journal.pcbi.1004191",
+        "doi": "10.1371/journal.pcbi.1004191",
+        "arxiv_id": null,
+        "title": "Ten Simple Rules for Reducing Overoptimistic Reporting in Methodological Computational Research",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.1371/journal.pcbi.1005265",
+        "doi": "10.1371/journal.pcbi.1005265",
+        "arxiv_id": null,
+        "title": "Ten Simple Rules for Developing Usable Software in Computational Biology",
+        "status": "verified_published",
+        "sources": [
+          "Crossref",
+          "OpenAlex"
+        ],
+        "version_group": null,
+        "publication_type": "journal-article"
+      },
+      {
+        "id": "doi:10.31219/osf.io/fsd7t",
+        "doi": "10.31219/osf.io/fsd7t",
+        "arxiv_id": null,
+        "title": "Ten Simple Rules for Writing Dockerfiles for Reproducible Data Science",
+        "status": "registry_record",
+        "sources": [
+          "Crossref"
+        ],
+        "version_group": null,
+        "publication_type": "posted-content"
+      }
+    ],
+    "rank": 1,
+    "sha256": "35648a3880bdd8bf30e8212a3847b7bd35f504ee5ccbd1ad3856d206acd181db",
+    "pages": 4,
+    "pdf_result": {
+      "status": "verified_published",
+      "title": "Ten Simple Rules for Reproducible Computational Research",
+      "doi": "10.1371/journal.pcbi.1003285",
+      "arxiv_id": null,
+      "pmid": "24204232",
+      "pmcid": "PMC3812051",
+      "evidence": {
+        "authors_matched": [
+          "Geir Kjetil Sandve",
+          "Anton Nekrutenko",
+          "James Taylor",
+          "Eivind Hovig"
+        ],
+        "year_on_title_page": true,
+        "venue_on_title_page": true,
+        "status_check": "No retraction identified in checked Crossref metadata; coverage may be incomplete. PubMed publication types and linked retraction notices checked."
+      },
+      "source": "Crossref, PubMed",
+      "source_url": "https://doi.org/10.1371/journal.pcbi.1003285",
+      "reason": "Publication identity was matched; scientific correctness was not assessed.",
+      "checked_at": "2026-11-23T17:19:25.742988+00:00"
+    },
+    "pdf_identifier_match": true
+  }
+]

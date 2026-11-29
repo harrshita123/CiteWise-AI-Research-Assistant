@@ -1,0 +1,14 @@
+[
+  {
+    "arxiv": "math/0303109",
+    "doi": "10.48550/arxiv.math/0303109",
+    "ground_truth_link": "https://api.datacite.org/dois/10.48550/arxiv.math/0303109",
+    "grouped": false
+  },
+  {
+    "arxiv": "1506.01497",
+    "doi": "10.48550/arxiv.1506.01497",
+    "ground_truth_link": "https://api.datacite.org/dois/10.48550/arxiv.1506.01497",
+    "grouped": false
+  }
+]

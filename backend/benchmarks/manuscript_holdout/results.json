@@ -1,0 +1,356 @@
+{
+  "papers": [
+    {
+      "discipline": "Computer science",
+      "reference": "https://aclanthology.org/2020.acl-main.208/",
+      "correct_abstract": false,
+      "expected_year": 2020,
+      "expected_venue": "Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics",
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": false,
+      "title": "Semantic Scaffolds for Pseudocode-to-Code Generation",
+      "authors": [
+        "Ruiqi Zhong",
+        "Mitchell Stern",
+        "Dan Klein"
+      ],
+      "doi": "10.18653/v1/2020.acl-main.208",
+      "pdf_url": "https://aclanthology.org/2020.acl-main.208.pdf",
+      "pages": 13,
+      "sha256": "6a51b5b69075c3d74662743d6bbf1dce2a244b46834a81e0aa784d44226cd69c",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "Semantic Scaffolds for Pseudocode-to-Code Generation",
+        "authors": [
+          "Ruiqi Zhong",
+          "Mitchell Stern",
+          "Dan Klein"
+        ],
+        "abstract": true
+      },
+      "correct_title": true,
+      "corroborated_author_count": 3,
+      "correct_doi": false,
+      "verification": {
+        "status": "conflicting",
+        "reason": "The document could not be matched to a single reliable source record.",
+        "checked_at": "2026-11-24T08:45:44.888455+00:00"
+      },
+      "correct_identity": false
+    },
+    {
+      "discipline": "Physics",
+      "reference": "https://arxiv.org/abs/1904.11621",
+      "correct_abstract": false,
+      "expected_year": 2019,
+      "expected_venue": null,
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": null,
+      "title": "Meta-Sim: Learning to Generate Synthetic Datasets",
+      "authors": [
+        "Kar, Amlan",
+        "Prakash, Aayush",
+        "Liu, Ming-Yu",
+        "Cameracci, Eric",
+        "Yuan, Justin",
+        "Rusiniak, Matt",
+        "Acuna, David",
+        "Torralba, Antonio",
+        "Fidler, Sanja"
+      ],
+      "doi": null,
+      "pdf_url": "https://arxiv.org/pdf/1904.11621",
+      "pages": 14,
+      "sha256": "a1407af0402538a74e346f00d2a6b6d87b48e61a5932279e2813bc7365051c63",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "Meta-Sim: Learning to Generate Synthetic Datasets",
+        "authors": [
+          "Distribution Transformer"
+        ],
+        "abstract": true,
+        "arxiv_id": "1904.11621v1"
+      },
+      "correct_title": true,
+      "corroborated_author_count": 0,
+      "correct_doi": null
+    },
+    {
+      "discipline": "Mathematics",
+      "reference": "https://arxiv.org/abs/1509.05363",
+      "correct_abstract": false,
+      "expected_year": 2015,
+      "expected_venue": null,
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": null,
+      "title": "The Erdos discrepancy problem",
+      "authors": [
+        "Tao, Terence"
+      ],
+      "doi": null,
+      "pdf_url": "https://arxiv.org/pdf/1509.05363",
+      "pages": 27,
+      "sha256": "9c13d7a396da3354bf30bc719464230cf91ddf16ef0666612c9530b07e1d68a2",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "The Erd\u02ddos discrepancy problem",
+        "authors": [
+          "Terence Tao"
+        ],
+        "abstract": true,
+        "doi": "10.19086/da.609",
+        "arxiv_id": "1509.05363v6"
+      },
+      "correct_title": false,
+      "corroborated_author_count": 1,
+      "correct_doi": null,
+      "verification": {
+        "status": "verification_unavailable",
+        "reason": "The academic source could not be checked.",
+        "checked_at": "2026-11-24T08:46:12.781949+00:00"
+      },
+      "correct_identity": false
+    },
+    {
+      "discipline": "Medicine",
+      "reference": "https://journals.plos.org/plosmedicine/article?id=10.1371/journal.pmed.1002836",
+      "correct_abstract": false,
+      "expected_year": 2019,
+      "expected_venue": "PLOS Medicine",
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": false,
+      "title": "Effect of pedometer-based walking interventions on long-term health outcomes: Prospective 4-year follow-up of two randomised controlled trials using routine primary care data",
+      "authors": [
+        "Tess Harris",
+        "Elizabeth S. Limb",
+        "Fay Hosking",
+        "Iain Carey",
+        "Steve DeWilde",
+        "Cheryl Furness",
+        "Charlotte Wahlich",
+        "Shaleen Ahmad",
+        "Sally Kerry",
+        "Peter Whincup",
+        "Christina Victor",
+        "Michael Ussher",
+        "Steve Iliffe",
+        "Ulf Ekelund",
+        "Julia Fox-Rushby",
+        "Judith Ibison",
+        "Derek G. Cook"
+      ],
+      "doi": "10.1371/journal.pmed.1002836",
+      "pdf_url": "https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.1002836&type=printable",
+      "pages": 20,
+      "sha256": "714dfa3d61a854834f4afecddcd8b92413029755ec2ac4b5d5b89b4db0f12d65",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "Effect of pedometer-based walking interventions on long-term health outcomes: Prospective 4-year follow-up of two randomised controlled trials using routine primary care data",
+        "authors": [
+          "Tess Harris ID",
+          "Elizabeth S. Limb ID",
+          "Fay Hosking",
+          "Iain Carey ID",
+          "Steve DeWilde",
+          "Cheryl Furness ID",
+          "Charlotte Wahlich ID",
+          "Shaleen Ahmad",
+          "Sally Kerry ID",
+          "Peter Whincup",
+          "Christina Victor ID",
+          "Michael Ussher ID",
+          "Steve Iliffe ID",
+          "Ulf Ekelund ID",
+          "Julia Fox-Rushby",
+          "Judith Ibison",
+          "Derek G. Cook ID"
+        ],
+        "doi": "10.1371/journal.pmed.1002836",
+        "abstract": false
+      },
+      "correct_title": true,
+      "corroborated_author_count": 6,
+      "correct_doi": true
+    },
+    {
+      "discipline": "Biology",
+      "reference": "https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.2000096",
+      "error": "404 Client Error: Not Found for url: https://journals.plos.org/plosbiology/article?id=10.1371/journal.pbio.2000096"
+    },
+    {
+      "discipline": "Psychology",
+      "reference": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0297876",
+      "correct_abstract": false,
+      "expected_year": 2024,
+      "expected_venue": "PLOS ONE",
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": false,
+      "title": "Systemic effects of the COVID pandemic on rural black American men\u2019s interpersonal relationships: A phenomenological examination",
+      "authors": [
+        "Michael G. Curtis",
+        "Elizabeth Wieling",
+        "Chalandra Bryant",
+        "Rosalyn Denise Campbell",
+        "Steven M. Kogan"
+      ],
+      "doi": "10.1371/journal.pone.0297876",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0297876&type=printable",
+      "pages": 26,
+      "sha256": "dffadd4943082678b671d521b1e15a5d4e019047145a8a801304267266b89ca7",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "Systemic effects of the COVID pandemic on rural black American men\u2019s interpersonal relationships: A phenomenological examination",
+        "authors": [
+          "Michael G. Curtis ID",
+          "Elizabeth Wieling",
+          "Chalandra Bryant",
+          "Rosalyn Denise Campbell",
+          "Steven M. Kogan"
+        ],
+        "abstract": true,
+        "doi": "10.1371/journal.pone.0297876"
+      },
+      "correct_title": true,
+      "corroborated_author_count": 4,
+      "correct_doi": true
+    },
+    {
+      "discipline": "Engineering",
+      "reference": "https://arxiv.org/abs/1804.02767",
+      "correct_abstract": false,
+      "expected_year": 2018,
+      "expected_venue": null,
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": null,
+      "title": "YOLOv3: An Incremental Improvement",
+      "authors": [
+        "Redmon, Joseph",
+        "Farhadi, Ali"
+      ],
+      "doi": null,
+      "pdf_url": "https://arxiv.org/pdf/1804.02767",
+      "pages": 6,
+      "sha256": "37049049b5e06f67c6cd22b72f7b9352914b0eb3a03e99abf54594c1005a8468",
+      "classification": "research_paper",
+      "extracted": {
+        "title": "YOLOv3: An Incremental Improvement",
+        "abstract": true,
+        "arxiv_id": "1804.02767v1"
+      },
+      "correct_title": true,
+      "corroborated_author_count": 0,
+      "correct_doi": null
+    },
+    {
+      "discipline": "Social sciences",
+      "reference": "https://eprints.whiterose.ac.uk/119814/",
+      "error": "'citation_title'"
+    },
+    {
+      "discipline": "Economics",
+      "reference": "https://www.nber.org/papers/w32487",
+      "correct_abstract": false,
+      "expected_year": 2024,
+      "expected_venue": null,
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": null,
+      "title": "The Simple Macroeconomics of AI",
+      "authors": [
+        "Daron Acemoglu"
+      ],
+      "doi": "10.3386/w32487",
+      "pdf_url": "https://www.nber.org/system/files/working_papers/w32487/w32487.pdf",
+      "pages": 58,
+      "sha256": "ffb04f119539228da2db0699530425e56e815c890b6ebe7b5c932675e2eebdb0",
+      "classification": "inconclusive",
+      "extracted": {
+        "title": "NBER WORKING PAPER SERIES",
+        "abstract": false
+      },
+      "correct_title": false,
+      "corroborated_author_count": 0,
+      "correct_doi": false
+    },
+    {
+      "discipline": "Systematic review",
+      "reference": "https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0256828",
+      "correct_abstract": false,
+      "expected_year": 2021,
+      "expected_venue": "PLOS ONE",
+      "front_page": 1,
+      "correct_year": false,
+      "correct_venue": false,
+      "title": "Efficacy, characteristics, behavioural models and behaviour change strategies, of non-workplace interventions specifically targeting sedentary behaviour; a systematic review and meta-analysis of randomised control trials in healthy ambulatory adults",
+      "authors": [
+        "Fiona Curran",
+        "Catherine Blake",
+        "Caitriona Cunningham",
+        "Carla Perrotta",
+        "Hidde van der Ploeg",
+        "James Matthews",
+        "Grainne O\u2019Donoghue"
+      ],
+      "doi": "10.1371/journal.pone.0256828",
+      "pdf_url": "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0256828&type=printable",
+      "pages": 28,
+      "sha256": "1ea9dc0bb6f084e7036ea828a769282117f3808b6d5a8d14f070b320c4298278",
+      "classification": "research_paper",
+      "extracted": {
+        "doi": "10.1371/journal.pone.0256828",
+        "abstract": false
+      },
+      "correct_title": false,
+      "corroborated_author_count": 0,
+      "correct_doi": true
+    }
+  ],
+  "controls": [
+    {
+      "control": "Certificate",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "R\u00e9sum\u00e9",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Admission",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Invoice",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Borrowed DOI",
+      "expected": "not_research_paper",
+      "classification": "not_research_paper"
+    },
+    {
+      "control": "Fabricated academic styling",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    },
+    {
+      "control": "Sparse manuscript",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    },
+    {
+      "control": "Image-only scan",
+      "expected": "inconclusive",
+      "classification": "inconclusive"
+    }
+  ]
+}
