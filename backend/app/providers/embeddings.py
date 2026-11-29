@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+import onnxruntime
 from tokenizers import Tokenizer
 
 
@@ -9,6 +10,8 @@ class LocalEmbeddings:
     dimensions = 384
 
     def __init__(self, cache_directory: Path):
+        # Local embedding sessions do not need the native ONNX telemetry uploader.
+        onnxruntime.disable_telemetry_events()
         self.model = ONNXMiniLM_L6_V2(preferred_providers=["CPUExecutionProvider"])
         self.model.DOWNLOAD_PATH = cache_directory / self.model_name
         self._tokenizer: Tokenizer | None = None
