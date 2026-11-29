@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import type { ConversationState } from "../components/WorkspaceLayout";
+import StudioEditor from "../studio/StudioEditor";
+import WorkspaceIcon from "../components/WorkspaceIcon";
+import StudioWizard, { StudioResearch } from "../studio/StudioWizard";
+import StudioProjectList, { projectTitle } from "../studio/StudioProjectList";
+import StudioReview from "../studio/StudioReview";
+import { useProjectSync } from "../studio/useProjectSync";
+import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
+import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
+  suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
+import "../styles/studio.css";
+
+export default function ResearchStudioPage() {
+  const { ownerId, demoMode } = useOutletContext<ConversationState>();
+  return demoMode ? <main className="studio"><h1>Research Studio</h1><p>Sign in to the full CiteWise workspace to create a writing project.</p></main> :
+    <StudioWorkspace key={ownerId} ownerId={ownerId} />;
+}
+
+function StudioWorkspace({ ownerId }: { ownerId: string }) {
+  const [query, setQuery] = useSearchParams();
+  const [operation] = useState(() => crypto.randomUUID());
+  const key = storageKey(ownerId);
+  const [initial] = useState(() => {
+    try { return { projects: readProjects(localStorage.getItem(key)), error: "" }; }
+    catch { return { projects: [], error: "Saved projects could not be read. Existing browser data has been left intact." }; }
+  });
+  const [projects, setProjects] = useState(initial.projects);
+  const sync = useProjectSync(ownerId, projects, setProjects);
+  const [saveError, setSaveError] = useState("");
+  const savedProjects = useRef(initial.projects);
+  const [saveAttempt, setSaveAttempt] = useState(0);
+  const pendingReference = query.get("reference") ?? "";
+  const addPaperId = query.get("add");
+  const [targetId, setTargetId] = useState("");
+  const hasReference = useRef("");
+  const project = projects.find(item => item.id === query.get("project"));
+  const library = useStudioLibrary(operation);
+  const paperToAdd = addPaperId ? library.papers.find(paper => paper.id === addPaperId && paper.status === "ready") : undefined;
+  const stage = project && stageOf(project);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lastStage = useRef<StudioStage>(undefined);
+  useEffect(() => {
+    if (stage && project?.id) {
+      if (stage !== lastStage.current) heading.current?.focus({ preventScroll: true });
+      studioLog("FRONTEND RENDER", stage, project.id, crypto.randomUUID());
+    }
+    lastStage.current = stage;
+  }, [project?.id, stage]);
+
+  useEffect(() => {
+    studioLog("studio initialization", initial.error ? "context unavailable" : "success", operation, operation, { projects: initial.projects.length });
+  }, [initial, operation]);
+
+  useEffect(() => {
+    if (initial.error || projects === savedProjects.current) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(projects));
+      savedProjects.current = projects;
+      setSaveError("");
+      studioLog("draft save", "success", project?.id ?? operation, crypto.randomUUID(), { projects: projects.length });
+    } catch {
+      studioLog("draft save", "failed", project?.id ?? operation, crypto.randomUUID());
+      setSaveError("CiteWise could not save this draft in your browser. Keep this tab open and retry saving.");
+    }
+  }, [initial.error, key, operation, project?.id, projects, saveAttempt]);
+
+  useEffect(() => {
+    if (!pendingReference || query.has("project") || hasReference.current === pendingReference || initial.error) {
+      if (!pendingReference) hasReference.current = "";
+      return;
+    }
+    hasReference.current = pendingReference;
+    const created = createProject("similar");
+    setProjects(previous => [created, ...previous]);
+    studioLog("project creation", "success", created.id, crypto.randomUUID());
+    setQuery({ project: created.id, reference: pendingReference }, { replace: true });
+  }, [pendingReference, query, setQuery, initial.error]);
+
+  function newProject(mode: Mode) {
+    const created = createProject(mode);
+    setProjects(previous => [created, ...previous]);
+    studioLog("project creation", "success", created.id, crypto.randomUUID());
+    setQuery({ project: created.id });
+  }
+
+  function updateProject(id: string, patch: Partial<Project>) {
+    setProjects(previous => previous.map(item => item.id === id ? { ...item, ...patch, updated: new Date(Math.max(Date.now(), (Date.parse(item.updated) || 0) + 1)).toISOString() } : item));
+  }
+
+  function update(patch: Partial<Project>) {
+    if (project) updateProject(project.id, patch);
+  }
+
+  function startResearch(patch: Partial<Project> = {}) {
+    if (!project) return;
+    const next = { ...project, ...patch };
+    studioLog("TOPIC ANALYSIS", "requirements ready", project.id, crypto.randomUUID());
+    update({ ...patch, planningTopic: next.topic, paperType: patch.paperType ?? (project.sections.length || (project.planningTopic && project.paperType !== suggestedType(project.planningTopic))
+      || (!project.planningTopic && project.objectives) ? project.paperType : suggestedType(next.topic)),
+      stage: "Research", step: project.mode === "new" ? 2 : 4, editor: false });
+  }
+
+  function openWriting(patch: Partial<Project> = {}) {
+    if (!project?.topic.trim()) return;
+    const sections = project.sections.length ? project.sections : createOutline({ ...project, ...patch });
+    if (!project.sections.length) studioLog("OUTLINE GENERATION", "completed", project.id, crypto.randomUUID(), { sections: sections.length });
+    update({ ...patch, stage: "Write", editor: true, sections, title: project.title || project.topic, current: project.current || sections[0]?.id || "" });
+  }
+
+  function changeStage(next: StudioStage) {
+    if (next === "Write") openWriting();
+    else update({ stage: next, editor: false });
+  }
+
+  const ordered = [...projects].sort((first, second) => second.updated.localeCompare(first.updated));
+  const saved = [...new Map(ordered.flatMap(item => item.candidates.filter(source => item.approved.includes(source.id))).map(source => [source.id, source])).values()];
+
+  return <main className={`studio ${stage === "Write" ? "studio-wide" : ""}`}>
+    <header className="studio-header">
+      {project && <Link to="/studio">← Research Studio</Link>}
+      <h1 ref={heading} tabIndex={-1}>{project ? project.title || (stage !== "Understand" ? projectTitle(project) : project.mode === "new" ? "Start New Research" : "Build on Existing Research") : "Research Studio"}</h1>
+      {!project && <p>Bring an idea or a reference paper. Find sources and build your manuscript in one place.</p>}
+    </header>
+    {initial.error && <p role="alert" className="studio-note">{initial.error}</p>}
+    {saveError && <div role="alert" className="studio-note">{saveError} <button className="studio-button secondary" type="button" onClick={() => setSaveAttempt(value => value + 1)}>Retry save</button></div>}
+    {(sync.status === "offline" || sync.error) && <div className="studio-note" role="status">
+      {sync.error || "Account sync is unavailable. You can still work on the browser copy."}{" "}
+      <button className="studio-button secondary" disabled={!!sync.pending} type="button" onClick={sync.retrySync}>Reconnect</button>
+      {project && sync.isConflict(project.id) && <button className="studio-button secondary" type="button" onClick={() => {
+        const copy = { ...project, id: crypto.randomUUID(), title: (project.title || project.topic) + " (browser copy)", updated: new Date().toISOString() };
+        setProjects(previous => [copy, ...previous.filter(item => item.id !== project.id)]);
+        setQuery({ project: copy.id });
+        sync.retrySync();
+      }}>Save browser copy as a separate project</button>}
+    </div>}
+    {project ? <>
+      <nav aria-label="Research workflow"><ol className="studio-stage-nav">
+        {studioStages.map(item => <li key={item}><button className="studio-step" type="button" aria-current={stage === item ? "step" : undefined}
+          disabled={item !== "Understand" && item !== stage && (!project.topic.trim() || (item === "Research"
+            ? stage === "Understand" && !project.objectives && project.step === 0
+            : !project.sections.length))}
+          onClick={() => changeStage(item)}>{item}</button></li>)}
+      </ol></nav>
+      {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
+        pendingReference={pendingReference} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
+      {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} onWrite={openWriting}
+        accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
+      {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
+        saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
+        onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")} />}
+      {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={() => openWriting()} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} />}
+    </> :
+      <>
+        {query.has("project") && <p role="status">{sync.status === "loading" ? "Opening your project…" : "This project is unavailable for your account."}</p>}
+        {addPaperId && <section className="studio-panel studio-stack">
+          <h2>Add a paper to a project</h2>
+          {paperToAdd ? <form className="studio-stack" onSubmit={event => {
+            event.preventDefault();
+            const target = projects.find(item => item.id === targetId);
+            if (!target) return;
+            const source = librarySource(paperToAdd);
+            if (!target.candidates.some(item => item.id === source.id || item.paperId === paperToAdd.id)) {
+              updateProject(target.id, { candidates: [...target.candidates, source],
+                pendingReferenceSources: [...(target.pendingReferenceSources ?? []), source.id] });
+            }
+            setQuery({ project: target.id });
+          }}>
+            <p>{paperToAdd.publication_identity?.title || paperToAdd.filename}</p>
+            {ordered.length ? <><label>Project<select required value={targetId} onChange={event => setTargetId(event.target.value)}>
+              <option value="">Choose a project</option>
+              {ordered.map(item => <option key={item.id} value={item.id}>{projectTitle(item)}</option>)}
+            </select></label><button className="studio-button" disabled={!targetId || Boolean(initial.error)}>Add for source review</button></>
+              : <p>Create a research project to add this paper.</p>}
+          </form> : <p role="status">{library.state === "loading" ? "Checking your Library…" : "This paper is unavailable for source review."}</p>}
+        </section>}
+        <div className="studio-pair studio-entry">
+          <section className="studio-panel studio-stack">
+            <span className="studio-entry-icon" aria-hidden="true"><WorkspaceIcon name="edit" size={30} /></span>
+            <h2>Start New Research</h2>
+            <p>Turn your research idea into a structured, evidence-backed paper.</p>
+            <button className="studio-button" type="button" disabled={!!initial.error} onClick={() => newProject("new")}>Start New Research</button>
+          </section>
+          <section className="studio-panel studio-stack">
+            <span className="studio-entry-icon" aria-hidden="true"><WorkspaceIcon name="library" size={30} /></span>
+            <h2>Build on Existing Research</h2>
+            <p>Use an existing research paper as a structural guide for a new, original paper.</p>
+            <button className="studio-button secondary" type="button" disabled={!!initial.error} onClick={() => newProject("similar")}>Build on Existing Research</button>
+          </section>
+        </div>
+        <div className="studio-home-lists">
+          <StudioProjectList projects={ordered} onRename={(id, title) => updateProject(id, { title })}
+            onContinue={id => updateProject(id, { editor: true, stage: "Write" })} onDelete={sync.deleteProject} />
+          {saved.length > 0 && <details className="studio-panel studio-stack">
+            <summary>Saved sources ({saved.length})</summary>
+            {saved.map(source => <SourceCard key={source.id} source={source} />)}
+          </details>}
+        </div>
+      </>}
+  </main>;
+}

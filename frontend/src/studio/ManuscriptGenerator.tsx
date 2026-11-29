@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Project } from "./model";
+import { orchestraCapabilities, orchestraRun, orchestraRuns, performRunAction, startOrchestra,
+  type OrchestraCapabilities, type OrchestraRun } from "./orchestraApi";
+import { getStudioProject } from "./studioApi";
+
+const DRAFTING = new Set(["section", "literature", "keywords", "search_methods", "results", "author_methods"]);
+const RETRYABLE_STOP = new Set(["budget_exhausted", "provider_request_exceeds_budget", "provider_accounting_unavailable", "research_context_changed"]);
+
+export const friendlyReasons: Record<string, string> = {
+  ollama_unreachable: "CiteWise could not reach the local AI model. Start Ollama, then resume.",
+  ollama_timeout: "The local AI model took too long on one section. Resume to continue from that section.",
+  ollama_queue_timeout: "The local AI model was busy. Resume to continue.",
+  ollama_model_not_installed: "The local AI model is not installed.",
+  ollama_empty_output: "The local AI model returned no text for one section. Resume to try that section again.",
+  model_context_too_large: "One section needed more evidence than the model can read at once. Resume to try with less context.",
+  indexed_evidence_required: "No indexed full-text evidence is available yet. Add sources with accessible full text.",
+  research_context_changed: "The manuscript was edited during generation. Your completed sections are saved — continue to write the rest.",
+  unknown_citation: "The model cited evidence that was not provided, so that section was not saved. Resume to retry it.",
+  invalid_agent_output: "The model returned text CiteWise could not use for one section. Resume to retry it.",
+  truncated: "The model stopped early on one section. Resume to retry it.",
+  worker_interrupted: "Generation was interrupted. Resume to continue from where it stopped.",
+  stage_unavailable: "A step could not finish. Resume to continue.",
+  budget_exhausted: "This run reached its request limit. Completed sections are saved — continue to write the rest.",
+  transport_disabled: "AI writing is not enabled in this workspace.",
+};
+
+export function progressLabel(run: OrchestraRun | undefined, project: Project) {
+  if (!run) return "";
+  if (run.status === "completed") return "Ready for review";
+  if (run.status === "failed") return "Generation paused";
+  if (run.status === "cancelled") return "Generation cancelled";
+  const role = run.stages[run.cursor];
+  const section = project.sections.find(item => item.id === run.stage_sections?.[run.cursor]);
+  if (role === "matrix") return "Analyzing literature";
+  if (role && DRAFTING.has(role)) return `Writing manuscript${section ? ` · ${section.title}` : ""}`;
+  if (role === "final_verify") return "Reviewing research accuracy";
+  if (role === "references") return "Preparing references";
+  return "Preparing research evidence";
+}
+
+export function sectionProgress(run: OrchestraRun) {
+  const drafting = run.stages.map((role, index) => ({ role, index })).filter(item => DRAFTING.has(item.role));
+  return { done: drafting.filter(item => item.index < run.cursor).length, total: drafting.length };
+}
+
+type Props = {
+  project: Project; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
+  adoptServerCopy: (project: Project, version: number) => void; onRunChange: (run: OrchestraRun | undefined) => void;
+  onResearch: () => void; onReview: () => void;
+};
+
+export default function ManuscriptGenerator({ project, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview }: Props) {
+  const [capabilities, setCapabilities] = useState<OrchestraCapabilities>();
+  const [run, setRun] = useState<OrchestraRun>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [length, setLength] = useState("standard");
+  const [style, setStyle] = useState("");
+  const latest = useRef(project);
+  latest.current = project;
+  const { id } = project;
+  const active = run?.status === "pending" || run?.status === "running";
+  const runId = run?.id;
+
+  const refreshProject = useCallback(async () => {
+    const saved = await getStudioProject(id);
+    adoptServerCopy(saved.project, saved.version);
+  }, [adoptServerCopy, id]);
+
+  useEffect(() => {
+    if (!accountReady) return;
+    const controller = new AbortController();
+    void Promise.all([orchestraCapabilities(controller.signal), orchestraRuns(id, controller.signal)]).then(async ([config, stored]) => {
+      if (controller.signal.aborted) return;
+      setCapabilities(config);
+      const last = stored.find(item => item.task === "manuscript");
+      if (last) {
+        const detail = await orchestraRun(id, last.id, controller.signal);
+        if (!controller.signal.aborted) setRun(previous => previous ?? detail);
+      }
+    }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Writing status is unavailable."); });
+    return () => controller.abort();
+  }, [accountReady, id]);
+
+  useEffect(() => { onRunChange(run); }, [onRunChange, run]);
+
+  useEffect(() => {
+    if (!active || !runId) return;
+    let timer: number;
+    let cursor = -1;
+    let stopped = false;
+    async function poll() {
+      try {
+        const next = await orchestraRun(id, runId!);
+        if (stopped) return;
+        // Sections are saved on the server as each step completes; show them as they arrive.
+        if (next.cursor !== cursor || !["pending", "running"].includes(next.status)) {
+          cursor = next.cursor;
+          await refreshProject();
+        }
+        if (stopped) return;
+        setRun(next);
+      } catch (failure) {
+        if (!stopped) setError(failure instanceof Error ? failure.message : "Progress is temporarily unavailable.");
+      }
+      if (!stopped) timer = window.setTimeout(poll, 1500);
+    }
+    timer = window.setTimeout(poll, 600);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [active, id, refreshProject, runId]);
+
+  async function act(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message : "This action could not finish."); }
+    finally { setBusy(false); }
+  }
+
+  const instructions = [
+    { concise: "Length: concise; three to four sentences per section.", standard: "", detailed: "Length: detailed; six to seven sentences per section." }[length] ?? "",
+    style.trim() && `Writing style: ${style.trim()}`,
+  ].filter(Boolean).join(" ");
+  const empty = project.sections.filter(section => !section.body.trim());
+  const canGenerate = accountReady && Boolean(capabilities?.model_transport) && empty.length > 0 && !active && !busy;
+  const progress = run ? sectionProgress(run) : undefined;
+  const verification = project.verification;
+
+  async function generate() {
+    const version = await syncProject(latest.current);
+    setRun(await startOrchestra(id, { version, task: "manuscript", instructions, venue: "article", prepare_matrix: true }));
+  }
+
+  return <section className="studio-generator studio-stack" aria-label="Manuscript generation">
+    <div className="studio-actions">
+      <button className="studio-button studio-generate" type="button" disabled={!canGenerate} onClick={() => void act(generate)}>
+        {project.sections.some(section => section.body.trim()) && empty.length ? "Write remaining sections" : "Generate Full Manuscript"}</button>
+      {active && <button className="studio-button secondary" type="button" disabled={busy}
+        onClick={() => void act(async () => setRun(await performRunAction(id, run!.id, "cancel")))}>Cancel</button>}
+      {run && ["failed", "cancelled"].includes(run.status) && !RETRYABLE_STOP.has(run.reason ?? "") &&
+        <button className="studio-button secondary" type="button" disabled={busy}
+          onClick={() => void act(async () => setRun(await performRunAction(id, run.id, "retry")))}>Resume</button>}
+      {run?.status === "completed" && <button className="studio-button secondary" type="button" onClick={onReview}>Review &amp; export</button>}
+    </div>
+    {!accountReady && <p role="status">Connect account storage to generate and save your manuscript.</p>}
+    {capabilities && !capabilities.model_transport && <p role="status">AI writing is unavailable in this workspace. You can still write and export your manuscript.</p>}
+    {!project.sections.length && <p>Your outline is empty. Prepare your research first.</p>}
+    {run && <div className="studio-progress" role="status" aria-live="polite">
+      <strong>{progressLabel(run, project)}</strong>
+      {progress && progress.total > 0 && <span>{progress.done} of {progress.total} sections written</span>}
+      {active && <progress aria-label="Sections written" value={progress?.done ?? 0} max={progress?.total || 1} />}
+      {run.reason && run.status !== "completed" && <p>{friendlyReasons[run.reason] ?? "A step could not finish. Your completed sections are saved."}</p>}
+      {run.reason === "indexed_evidence_required" && <button className="studio-button secondary" type="button" onClick={onResearch}>Find accessible sources</button>}
+    </div>}
+    {run?.status === "completed" && verification && <p className="studio-note">
+      {verification.counts.Supported ?? 0} statements matched their sources
+      {(verification.counts["Partially supported"] ?? 0) > 0 && ` · ${verification.counts["Partially supported"]} partly supported`}
+      {verification.removed.length > 0 && ` · ${verification.removed.length} removed for lack of support`}
+      {verification.emptySections.length > 0 && ` · ${verification.emptySections.length} sections need more evidence or your input`}.
+    </p>}
+    {error && <p role="alert" className="studio-note">{error}</p>}
+    <details className="studio-advanced"><summary>Writing settings</summary>
+      <div className="studio-pair">
+        <label>Manuscript length<select value={length} onChange={event => setLength(event.target.value)}>
+          <option value="concise">Concise</option><option value="standard">Standard</option><option value="detailed">Detailed</option>
+        </select></label>
+        <label>Writing style or focus<input maxLength={300} value={style} placeholder="For example, formal and accessible to clinicians"
+          onChange={event => setStyle(event.target.value)} /></label>
+      </div>
+      {capabilities?.model_provider && <small>Writing model: {capabilities.model_provider === "Ollama" ? "Local AI on this computer" : capabilities.model_provider}</small>}
+    </details>
+  </section>;
+}
