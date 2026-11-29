@@ -7,14 +7,21 @@ import { listPapers, type Paper } from "../services/papersApi";
 import ConversationNavigation from "./ConversationNavigation";
 import { clampSidebarWidth, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, resizedSidebarWidth } from "../utils/sidebarWidth";
 import ThemeToggle from "./ThemeToggle";
+import { BrandMark } from "./Logo";
+
+const workspaceSections: Record<string, string> = {
+  "/home": "Dashboard", "/papers": "Library", "/research": "Research", "/studio": "Research Studio", "/admin": "Administration",
+};
 
 export type ConversationState = {
+  ownerId: string;
+  demoMode: boolean;
   conversations: Conversation[];
   setConversations: Dispatch<SetStateAction<Conversation[]>>;
   refreshConversations: () => Promise<void>;
 };
 
-export default function WorkspaceLayout({ user }: { user: SignedInUser }) {
+export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser; demoMode: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [logoutError, setLogoutError] = useState("");
@@ -141,11 +148,8 @@ export default function WorkspaceLayout({ user }: { user: SignedInUser }) {
       <aside id="workspace-sidebar" className="workspace-sidebar" aria-label="Workspace navigation">
         <div className="workspace-sidebar-header">
           {sidebarExpanded ? <>
-            <svg className="workspace-sidebar-book" viewBox="0 0 36 36" aria-hidden="true">
-              <path d="M4 8c5 0 9 1.5 14 5v18c-5-3.5-9-5-14-5V8Z" />
-              <path d="M32 8c-5 0-9 1.5-14 5v18c5-3.5 9-5 14-5V8Z" />
-            </svg>
-            <span className="workspace-sidebar-brand">CiteWise</span>
+            <Link className="workspace-brand-link" to="/home" aria-label="CiteWise dashboard"
+              onClick={() => setDrawerOpen(false)}><BrandMark /><span className="workspace-sidebar-brand">CiteWise<span className="brand-period">.</span></span></Link>
             <Link to="/research#research-question" className="workspace-toggle workspace-sidebar-search"
               title="Search your papers" aria-label="Search your papers"
               onClick={() => { setDrawerOpen(false); document.getElementById("research-question")?.focus(); }}>
@@ -159,18 +163,15 @@ export default function WorkspaceLayout({ user }: { user: SignedInUser }) {
             <button className="workspace-toggle workspace-sidebar-logo" type="button"
               aria-label="Expand navigation" aria-controls="workspace-sidebar" aria-expanded={false}
               onClick={toggleSidebar}>
-              <svg viewBox="0 0 36 36" aria-hidden="true">
-                <path d="M4 8c5 0 9 1.5 14 5v18c-5-3.5-9-5-14-5V8Z" />
-                <path d="M32 8c-5 0-9 1.5-14 5v18c5-3.5 9-5 14-5V8Z" />
-              </svg>
+              <BrandMark />
             </button>}
         </div>
         <nav className="workspace-nav" aria-label="Main workspace" onClick={() => setDrawerOpen(false)}>
           <NavLink to="/home" title="Dashboard" aria-label="Dashboard" className={({ isActive }) => isActive ? "active" : ""}><WorkspaceIcon name="home" /><span className="workspace-nav-label">Dashboard</span></NavLink>
           <NavLink to="/papers" title="Library" aria-label="Library" className={({ isActive }) => isActive ? "active" : ""}><WorkspaceIcon name="library" /><span className="workspace-nav-label">Library</span></NavLink>
           <NavLink to="/research" title="Research" aria-label="Research" className={({ isActive }) => isActive ? "active" : ""}><WorkspaceIcon name="search" /><span className="workspace-nav-label">Research</span></NavLink>
+          {!demoMode && <NavLink to="/studio" title="Research Studio" aria-label="Research Studio" className={({ isActive }) => isActive ? "active" : ""}><WorkspaceIcon name="edit" /><span className="workspace-nav-label">Research Studio</span></NavLink>}
           {user.role === "admin" && <NavLink to="/admin" title="Admin" aria-label="Admin" className={({ isActive }) => isActive ? "active" : ""}><WorkspaceIcon name="user" /><span className="workspace-nav-label">Admin</span></NavLink>}
-          {user.role === "admin" && <NavLink to="/admin/evaluation" title="Retrieval evaluation" aria-label="Retrieval evaluation" className={({ isActive }) => isActive ? "active" : ""}><WorkspaceIcon name="shield" /><span className="workspace-nav-label">Retrieval evaluation</span></NavLink>}
         </nav>
         <div className="workspace-conversation-navigation">
           <ConversationNavigation conversations={conversations} setConversations={updateConversations} papers={papers}
@@ -180,7 +181,6 @@ export default function WorkspaceLayout({ user }: { user: SignedInUser }) {
           <div className="workspace-account">
             <div className="workspace-profile">
               <span className="workspace-avatar">{initials}</span><span className="workspace-profile-text"><strong>{user.name || user.email}</strong><small>{user.role === "admin" ? "Administrator" : "Research workspace"}</small></span>
-              <ThemeToggle className="workspace-theme-toggle" />
             </div>
           </div>
           <button type="button" title="Sign out" aria-label="Sign out" onClick={() => void handleLogout()} disabled={signingOut}><WorkspaceIcon name="logout" /><span className="workspace-nav-label">{signingOut ? "Signing out..." : "Sign out"}</span></button>
@@ -200,7 +200,17 @@ export default function WorkspaceLayout({ user }: { user: SignedInUser }) {
           event.preventDefault();
         }} />}
       <div className="workspace-page">
-        <Outlet context={{ conversations, setConversations: updateConversations, refreshConversations } satisfies ConversationState} />
+        <header className="workspace-masthead">
+          <nav aria-label="Current location">
+            <Link to="/home">Workspace</Link><WorkspaceIcon name="chevron" size={13} />
+            <span aria-current="page">{workspaceSections[location.pathname] ?? "CiteWise"}</span>
+          </nav>
+          <ThemeToggle className="site-theme-toggle" />
+        </header>
+        {demoMode && <div className="citewise-demo-banner" role="note">
+          <strong>Demo Mode</strong> · Sample AI responses
+        </div>}
+        <Outlet context={{ conversations, setConversations: updateConversations, refreshConversations, demoMode, ownerId: user.id } satisfies ConversationState} />
       </div>
     </div>
   );

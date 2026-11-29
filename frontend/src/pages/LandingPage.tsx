@@ -1,103 +1,85 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import Logo from "../components/Logo";
+import Logo, { BrandMark } from "../components/Logo";
 import ThemeToggle from "../components/ThemeToggle";
+import WorkspaceIcon from "../components/WorkspaceIcon";
 
-const steps = [
-  ["01", "Upload your papers", "Add the PDFs you want CiteWise to work with."],
-  ["02", "Ask a question", "Ask anything about the papers and get an answer grounded in your library."],
-  ["03", "Verify the evidence", "Open the cited page and see the passage behind the answer."],
-];
+const sourceUrl = "https://doi.org/10.1371/journal.pone.0277935";
+
+const capabilities = [
+  { name: "Build your library", icon: "library", kind: "library", description: "Keep papers, publication details, and original PDFs in one place." },
+  { name: "Question the evidence", icon: "search", kind: "research", description: "Ask about a paper and jump from the answer to the exact supporting page." },
+  { name: "Write from sources", icon: "edit", kind: "writing", description: "Discover references, review the evidence, and develop an original draft in Research Studio." },
+] as const;
 
 export default function LandingPage() {
+  const [tracing, setTracing] = useState(false);
   return (
-    <div>
-      <header className="site-header">
+    <div className="edition">
+      <header className="edition-header">
         <Logo />
         <nav aria-label="Main navigation">
-          <a href="#how-it-works">How it works</a>
+          <a className="edition-guide-link" href="#how-it-works">How it works</a>
           <Link to="/login">Log in</Link>
-          <Link className="primary-button small" to="/signup">Get started</Link>
+          <Link className="primary-button small" to="/signup">Get started <WorkspaceIcon name="arrow" size={15} /></Link>
           <ThemeToggle className="site-theme-toggle" />
         </nav>
       </header>
-
       <main>
-        <section className="hero">
-          <div>
-            <p className="label">Your research, with receipts.</p>
-            <h1>Ask your papers.<br /><span>Verify every answer.</span></h1>
-            <p className="hero-text">
-              Upload research papers, ask questions, and jump directly to the page and passage that supports each answer.
-            </p>
-            <div className="hero-actions">
-              <Link className="primary-button" to="/signup">Start researching</Link>
-              <a className="secondary-button" href="#how-it-works">See how it works</a>
+        <section className="edition-hero" aria-labelledby="edition-title">
+          <div className="edition-copy cw-reveal cw-reveal-1">
+            <p className="edition-kicker"><span /> Research with verifiable sources</p>
+            <h1 id="edition-title">Follow the<br /><em>evidence.</em></h1>
+            <p>Read papers, ask sharper questions, and write with citations you can trace to the original page.</p>
+            <div className="edition-actions">
+              <Link className="primary-button" to="/signup">Start researching <WorkspaceIcon name="arrow" size={19} /></Link>
+              <a className="edition-text-link" href="#how-it-works">See how it works <span aria-hidden="true">↓</span></a>
             </div>
           </div>
 
-          <div className="answer-preview">
-            <div className="preview-header">
-              <span>Research workspace</span>
+          <figure className={`edition-specimen cw-reveal cw-reveal-2${tracing ? " is-tracing" : ""}`} aria-labelledby="specimen-label">
+            <figcaption id="specimen-label"><span>Interactive sample</span><WorkspaceIcon name="file" size={17} /></figcaption>
+            <div className="edition-orbit" aria-hidden="true"><i /><i /><i /><i /></div>
+            <div className="specimen-sheet">
+              <div className="specimen-sheet-meta"><span>PLOS ONE</span><span>PAGE 02</span></div>
+              <p>Are most published research findings false in a continuous universe?</p>
+              <div className="specimen-rule" aria-hidden="true" />
+              <blockquote id="sample-source">“In each experiment, scientists perform <mark>t-tests between two experimental groups.</mark>”</blockquote>
+              <a href={sourceUrl} target="_blank" rel="noreferrer">Neves et al. (2022) <span aria-hidden="true">↗</span></a>
             </div>
-            <p className="question">What are the limitations of RAG?</p>
-            <div className="answer">
-              <strong>CiteWise</strong>
-              <p>RAG can introduce errors when retrieved context is incomplete or irrelevant. <b>[1]</b></p>
+            <div className="specimen-answer">
+              <div className="specimen-answer-head"><BrandMark /><span>Ask your paper</span></div>
+              <p className="specimen-question">How did the authors simulate each experiment?</p>
+              <p>Each experiment compared two groups using a t-test.</p>
+              <button type="button" className="specimen-citation" aria-pressed={tracing} aria-controls="sample-source"
+                onClick={() => setTracing(value => !value)}>
+                <span aria-hidden="true">[1]</span> {tracing ? "Passage highlighted" : "Trace to page 2"} <WorkspaceIcon name="arrow" size={16} />
+              </button>
             </div>
-            <div className="source">
-              <span>1</span>
-              <div>
-                <strong>Evidence</strong>
-                <p>Lewis et al., 2020 <small>Page 3 · Section 2.2</small></p>
-                <mark>Retrieved context may be incomplete or irrelevant.</mark>
-                <span className="open-paper">Open in paper →</span>
-              </div>
-            </div>
+          </figure>
+        </section>
+        <section className="edition-sources" aria-label="Academic discovery sources">
+          <p>Academic discovery sources</p><ul><li>Crossref</li><li>OpenAlex</li><li>arXiv</li><li>Unpaywall</li></ul>
+        </section>
+        <section className="edition-method" id="how-it-works" aria-labelledby="method-title">
+          <header>
+            <p className="edition-kicker"><span /> The CiteWise workflow</p>
+            <h2 id="method-title">From open question<br />to <em>original work.</em></h2>
+          </header>
+          <div className="edition-capabilities">
+            {capabilities.map(capability => <article className={`edition-capability capability-${capability.kind}`} key={capability.kind}>
+              <div className="capability-art" aria-hidden="true"><i /><i /><i /><span><WorkspaceIcon name={capability.icon} size={32} /></span></div>
+              <h3>{capability.name}</h3><p>{capability.description}</p>
+            </article>)}
           </div>
         </section>
-
-        <section className="research-flow" aria-labelledby="research-flow-title">
-          <div className="flow-copy">
-            <p className="label">Research should not feel like this</p>
-            <p className="friction">40 PDFs <span>→</span> 17 tabs <span>→</span> Ctrl+F <span>→</span> ???</p>
-          </div>
-          <div className="flow-copy" id="research-flow-title">
-            <p className="label">CiteWise makes it simple</p>
-            <ol>
-              <li>Question</li>
-              <li>Answer</li>
-              <li>Citation</li>
-              <li>Exact passage</li>
-            </ol>
-          </div>
-        </section>
-
-        <section className="how-it-works" id="how-it-works">
-          <p className="label">From paper to proof</p>
-          <h2>Upload. Ask. Verify.</h2>
-          <div className="steps">
-            {steps.map(([number, title, text]) => (
-              <article key={title}>
-                <span>{number}</span>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="evidence-statement">
-          <p className="label">CiteWise</p>
-          <h2>Answers are useful.<br /><span>Evidence is better.</span></h2>
-          <p>Ask better questions, then follow every answer back to the source.</p>
-          <Link className="primary-button" to="/signup">Start researching</Link>
+        <section className="edition-ending">
+          <div><h2>What are you<br />working on?</h2>
+            <Link className="primary-button" to="/signup">Start researching <WorkspaceIcon name="arrow" size={19} /></Link></div>
+          <div aria-hidden="true" className="edition-ending-art"><BrandMark /></div>
         </section>
       </main>
-
-      <footer>
-        <Logo />
-        <p>Ask better questions. Cite the evidence.</p>
-      </footer>
+      <footer className="edition-footer"><Logo /><Link to="/login">Log in <WorkspaceIcon name="arrow" size={16} /></Link></footer>
     </div>
   );
 }
