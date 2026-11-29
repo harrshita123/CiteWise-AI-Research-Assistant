@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from .direct_counts import count_pattern, direct_counts
 from .research_subjects import requested_subjects, scoped_segments, subject_spans
 
 
@@ -30,6 +31,8 @@ def requested_coverage(question: str, passages: list[str] | None = None) -> tupl
     # A follow-up may inherit the prior subject, but its requested parts come
     # from the user's current question rather than the previous question.
     intent = question.rsplit("Follow-up question:", 1)[-1]
+    if count_pattern(intent):
+        return subjects, ["count"]
     if not subjects and passages and re.search(
         r"\b(?:both\s+(?:of\s+the\s+)?studies|the\s+two\s+studies|each\s+study|"
         r"compar\w*\s+(?:the\s+)?studies)\b", question, re.I):
@@ -100,6 +103,8 @@ _PERIOD = r"(?:semesters?|years?|months?|weeks?|days?|exam periods?|terms?)"
 
 def _information_present(question: str, dimension: str, text: str) -> bool:
     """Require a factual cue for the requested dimension; semantic verification follows later."""
+    if dimension == "count":
+        return bool(direct_counts(count_pattern(question.rsplit("Follow-up question:", 1)[-1]), text))
     if dimension == "participants":
         count = bool(re.search(rf"\b{_COUNT}\s+(?:\w+\s+){{0,2}}{_PEOPLE}\b"
                                rf"|\b{_PEOPLE}\s*(?:[:=]|of|numbered|totaled|included)\s*{_COUNT}\b", text, re.I))
@@ -160,7 +165,7 @@ def coverage_report(question: str, passages: list[CoveragePassage],
     report = []
     for dimension in dimensions:
         for subject in targets:
-            pattern = DIMENSIONS[dimension][1]
+            pattern = r"\d" if dimension == "count" else DIMENSIONS[dimension][1]
             candidates = []
             information = []
             inferred_candidates = []

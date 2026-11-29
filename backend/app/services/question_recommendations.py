@@ -10,9 +10,14 @@ import re
 import time
 from typing import Callable, Iterable
 
+from pymongo.errors import PyMongoError
+from requests import RequestException
+
+from ..telemetry import event, stage
 from ..paper_models import ChunkResponse
-from ..providers.answers import Evidence
+from ..providers.answers import AnswerRateLimitError, Evidence
 from ..repositories.vectors import VectorRepository
+from .pdf_processing import PdfTextUnavailable
 
 
 @dataclass(frozen=True)
@@ -23,29 +28,42 @@ class RecommendedQuestion:
     source: ChunkResponse
 
 
+class RecommendationIndexMissing(RuntimeError):
+    """A ready paper has no readable records at its indexed positions."""
+
+
 class QuestionRecommendationService:
     """Build small, verifiable suggestions from chunks already stored in ChromaDB.
 
-    Groq is optional: a provider can supply more specific candidates through
+    OpenRouter is optional: a provider can supply more specific candidates through
     ``recommend_questions``. Every candidate is still checked against PDF
     retrieval before it reaches the client.
     """
 
-    _cache: OrderedDict[tuple[str, str, str, int], tuple[float, list[RecommendedQuestion]]] = OrderedDict()
+    _cache: OrderedDict[tuple, tuple[float, tuple[RecommendedQuestion, ...], bool, str]] = OrderedDict()
     _cache_lock = Lock()
-    _generation_lock = Lock()
+    _generation_locks = [Lock() for _ in range(64)]
+    _rules_version = 2
+    _local_fallback_seconds = 60
     _cache_limit = 128
     _cache_seconds = 60 * 60
 
-    def __init__(self, vectors: VectorRepository, embed: Callable[[list[str]], list[list[float]]], provider: object | None):
+    def __init__(self, vectors: VectorRepository, embed: Callable[[list[str]], list[list[float]]], provider: object | None,
+                 *, local_only: bool = False, load_original: Callable[[dict], list[ChunkResponse]] | None = None):
         self.vectors = vectors
         self.embed = embed
         self.provider = provider
+        self.local_only = local_only
+        self.load_original = load_original
+        self.evidence_source = "index"
         self.provider_used = False
+        self.used_local_fallback = False
+        self.cache_hit = False
+        self.rate_limited = False
 
     @staticmethod
     def _normalise(value: str) -> str:
-        return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+        return " ".join(re.findall(r"[^\W_]+", value.casefold()))
 
     @classmethod
     def _different(cls, candidate: str, existing: Iterable[str]) -> bool:
@@ -94,81 +112,288 @@ class QuestionRecommendationService:
             raise RuntimeError("Question suggestions could not be checked.") from exc
         if not result:
             return None
-        terms = VectorRepository._terms(question)
+        terms = VectorRepository._terms(question) - {
+            "author", "method", "design", "describe", "result", "report", "limit", "objective",
+            "about", "present", "show", "discuss", "use", "used", "evidence", "target",
+        }
         evidence_terms = VectorRepository._terms(result[0].text)
-        # A question category (for example "methodology") can be supported by
-        # the matching evidence vocabulary even when no rare term is shared.
-        return result[0] if terms & evidence_terms else None
+        numbers = re.findall(r"\d+(?:[.,]\d+)*", question)
+        return result[0] if (len(terms & evidence_terms) >= max(2, (len(terms) + 1) // 2)
+                             and all(re.search(rf"(?<!\d){re.escape(n)}(?!\d)", result[0].text)
+                                     for n in numbers)) else None
 
     @staticmethod
     def _identifier(paper_id: str, kind: str, question: str) -> str:
         return "rq-" + sha256(f"{paper_id}\0{kind}\0{question.casefold()}".encode()).hexdigest()[:16]
 
+    @staticmethod
+    def _usable(source: ChunkResponse) -> bool:
+        return (len(re.findall(r"[^\W\d_]+", source.text)) >= 6
+                and not re.search(r"\b(?:references|bibliography|acknowledg\w*|reporting summary)\b",
+                                  source.section or "", re.I)
+                and len(re.findall(r"\b[A-Z][a-z-]+,\s+[A-Z]\.", source.text)) < 2)
+
+    @staticmethod
+    def _local_candidates(samples: list[ChunkResponse]):
+        # Each template needs a specific subject or object taken from the same source clause.
+        patterns = (
+            ("objective", r"\b(?:aim(?:ed|s)? to|objective .{0,28}?(?:is|was) to|purpose .{0,28}?(?:is|was) to) (.+)",
+             "What was the research objective concerning {topic}?"),
+            ("methodology", r"\b(?:we|the (?:authors|study|team)) (?:used|trained|evaluated|measured|validated|tested|"
+             r"enrolled|randomized|analysed|analyzed|sampled|interviewed|included|reviewed|surveyed) (.+)",
+             "What role did {topic} play in the study?"),
+            ("comparison", r"\b(?:we|the (?:authors|study|review)) (?:compared|contrast(?:ed|s)) (.+)",
+             "How does the paper compare {topic}?"),
+            ("theory", r"\b(?:we|the (?:authors|paper|model|framework)) (?:propose[sd]?|derive[sd]?|"
+             r"introduce[sd]?|formalize[sd]?|assume[sd]?|define[sd]?) (.+)",
+             "How does the paper describe {topic}?"),
+            ("review", r"\b(?:the|this) (?:systematic review|review|meta-analysis) (?:synthesizes|summarizes|evaluates|examines)"
+             r" (?:evidence (?:on|about) )?(.+)",
+             "What does the review report about {topic}?"),
+            ("limitations", r"\b(?:limitation|caveat|drawback) (?:is|was|includes?) (.+)",
+             "What limitation does the paper identify concerning {topic}?"),
+            ("findings", r"\b(?:we found|(?:the|this) study reports) that (.+)",
+             "What does the paper report about {topic}?"),
+            ("findings", r"\b(?P<metric>[A-Za-z][\w -]{4,65}?)\s+(?:was|were|is|reached|of)\s+\d[\d,.]*\s*(?:%|percent\b|seconds?\b|minutes?\b|points?\b)",
+             "What value does the paper report for {topic}?"),
+            ("findings", r"^(.+?)\s+(?:achieve[ds]?|improve[ds]?|reduce[ds]?|outperform\w*|"
+             r"increase[ds]?|decrease[ds]?|predict\w*|produce[ds]?|yield(?:s|ed)?|reached|"
+             r"showed|reported|estimated|remained|concluded)\s+\S",
+             "What does the paper report about {topic}?"),
+            ("conflict", r"\b(?:mixed|conflicting|contradictory|inconsistent) (?:results|findings|evidence) (?:on|for|about) (.+)",
+             "What conflicting evidence does the paper describe about {topic}?"),
+            ("findings", r"\b(?:results|findings) (?:show(?:ed)?|indicate[ds]?) (?:that )?(.+)",
+             "What evidence does the paper report about {topic}?"),
+            ("conclusion", r"\b(?:we conclude|our results suggest) that (.+)",
+             "What conclusion does the paper draw about {topic}?"),
+            ("methodology", r"\b(?:se utilizó|se utilizaron|se analizaron|el estudio evaluó) (.+)",
+             "¿Cómo se estudió {topic} en el documento?"),
+        )
+        for source in samples:
+            text = " ".join((source.text or "").split())
+            if not QuestionRecommendationService._usable(source):
+                continue
+            for sentence in re.split(r"(?<=[.!?])\s+", text):
+                if not 6 <= len(sentence.split()) or len(sentence) > 1200:
+                    continue
+                for kind, pattern, template in patterns:
+                    match = re.search(pattern, sentence.rstrip(".?!"), re.I)
+                    if not match:
+                        continue
+                    topic = re.split(r"[;:()]|,(?=\s)|\b(?:because|whereas|which)\b", match[1], 1)[0].strip(" ,.")
+                    if kind == "objective":
+                        topic = re.sub(r"^(?:study|investigate|evaluate|examine|assess|determine|test)\s+", "", topic, flags=re.I)
+                    if kind == "findings" and re.search(r"\b(?:students|participants|respondents) reported\b", topic, re.I):
+                        topic = re.split(r"\breported\b", topic, maxsplit=1, flags=re.I)[1].strip()
+                    if kind == "findings":
+                        topic = re.split(r"\b(?:produce[sd]?|help[sd]?|increase[sd]?|decrease[sd]?|reduce[sd]?)\b",
+                                         topic, 1, flags=re.I)[0].strip()
+                    if kind != "comparison":
+                        topic = re.split(r"\b(?:was|were|has|have|showed|reported)\b", topic, 1)[0].strip(" ,.")
+                    words = topic.split()
+                    if (not words or len(words) > 14 or len(topic) > 100
+                            or (len(words) == 1 and (kind != "findings" or len(topic) < 6))
+                            or not re.search(r"[^\W\d_]", topic)
+                            or re.fullmatch(r"(?:the |our )?(?:results|findings|authors|study|paper)(?: and (?:results|findings))?", topic, re.I)
+                            or re.search(r"^(?:we|they|it|that|and|from|however)\b|\b(?:the|of|and|to|in)$", topic, re.I)):
+                        continue
+                    yield template.format(topic=topic), source, kind
+                    break
+                else:
+                    # For prose without a recognized relation, offer a topic to
+                    # explore only when a concrete subject precedes a verb.
+                    topic = re.match(r"([A-Za-z][\w -]{8,75}?) (?:is|are|were|was|can|may|often|provides?|"
+                                     r"represents?|consists?|depends?|requires?|contains?|supports?) \S", sentence)
+                    if topic and len(topic[1].split()) >= 2 and not re.match(
+                            r"^(?:this|there|these|those|it|we|the paper|the authors|the study)\b", topic[1], re.I):
+                        yield f"What does this passage explain about {topic[1]}?", source, "exploratory"
+
     def _recommend(self, owner_id: str, paper_id: str, mode: str, samples: list[ChunkResponse],
                    context: str, previous_questions: list[str], limit: int) -> list[RecommendedQuestion]:
+        samples = [source for source in samples if self._usable(source)]
         if not samples:
+            event("recommendation_local_generation", outcome="skipped", reason="no_usable_evidence",
+                  chunks_examined=0, candidate_count=0, grounded_count=0, exploratory_count=0)
             return []
+        with stage("recommendation_local_generation") as metrics:
+            local = self._local_questions(paper_id, samples, previous_questions, limit, metrics)
+        if len(local) >= limit or self.local_only or self.evidence_source == "original_pdf":
+            event("recommendations_local", mode=mode, recommendation_count=len(local),
+                  reason="original_pdf_local_only" if self.evidence_source == "original_pdf" else "local_first")
+            return local
         history = "\n".join(previous_questions[-10:])
-        raw = self._provider_candidates(mode, f"{context}\nPreviously asked questions:\n{history}", samples, limit * 3)
+        try:
+            with stage("recommendation_model") as metrics:
+                raw = self._provider_candidates(mode, f"{context}\nPreviously asked questions:\n{history}", samples, limit + 2)
+                metrics["candidate_count"] = len(raw)
+                if not raw:
+                    raise ValueError("No candidates returned.")
+        except (AnswerRateLimitError, RequestException, PyMongoError, RuntimeError, ValueError) as exc:
+            if not local:
+                raise
+            self.used_local_fallback = True
+            self.rate_limited = isinstance(exc, AnswerRateLimitError)
+            event("recommendations_local", mode=mode, recommendation_count=len(local), error_type=type(exc).__name__)
+            return local
         result: list[RecommendedQuestion] = []
-        seen = list(previous_questions)
+        rejected = duplicates = 0
+        seen = [*previous_questions, *(item.text for item in local)]
         for candidate in raw:
             candidate = " ".join(candidate.split())
             if not candidate.endswith("?"):
                 candidate += "?"
             kind = self._question_type(candidate)
             if not self._different(candidate, seen):
+                duplicates += 1
                 continue
             source = self._supported(owner_id, paper_id, candidate)
             if source is None:
+                rejected += 1
                 continue
-            result.append(RecommendedQuestion(self._identifier(paper_id, kind, candidate), candidate, kind, source))
+            result.append(RecommendedQuestion(self._identifier(paper_id, kind, candidate), candidate, "exploratory", source))
             seen.append(candidate)
             if len(result) == limit:
                 break
-        return result
+        event("recommendation_validation", outcome="ok" if result else "rejected",
+              rejected_count=rejected, duplicate_count=duplicates, exploratory_count=len(result))
+        if not result:
+            self.used_local_fallback = True
+            if not local:
+                raise ValueError("No usable recommendation candidates.")
+        return (local + result)[:limit]
 
-    def starter(self, owner_id: str, paper_id: str, paper: dict) -> list[RecommendedQuestion]:
-        version = f'{paper.get("file_hash", "")}:{paper.get("updated_at", "")}:{paper.get("embedding_model", "")}'
-        key = (owner_id, paper_id, version, int(paper.get("chunk_count", 0)))
-        now = time.monotonic()
-        with self._cache_lock:
-            cached = self._cache.get(key)
-            if cached and now - cached[0] < self._cache_seconds:
-                self._cache.move_to_end(key)
-                return cached[1]
-        # This prevents duplicate LLM work when several browser renders request
-        # suggestions for the same selected paper at once.
-        with self._generation_lock:
-            with self._cache_lock:
-                cached = self._cache.get(key)
-                if cached and time.monotonic() - cached[0] < self._cache_seconds:
-                    self._cache.move_to_end(key)
-                    return cached[1]
-            samples = self.vectors.sample(owner_id, paper_id, int(paper.get("chunk_count", 0)), 16)
-            recommendations = self._recommend(owner_id, paper_id, "starter", samples, "", [], 4)
-            with self._cache_lock:
-                if recommendations:
-                    self._cache[key] = (time.monotonic(), recommendations)
-                else:
+    @classmethod
+    def _local_questions(cls, paper_id: str, samples: list[ChunkResponse],
+                         previous_questions: list[str], limit: int, metrics: dict | None = None) -> list[RecommendedQuestion]:
+        with stage("recommendation_topic_extraction") as extracted:
+            candidates = list(cls._local_candidates(samples))
+            extracted.update(chunks_examined=len(samples), candidate_count=len(candidates))
+        seen = list(previous_questions)
+        questions = []
+        duplicates = 0
+        # Prefer distinct categories before taking additional candidates of a category.
+        kinds = set()
+        ranked = []
+        for item in candidates:
+            ranked.append((item[2] in kinds, item))
+            kinds.add(item[2])
+        for _, (question, source, kind) in sorted(ranked, key=lambda row: row[0]):
+            if not cls._different(question, seen):
+                duplicates += 1
+                continue
+            questions.append(RecommendedQuestion(cls._identifier(paper_id, kind, question), question, kind, source))
+            seen.append(question)
+        event("recommendation_deduplication", outcome="ok", duplicate_count=duplicates)
+        if metrics is not None:
+            metrics.update(chunks_examined=len(samples), candidate_count=len(candidates), rejected_count=0,
+                           duplicate_count=duplicates,
+                           grounded_count=sum(item.recommendation_type != "exploratory" for item in questions[:limit]),
+                           exploratory_count=sum(item.recommendation_type == "exploratory" for item in questions[:limit]))
+        return questions[:limit]
+
+    def local_suggestions(self, owner_id: str, paper_id: str, chunk_count: int,
+                          previous_questions: list[str], limit: int) -> list[RecommendedQuestion]:
+        if chunk_count <= 0:
+            return []
+        opening = self.vectors.preview(owner_id, paper_id, limit=6)
+        samples = self.vectors.sample(owner_id, paper_id, chunk_count, 16)
+        chunks = list({chunk.chunk_index: chunk for chunk in [*opening, *samples]}.values())
+        return self._local_questions(paper_id, chunks, previous_questions, limit)
+
+    def _samples(self, owner_id: str, paper_id: str, paper: dict) -> list[ChunkResponse]:
+        count = int(paper.get("chunk_count") or 0)
+        with stage("recommendation_evidence_retrieval") as metrics:
+            opening = self.vectors.preview(owner_id, paper_id, limit=min(count, 6) if count else 6)
+            spread = self.vectors.sample(owner_id, paper_id, count, 32)
+            samples = list({chunk.chunk_index: chunk for chunk in [*opening, *spread]
+                            if chunk.text and chunk.text.strip()}.values())
+            metrics.update(indexed_chunk_count=count, retrieved_chunk_count=len(samples))
+            if not samples:
+                metrics["reason"] = "missing_index" if count and not opening and not spread else "no_usable_text"
+                metrics["outcome"] = "empty"
+            else:
+                return samples
+        if self.load_original and paper.get("_id") and paper.get("file_hash"):
+            with stage("recommendation_original_pdf") as metrics:
+                self.evidence_source = "original_pdf"
+                try:
+                    pages = self.load_original(paper)
+                except PdfTextUnavailable:
+                    metrics.update(outcome="empty", reason="original_pdf_has_no_readable_text")
                     return []
-                self._cache.move_to_end(key)
-                if len(self._cache) > self._cache_limit:
-                    self._cache.popitem(last=False)
+                metrics.update(retrieved_chunk_count=len(pages), evidence_source=self.evidence_source)
+                return pages
+        if count and not opening and not spread:
+            event("recommendation_evidence_retrieval", outcome="failed", reason="missing_index")
+            raise RecommendationIndexMissing()
+        return []
+
+    def _cached(self, owner_id, paper_id, paper, mode, context_key, generate):
+        self.cache_hit = self.provider_used = self.used_local_fallback = self.rate_limited = False
+        self.evidence_source = "index"
+        version = (paper.get("file_hash"), paper.get("updated_at"), paper.get("embedding_model"),
+                   paper.get("embedding_dimensions"), paper.get("chunk_count"))
+        provider = None if self.local_only else self.provider
+        key = (self.vectors, owner_id, paper_id, version, self._rules_version, self.local_only,
+               id(provider), mode, context_key)
+        with self._generation_locks[hash(key) % len(self._generation_locks)]:
+            with stage("recommendation_cache") as metrics:
+                with self._cache_lock:
+                    cached = self._cache.get(key)
+                    valid = (isinstance(cached, tuple) and len(cached) == 4
+                             and isinstance(cached[0], (int, float)) and isinstance(cached[1], tuple)
+                             and bool(cached[1]) and all(isinstance(item, RecommendedQuestion) for item in cached[1])
+                             and isinstance(cached[2], bool) and cached[3] in ("index", "original_pdf"))
+                    if valid and cached[0] > time.monotonic():
+                        self._cache.move_to_end(key)
+                        self.cache_hit = True
+                        self.used_local_fallback = cached[2]
+                        self.evidence_source = cached[3]
+                        metrics["cache"] = "hit"
+                        return list(cached[1])
+                    self._cache.pop(key, None)
+                metrics["cache"] = "miss"
+                if cached is not None:
+                    metrics["reason"] = "expired" if valid else "invalid_cache_entry"
+            recommendations = generate()
+            if recommendations and (not self.used_local_fallback or self.rate_limited):
+                # A 429 may reuse the independently valid local subset briefly.
+                # Invalid, empty, or malformed model results never enter the cache.
+                ttl = self._local_fallback_seconds if self.rate_limited or self.evidence_source == "original_pdf" else self._cache_seconds
+                with self._cache_lock:
+                    self._cache[key] = (time.monotonic() + ttl, tuple(recommendations),
+                                        self.used_local_fallback, self.evidence_source)
+                    self._cache.move_to_end(key)
+                    if len(self._cache) > self._cache_limit:
+                        self._cache.popitem(last=False)
             return recommendations
 
+    def starter(self, owner_id: str, paper_id: str, paper: dict) -> list[RecommendedQuestion]:
+        return self._cached(owner_id, paper_id, paper, "starter", "", lambda: self._recommend(
+            owner_id, paper_id, "starter", self._samples(owner_id, paper_id, paper), "", [], 4))
+
     def follow_up(self, owner_id: str, paper_id: str, question: str, answer: str,
-                  sources: list[dict], previous_questions: list[str]) -> list[RecommendedQuestion]:
+                  sources: list[dict], previous_questions: list[str], paper: dict | None = None) -> list[RecommendedQuestion]:
         samples = [ChunkResponse(**{key: item[key] for key in ("chunk_index", "page_number", "text", "content_hash")})
                    for item in sources if all(key in item for key in ("chunk_index", "page_number", "text", "content_hash"))]
-        if not samples:
-            return []
         context = f"User question: {question}\nAnswer: {answer}"
-        return self._recommend(owner_id, paper_id, "follow_up", samples, context, previous_questions, 3)
+        if paper is None:
+            return self._recommend(owner_id, paper_id, "follow_up", samples, context, previous_questions, 3)
+        context_key = sha256(repr((question, answer, previous_questions,
+                                   [item.content_hash for item in samples])).encode()).hexdigest()
+
+        def generate():
+            indexed = self._samples(owner_id, paper_id, paper)
+            available = {item.content_hash: item for item in indexed}
+            focused = [available[item.content_hash] for item in samples if item.content_hash in available]
+            combined = list({item.chunk_index: item for item in [*focused, *indexed]}.values())
+            return self._recommend(owner_id, paper_id, "follow_up", combined, context, previous_questions, 3)
+
+        return self._cached(owner_id, paper_id, paper, "follow_up", context_key, generate)
 
     def alternatives(self, owner_id: str, paper_id: str, question: str, paper: dict,
                      previous_questions: list[str]) -> list[RecommendedQuestion]:
-        samples = self.vectors.sample(owner_id, paper_id, int(paper.get("chunk_count", 0)), 16)
-        return self._recommend(owner_id, paper_id, "alternative", samples,
-                               f"The user asked an unsupported question: {question}",
-                               previous_questions + [question], 3)
+        context_key = sha256(repr((question, previous_questions)).encode()).hexdigest()
+        return self._cached(owner_id, paper_id, paper, "alternative", context_key, lambda: self._recommend(
+            owner_id, paper_id, "alternative", self._samples(owner_id, paper_id, paper),
+            f"The user asked an unsupported question: {question}", previous_questions + [question], 3))
