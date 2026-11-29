@@ -1,3 +1,5 @@
+import { validRecommendationResponse } from "../utils/recommendations";
+import { observedFetch } from "./telemetry";
 export type RetrievedPassage = {
   chunk_index: number;
   page_number: number;
@@ -7,9 +9,11 @@ export type RetrievedPassage = {
 };
 
 export type AnswerSource = RetrievedPassage & { id: string; highlight_text: string };
-export type ExternalSource = { id: string; title: string; url: string; published_date: string | null; excerpt?: string | null };
+export type ExternalSource = { id: string; title: string; url: string; published_date: string | null; excerpt?: string | null;
+  publisher?: string | null; author?: string | null; verified_publication_date?: string | null };
 export type EvidenceReview = { level: "sufficient" | "partial" | "none"; chunk_ids: string[]; missing_information: string };
-export type ClaimReview = { section: "pdf" | "external"; status: string; supporting: { source_id: string; quote: string }[] };
+export type ClaimReview = { section: "pdf" | "external"; status: string; supporting: { source_id: string; quote: string }[];
+  text?: string; explanation?: string; opposing?: { source_id: string; quote: string }[] };
 
 export type AskResult = {
   paper_id: string;
@@ -23,7 +27,8 @@ export type AskResult = {
   external_sources?: ExternalSource[];
   assessment?: EvidenceReview | null;
   claims?: ClaimReview[];
-  verification_status?: "verified" | "unavailable";
+  verification_status?: "verified" | "not_verified" | "unavailable";
+  answer_state?: "VERIFIED" | "PARTIALLY_SUPPORTED" | "INSUFFICIENT_EVIDENCE" | "VERIFICATION_UNAVAILABLE" | null;
   retry_after_seconds?: number;
 };
 
@@ -38,7 +43,8 @@ export type SavedMessage = {
   claims?: ClaimReview[];
   created_at: string;
   feedback?: AnswerFeedback | null;
-  verification_status?: "verified" | "unavailable";
+  verification_status?: AskResult["verification_status"];
+  answer_state?: AskResult["answer_state"];
   retry_after_seconds?: number;
 };
 
@@ -51,8 +57,8 @@ export type RecommendedQuestion = {
   id: string;
   text: string;
   recommendation_type: "paper" | "methodology" | "findings" | "limitations" | string;
-  page_number: number;
-  chunk_index: number;
+  page_number: number | null;
+  chunk_index: number | null;
 };
 
 export type Conversation = {
@@ -70,29 +76,40 @@ export type Conversation = {
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export class ResearchApiError extends Error {
-  constructor(message: string, public status: number, public retryAfterSeconds: number | null = null) {
+  constructor(message: string, public status: number, public retryAfterSeconds: number | null = null,
+    public retrieved: { paperId: string; passages: RetrievedPassage[] } | null = null,
+    public limitSource: string | null = null) {
     super(message);
   }
 }
 
-async function researchRequest<T>(path: string, options?: RequestInit): Promise<T> {
+async function researchRequest<T>(path: string, options?: RequestInit, requestId?: string,
+  onResponse?: (response: Response, payload: unknown) => void): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}/api/v1/research${path}`, {
+    response = await observedFetch("research", `${apiBaseUrl}/api/v1/research${path}`, {
       credentials: "include",
       ...options,
-    });
+    }, requestId);
   } catch {
     throw new Error("Research is unavailable. Check your connection and try again.");
   }
   const payload = await response.json().catch(() => null);
+  onResponse?.(response, payload);
   if (!response.ok) {
-    const detail = typeof payload?.detail === "string" ? payload.detail : "Research could not finish.";
+    const body = payload?.detail;
+    const hasProviderPassages = (response.status === 429 && ["upstream_capacity", "rate_limited"].includes(body?.code))
+      || (response.status === 502 && body?.code === "provider_unavailable");
+    const detail = typeof body === "string" ? body
+      : (hasProviderPassages || response.status === 429) && typeof body?.message === "string"
+        ? body.message : "Research could not finish.";
+    const retrieved = hasProviderPassages && typeof body.paper_id === "string" && Array.isArray(body.passages)
+      ? { paperId: body.paper_id, passages: body.passages as RetrievedPassage[] } : null;
     const retryHeader = Number(response.headers.get("Retry-After"));
     const retryAfter = response.status === 429 && Number.isFinite(retryHeader) && retryHeader > 0
       ? Math.ceil(retryHeader) : null;
-    throw new ResearchApiError(retryAfter ? `${detail} Try again in ${Math.ceil(retryAfter / 60)} minute${retryAfter > 60 ? "s" : ""}.` : detail,
-      response.status, retryAfter);
+    const limitSource = response.status === 429 && typeof body?.limit_source === "string" ? body.limit_source : null;
+    throw new ResearchApiError(detail, response.status, retryAfter, retrieved, limitSource);
   }
   return payload as T;
 }
@@ -116,32 +133,61 @@ export function askPaper(paperId: string, question: string, conversationId?: str
     ...questionOptions(paperId, question),
     body: JSON.stringify({ paper_id: paperId, question, conversation_id: conversationId,
       request_id: requestId, reply_to_message_id: replyToMessageId }),
-  });
+  }, requestId);
 }
 
-export async function starterQuestions(paperId: string): Promise<RecommendedQuestion[]> {
-  const result = await researchRequest<{ recommendations: RecommendedQuestion[] }>(
-    `/papers/${encodeURIComponent(paperId)}/recommendations`,
-  );
-  return result.recommendations;
+export type RecommendationResult = {
+  recommendations: RecommendedQuestion[];
+  status: "ready" | "insufficient_evidence";
+  evidence_source?: "index" | "original_pdf";
+  requestId: string;
+  operationId: string | null;
+};
+
+export class RecommendationRequestError extends Error {
+  constructor(public requestId: string, public operationId: string | null, cause: unknown) {
+    super(cause instanceof ResearchApiError || cause instanceof Error && cause.message === "Suggestions returned an unexpected response."
+      ? cause.message : "Suggestions are temporarily unavailable.", { cause });
+  }
 }
 
-export async function alternativeQuestions(paperId: string, question: string, conversationId?: string): Promise<RecommendedQuestion[]> {
-  const result = await researchRequest<{ recommendations: RecommendedQuestion[] }>(
-    `/papers/${encodeURIComponent(paperId)}/recommendations/alternatives`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, conversation_id: conversationId }),
-    },
-  );
-  return result.recommendations;
+async function requestRecommendations(path: string, requestId: string, body?: object, remote = false): Promise<RecommendationResult> {
+  const start = performance.now();
+  let operationId: string | null = null;
+  console.info("[FRONTEND REQUEST] Recommendations started", { request_id: requestId });
+  try {
+    const payload = await researchRequest<RecommendationResult>(`${path}?local_only=${!remote}`,
+    body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    requestId, (response, value) => {
+      operationId = response.headers.get("X-Recommendation-Operation-ID");
+      const items = (value as Partial<RecommendationResult> | null)?.recommendations;
+      console.info("[FRONTEND REQUEST] Recommendations response", {
+        request_id: requestId, operation_id: operationId, status: response.status,
+        duration_ms: Math.round(performance.now() - start), array: Array.isArray(items),
+        count: Array.isArray(items) ? items.length : null,
+      });
+    });
+    if (!validRecommendationResponse(payload)) throw new Error("Suggestions returned an unexpected response.");
+    return { ...payload, status: payload.recommendations.length ? "ready" : "insufficient_evidence", requestId, operationId };
+  } catch (error) {
+    throw new RecommendationRequestError(requestId, operationId, error);
+  }
 }
 
-export async function followUpQuestions(conversationId: string, messageId: string): Promise<RecommendedQuestion[]> {
-  const result = await researchRequest<{ recommendations: RecommendedQuestion[] }>(
-    `/conversations/${encodeURIComponent(conversationId)}/recommendations`,
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message_id: messageId }) },
-  );
-  return result.recommendations;
+export function starterQuestions(paperId: string, requestId: string, remote = false): Promise<RecommendationResult> {
+  return requestRecommendations(`/papers/${encodeURIComponent(paperId)}/recommendations`, requestId, undefined, remote);
+}
+
+export function alternativeQuestions(paperId: string, question: string, conversationId: string, requestId: string,
+  remote = false): Promise<RecommendationResult> {
+  return requestRecommendations(`/papers/${encodeURIComponent(paperId)}/recommendations/alternatives`, requestId,
+    { question, conversation_id: conversationId }, remote);
+}
+
+export function followUpQuestions(conversationId: string, messageId: string, requestId: string,
+  remote = false): Promise<RecommendationResult> {
+  return requestRecommendations(`/conversations/${encodeURIComponent(conversationId)}/recommendations`, requestId,
+    { message_id: messageId }, remote);
 }
 
 export function listConversations(): Promise<Conversation[]> {
