@@ -1,11 +1,15 @@
-from contextlib import asynccontextmanager
 import asyncio
+import logging
+import os
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pymongo import AsyncMongoClient
+from pymongo import AsyncMongoClient, MongoClient
 
 from .config import get_settings
+from .telemetry import MongoConnectionTelemetry, RequestTelemetry, configure_logging, event, exception_fields, stage
 from .repositories.users import UserRepository
 from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
@@ -15,43 +19,191 @@ from .repositories.evaluations import EvaluationRepository
 from .routers.papers import router as papers_router
 from .routers.research import router as research_router
 from .routers.evaluation import router as evaluation_router
+from .routers.discovery import router as discovery_router
+from .routers.studio import router as studio_router
+from .routers.orchestra import router as orchestra_router
+from .repositories.studio_projects import StudioProjectRepository
+from .repositories.orchestra_runs import OrchestraRunRepository
+from .repositories.orchestra_cache import OrchestraCache
+from .repositories.gemini_budget import BudgetLimits, GeminiBudget
+from .providers.gemini_transport import GeminiRESTTransport
+from .providers.groq_studio import GroqRESTTransport, GroqStudioError
+from .providers.ollama_studio import OllamaRESTTransport, OllamaStudioError
+from .services.studio_model_runtime import StudioModelRuntime
+from .services.orchestra_runs import run_worker as run_orchestra_worker
+from .services.paper_discovery import AcademicClient, PaperDiscoveryService
 from .services.ingestion import IngestionService
-from .providers.groq_answers import GroqAnswerProvider
+from .services.identity_worker import run_worker
+from .services.provider_coordination import ProviderCoordinator
+from .providers.openrouter_answers import OpenRouterAnswerProvider
+from .providers.openrouter_routing import ModelRouter, SharedRequestBudget
 from .providers.external_search import TavilyExternalSearch
 
-settings = get_settings()
+try:
+    settings = get_settings()
+except Exception as exc:
+    configure_logging("json" if os.getenv("LOG_FORMAT") == "json" else "pretty", color=False)
+    event("configuration_validation", level=logging.ERROR, outcome="failed", **exception_fields(exc))
+    raise RuntimeError("CiteWise environment configuration is invalid") from None
+
+configure_logging(settings.log_format, settings.log_level, settings.log_color)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    event("application_start", mode="demo" if settings.citewise_demo_mode else "live")
+    event("configuration_validation", outcome="ok")
+    async with AsyncExitStack() as resources:
+        with stage("database_startup", announce=True):
+            client = AsyncMongoClient(
+                settings.citewise_demo_mongodb_uri if settings.citewise_demo_mode else settings.mongodb_uri,
+                event_listeners=[MongoConnectionTelemetry()],
+            )
+            resources.push_async_callback(client.close)
+            async with asyncio.timeout(10):
+                await client.admin.command({"ping": 1})
+        app.state.mongo_client = client
+        database = client[settings.citewise_demo_database if settings.citewise_demo_mode else settings.mongodb_database]
+
+        with stage("database_indexes", announce=True):
+            for name, repository_type in (
+                ("user", UserRepository), ("paper", PaperRepository),
+                ("conversation", ConversationRepository), ("evaluation", EvaluationRepository),
+            ):
+                collection = "evaluation_runs" if name == "evaluation" else f"{name}s"
+                repository = repository_type(database[collection])
+                await repository.ensure_indexes()
+                setattr(app.state, f"{name}_repository", repository)
+
+            if not settings.citewise_demo_mode:
+                app.state.studio_repository = StudioProjectRepository(database["studio_projects"])
+                await app.state.studio_repository.ensure_indexes()
+                app.state.orchestra_runs = OrchestraRunRepository(database["orchestra_runs"])
+                await app.state.orchestra_runs.ensure_indexes()
+                app.state.orchestra_transport = app.state.orchestra_budget = app.state.orchestra_cache = None
+                app.state.studio_model_runtime = None
+                app.state.studio_model_problem = None
+                if settings.studio_gemini_enabled:
+                    app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
+                    await app.state.orchestra_cache.ensure_indexes()
+                    app.state.orchestra_budget = GeminiBudget(database["studio_gemini_budget"], settings.studio_gemini_project.strip(),
+                        BudgetLimits(settings.studio_gemini_minute_requests, settings.studio_gemini_daily_requests,
+                            settings.studio_gemini_minute_input_tokens, settings.studio_gemini_daily_tokens,
+                            settings.studio_gemini_daily_micros))
+                    app.state.orchestra_transport = GeminiRESTTransport(settings.studio_gemini_api_key.get_secret_value(), live_approved=True)
+                if settings.studio_groq_enabled:
+                    transport = GroqRESTTransport(settings.studio_groq_api_key.get_secret_value(),
+                                                  settings.studio_groq_minute_tokens, free_confirmed=True)
+                    try:
+                        await asyncio.to_thread(transport.preflight)
+                    except GroqStudioError as exc:
+                        app.state.studio_model_problem = exc.category
+                        event("studio_provider_preflight", provider="Groq", outcome="failed", reason=exc.category, http_status=exc.status_code)
+                    else:
+                        app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
+                        await app.state.orchestra_cache.ensure_indexes()
+                        app.state.orchestra_budget = GeminiBudget(
+                            database["studio_groq_budget"], settings.studio_groq_organization.strip(),
+                            BudgetLimits(settings.studio_groq_minute_requests, settings.studio_groq_daily_requests,
+                                         settings.studio_groq_minute_tokens, settings.studio_groq_daily_tokens, 0),
+                            combined_minute=True, free_only=True)
+                        app.state.orchestra_transport = transport
+                        app.state.studio_model_runtime = StudioModelRuntime(transport, app.state.orchestra_budget)
+                        event("studio_provider_preflight", provider="Groq", model=transport.model, outcome="ready")
+                if settings.studio_ollama_enabled:
+                    transport = OllamaRESTTransport(settings.studio_ollama_context_tokens, settings.studio_ollama_output_tokens,
+                                                   settings.studio_ollama_timeout_seconds, think=settings.studio_ollama_think)
+                    try:
+                        await asyncio.to_thread(transport.preflight)
+                    except OllamaStudioError as exc:
+                        app.state.studio_model_problem = exc.category
+                        event("studio_provider_preflight", provider="Ollama", outcome="failed", reason=exc.category, http_status=exc.status_code)
+                    else:
+                        app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
+                        await app.state.orchestra_cache.ensure_indexes()
+                        app.state.orchestra_transport = transport
+                        app.state.studio_model_runtime = StudioModelRuntime(transport, None)
+                        event("studio_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
+
+        with stage("research_services", announce=True):
+            _configure_services(app, resources)
+        orchestra_worker = asyncio.create_task(run_orchestra_worker(app)) if not settings.citewise_demo_mode else None
+        event("api_ready")
+        try:
+            yield
+        finally:
+            if orchestra_worker:
+                orchestra_worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await orchestra_worker
+            if worker := getattr(app.state, "identity_worker", None):
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker
+
+
+def _configure_services(app: FastAPI, resources: AsyncExitStack):
+    app.state.ingestion_service = IngestionService(settings)
+    directory = settings.data_directory
+    existing = next((path for path in (directory, *directory.parents) if path.exists()), directory)
+    writable = existing.is_dir() and os.access(existing, os.W_OK | os.X_OK)
+    event("storage_configuration", level=logging.INFO if writable else logging.WARNING,
+          backend="local" if settings.citewise_demo_mode else "cloudinary",
+          local_data="writable" if writable else "unavailable",
+          remote_check="not_run" if not settings.citewise_demo_mode else None)
+    database_name = settings.citewise_demo_database if settings.citewise_demo_mode else settings.mongodb_database
+    database = app.state.mongo_client[database_name]
+    app.state.discovery_records = database["discovery_records"]
+    app.state.discovery_audit = database["discovery_audit"]
+    app.state.upload_lock = asyncio.Lock()
+    app.state.demo_mode = settings.citewise_demo_mode
+    app.state.identity_worker = None
+    if settings.citewise_demo_mode:
+        app.state.discovery_service = None
+        app.state.answer_provider = None
+        app.state.external_search = None
+        event("provider_configuration", openrouter="disabled", tavily="disabled", mode="demo")
+        return
+
+    coordination_client = MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=5000)
+    resources.callback(coordination_client.close)
+    collections = coordination_client[database_name]
+    app.state.discovery_service = PaperDiscoveryService(AcademicClient(
+        settings.openalex_api_key.get_secret_value() if settings.openalex_api_key else "",
+        settings.crossref_contact_email, ProviderCoordinator(collections["academic_provider_state"]),
+        ncbi_key=settings.ncbi_api_key.get_secret_value() if settings.ncbi_api_key else ""))
+    key = settings.openrouter_api_key.get_secret_value() if settings.openrouter_api_key else ""
+    models = ModelRouter(settings.openrouter_generation_model, settings.answer_timeout_seconds,
+                         verification=settings.openrouter_verification_model,
+                         recommendation=settings.openrouter_recommendation_model,
+                         fallback=settings.openrouter_generation_fallback,
+                         structured_fallback=settings.openrouter_structured_fallback_model,
+                         external_generation=settings.openrouter_external_generation_model,
+                         rerank=settings.openrouter_rerank_model, vision=settings.openrouter_vision_model,
+                         output_limits=settings.openrouter_output_limits)
+    budget = SharedRequestBudget(collections["llm_request_budget"],
+                                 "openrouter", settings.openrouter_daily_limit, settings.openrouter_minute_limit)
+    app.state.answer_provider = OpenRouterAnswerProvider(key, models, budget=budget,
+                                                        require_zdr=settings.openrouter_require_zdr,
+                                                        rerank_enabled=settings.openrouter_rerank_enabled,
+                                                        vision_enabled=settings.openrouter_vision_enabled,
+                                                        research_dispatch_limit=settings.openrouter_research_dispatch_limit)
+    app.state.external_search = TavilyExternalSearch(
+        settings.tavily_api_key.get_secret_value() if settings.tavily_api_key else "")
+    event("provider_configuration", openrouter="configured" if key else "missing",
+          tavily="configured" if settings.tavily_api_key else "missing", mode="live")
+    app.state.identity_worker = asyncio.create_task(run_worker(
+        app.state.paper_repository, app.state.discovery_service, app.state.ingestion_service.read_original))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    client = AsyncMongoClient(
-        settings.mongodb_uri,
-    )
-    await client.admin.command({"ping": 1})
-
-    user_repository = UserRepository(client[settings.mongodb_database]["users"])
-    await user_repository.ensure_indexes()
-    app.state.user_repository = user_repository
-    paper_repository = PaperRepository(client[settings.mongodb_database]["papers"])
-    await paper_repository.ensure_indexes()
-    app.state.paper_repository = paper_repository
-    conversation_repository = ConversationRepository(client[settings.mongodb_database]["conversations"])
-    await conversation_repository.ensure_indexes()
-    app.state.conversation_repository = conversation_repository
-    evaluation_repository = EvaluationRepository(client[settings.mongodb_database]["evaluation_runs"])
-    await evaluation_repository.ensure_indexes()
-    app.state.evaluation_repository = evaluation_repository
-    app.state.ingestion_service = IngestionService(settings)
-    key = settings.groq_api_key.get_secret_value() if settings.groq_api_key else ""
-    app.state.answer_provider = GroqAnswerProvider(key, settings.groq_model, settings.answer_timeout_seconds)
-    app.state.external_search = TavilyExternalSearch(
-        settings.tavily_api_key.get_secret_value() if settings.tavily_api_key else "")
-    app.state.upload_lock = asyncio.Lock()
-
     try:
-        yield
-    finally:
-        await client.close()
+        async with _lifespan(app):
+            yield
+    except Exception as exc:
+        event("application_lifespan_failure", level=logging.ERROR, **exception_fields(exc))
+        raise RuntimeError("CiteWise service lifecycle failed") from None
 
 
 app = FastAPI(title="CiteWise API", version="0.1.0", lifespan=lifespan)
@@ -61,13 +213,18 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type"],
-    expose_headers=["Retry-After"],
+    allow_headers=["Content-Type", "X-Request-ID", "X-Operation-ID"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-Recommendation-Operation-ID", "X-CiteWise-Verification", "X-CiteWise-Unverified"],
 )
+
+app.add_middleware(RequestTelemetry)
 
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(papers_router)
+app.include_router(discovery_router)
+app.include_router(studio_router)
+app.include_router(orchestra_router)
 app.include_router(research_router)
 app.include_router(evaluation_router)
 
@@ -75,3 +232,14 @@ app.include_router(evaluation_router)
 @app.get("/health")
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/ready", include_in_schema=False)
+async def readiness(request: Request):
+    try:
+        with stage("database_readiness"):
+            async with asyncio.timeout(2):
+                await request.app.state.mongo_client.admin.command({"ping": 1})
+    except Exception:
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ready"}
