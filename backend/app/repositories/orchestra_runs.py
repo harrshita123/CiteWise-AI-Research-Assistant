@@ -1,0 +1,116 @@
+"""Owner-scoped, fenced manuscript job storage."""
+from datetime import datetime, timedelta, timezone
+
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+
+ACTIVE = ("pending", "running")
+LEASE = timedelta(minutes=4)
+MAX_STEP_RETRIES = 2
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+class OrchestraRunRepository:
+    def __init__(self, collection):
+        self.collection = collection
+
+    async def ensure_indexes(self):
+        await self.collection.create_index([("owner", 1), ("project", 1), ("created", -1)])
+        await self.collection.create_index([("status", 1), ("created", 1), ("lease_until", 1)])
+
+    async def create(self, job):
+        try:
+            await self.collection.insert_one(job)
+        except DuplicateKeyError:
+            job = await self.find(job["owner"], job["project"], job["_id"])
+        return job
+
+    async def find(self, owner, project, run):
+        return await self.collection.find_one({"owner": owner, "project": project, "_id": run})
+
+    async def list(self, owner, project):
+        return await self.collection.find({"owner": owner, "project": project}).sort("created", -1).limit(12).to_list(12)
+
+    @staticmethod
+    def fence(job):
+        return {"_id": job["_id"], "status": "running", "lease": job["lease"], "cursor": job["cursor"]}
+
+    async def claim(self, lease, model_available):
+        expired = now()
+        await self.collection.update_many({"status": "running", "lease_until": {"$lt": expired}},
+            {"$set": {"status": "failed", "reason": "worker_interrupted", "updated": expired},
+             "$unset": {"lease": "", "lease_until": ""}})
+        query = {"status": "pending", "$or": [{"ready_at": {"$exists": False}}, {"ready_at": {"$lte": expired}}]}
+        if not model_available:
+            query["requires_model"] = False
+        return await self.collection.find_one_and_update(query, {"$set": {"status": "running", "lease": lease,
+            "lease_until": expired + LEASE, "updated": expired}}, sort=[("created", 1)], return_document=ReturnDocument.AFTER)
+
+    async def reserve(self, job, token_reservation):
+        query = self.fence(job)
+        query["dispatches"] = {"$lt": job["request_limit"]}
+        query["reserved_tokens"] = {"$lte": job["token_limit"] - token_reservation}
+        result = await self.collection.update_one(query, {
+            "$inc": {"dispatches": 1, "reserved_tokens": token_reservation},
+            "$set": {"updated": now()},
+        })
+        return bool(result.matched_count)
+
+    async def finish_step(self, job, artifact, final_status="awaiting_review"):
+        complete = job["cursor"] + 1 == len(job["stages"])
+        status = final_status if complete else "pending"
+        fields = {"status": status, "updated": now()}
+        if complete and final_status == "completed":
+            fields["decision"] = "accepted"
+        result = await self.collection.update_one(self.fence(job), {"$push": {"artifacts": artifact},
+            "$inc": {"cursor": 1}, "$set": fields,
+            "$unset": {"lease": "", "lease_until": "", "reason": "", "ready_at": "", "step_retries": ""}})
+        return bool(result.matched_count)
+
+    async def advance_version(self, job, version):
+        """Record a project version written by this job's own step (progressive saving)."""
+        result = await self.collection.update_one(self.fence(job), {"$set": {"project_version": version, "updated": now()}})
+        return bool(result.matched_count)
+
+    async def fail(self, job, reason, retry_at=None):
+        stamp = now()
+        fields = {"status": "failed", "reason": reason, "updated": stamp}
+        if retry_at or reason == "provider_rate_limited":
+            fields["retry_at"] = retry_at or stamp + timedelta(seconds=60)
+        await self.collection.update_one(self.fence(job), {"$set": fields, "$unset": {"lease": "", "lease_until": ""}})
+
+    async def defer(self, job, reason, ready, provider_retry=False):
+        if provider_retry and job.get("step_retries", 0) >= MAX_STEP_RETRIES:
+            await self.fail(job, reason)
+            return False
+        operation = {"$set": {"status": "pending", "reason": reason, "ready_at": ready, "updated": now()},
+                     "$unset": {"lease": "", "lease_until": ""}}
+        if provider_retry:
+            operation["$inc"] = {"step_retries": 1, "retry_count": 1}
+        result = await self.collection.update_one(self.fence(job), operation)
+        return bool(result.matched_count)
+
+    async def cancel(self, owner, project, run):
+        result = await self.collection.update_one({"owner": owner, "project": project, "_id": run, "status": {"$in": ACTIVE}},
+            {"$set": {"status": "cancelled", "updated": now()}, "$unset": {"lease": "", "lease_until": ""}})
+        return bool(result.matched_count)
+
+    async def retry(self, owner, project, run):
+        result = await self.collection.update_one({"owner": owner, "project": project, "_id": run,
+            "status": {"$in": ["failed", "cancelled"]},
+            "reason": {"$nin": ["budget_exhausted", "provider_request_exceeds_budget", "provider_accounting_unavailable", "research_context_changed"]},
+            "$or": [{"retry_at": {"$exists": False}}, {"retry_at": {"$lte": now()}}]},
+            {"$set": {"status": "pending", "updated": now()}, "$inc": {"retry_count": 1},
+             "$unset": {"retry_at": "", "reason": "", "step_retries": "", "ready_at": ""}})
+        return bool(result.matched_count)
+
+    async def review(self, owner, project, run, decision, version, *, partial=False):
+        statuses = ["awaiting_review", "failed", "cancelled"] if partial else ["awaiting_review"]
+        result = await self.collection.update_one({"owner": owner, "project": project, "_id": run,
+            "status": {"$in": statuses}, "project_version": version},
+            {"$set": {"status": "completed", "decision": decision, "updated": now()}})
+        return bool(result.matched_count)

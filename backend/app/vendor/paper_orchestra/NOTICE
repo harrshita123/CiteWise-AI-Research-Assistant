@@ -1,0 +1,16 @@
+PaperOrchestra
+Copyright 2026 Google LLC
+
+Source: https://github.com/google-research/paper-orchestra
+Revision: d9bae997e793a015ed38bb1605be9eb58c00284f
+
+CiteWise redistributed selected sources under the accompanying Apache 2.0
+LICENSE. The vendored outline, literature review and section-writing modules
+were modified to retain compatible prompt and context logic while removing
+upstream transport, search, tool execution and filesystem orchestration.
+The prompts and prompt utility retain their upstream attribution. See the
+original headers in each file. The conference formatting assets retain their
+respective upstream headers and terms.
+
+CiteWise is independently developed. This distribution does not imply
+endorsement by Google or any conference.

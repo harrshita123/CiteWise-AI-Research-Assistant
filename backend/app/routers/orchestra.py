@@ -1,0 +1,280 @@
+"""Authenticated PaperOrchestra jobs, progress polling, review and export."""
+import asyncio
+import base64
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
+
+from ..config import get_settings
+from ..dependencies import get_current_user
+from ..models import UserResponse
+from ..services.orchestra_compiler import compile_pdf, compiler_available
+from ..services.orchestra_docx import manuscript_docx
+from ..services.orchestra_export import archive, manuscript_files, verification_state
+from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, version
+from ..services.orchestra_runs import CALL_TOKEN_RESERVATION, new_job, owned_papers
+from ..services.studio_writing import WritingProviderError
+from ..telemetry import event, request_id
+
+router = APIRouter(prefix="/api/v1/studio/projects", tags=["paper-orchestra"])
+Venue = Literal["article", "cvpr2025", "iclr2025"]
+
+
+class Materials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    notes: str = Field(default="", max_length=2200)
+    methodology: str = Field(default="", max_length=2200)
+    study_state: Literal["proposal", "completed", "unspecified"] = "unspecified"
+    results: str = Field(default="", max_length=3200)
+    guidelines: str = Field(default="", max_length=1800)
+
+
+class Figure(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    chart: Literal["line", "bar", "scatter", "distribution", "conceptual"]
+    title: str = Field(min_length=1, max_length=100)
+    caption: str = Field(default="", max_length=350)
+    x: str = Field(default="", max_length=60)
+    y: str = Field(default="", max_length=60)
+    units: str = Field(default="", max_length=80)
+    data_csv: str = Field(default="", max_length=16_000)
+    concepts: str = Field(default="", max_length=400)
+    assisted: bool = False
+
+
+class StartRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, le=2_000_000_000)
+    task: Literal["outline", "literature", "section", "refine", "verify", "figure", "manuscript", "review_manuscript", "matrix",
+                  "verify_manuscript", "assist"]
+    section_id: str | None = Field(default=None, max_length=128)
+    instructions: str = Field(default="", max_length=900)
+    venue: Venue = "article"
+    materials: Materials | None = None
+    figure: Figure | None = None
+    prepare_matrix: bool = False
+    request_limit: int = Field(default=28, ge=0, le=28)
+    token_limit: int = Field(default=28 * CALL_TOKEN_RESERVATION, ge=0, le=28 * CALL_TOKEN_RESERVATION)
+
+
+class RunReview(BaseModel):
+    version: int = Field(ge=1)
+    decision: Literal["accepted", "rejected"]
+
+
+class ExportRequest(BaseModel):
+    version: int = Field(ge=1)
+    venue: Venue = "article"
+    format: Literal["archive", "latex", "bibtex", "pdf", "docx"] = "archive"
+    citation_style: Literal["numeric", "none"] = "numeric"
+    figures: list[str] = Field(default_factory=list, max_length=8)
+    disclosure: str = Field(default="", max_length=600)
+
+
+def state(request):
+    app = request.app
+    if getattr(app.state, "demo_mode", False) or not getattr(app.state, "orchestra_runs", None):
+        raise HTTPException(503, "PaperOrchestra is unavailable in this workspace.")
+    return app.state
+
+
+def check_origin(request):
+    if (origin := request.headers.get("origin")) and origin not in get_settings().cors_origins:
+        raise HTTPException(403, "This request origin is not allowed.")
+
+
+async def current(state, owner, project, version=None):
+    record = await state.studio_repository.find(owner, project)
+    if not record:
+        raise HTTPException(404, "Research project not found.")
+    if version is not None and record["version"] != version:
+        raise HTTPException(409, "Save the latest project version first.")
+    return record
+
+
+async def lookup(state, owner, project, run):
+    await current(state, owner, project)
+    if not (job := await state.orchestra_runs.find(owner, project, run)):
+        raise HTTPException(404, "Writing run not found.")
+    return job
+
+
+def public(job, details=False):
+    result = {key: job[key] for key in ("status", "project_version", "cursor", "dispatches", "retry_count",
+        "expected_dispatches", "request_limit", "token_limit", "reserved_tokens", "created", "updated")}
+    result.update(id=job["_id"], task=job["request"]["task"], section_id=job["request"].get("section_id"),
+                  reason=job.get("reason"), decision=job.get("decision"),
+                  retry_at=job.get("ready_at") or job.get("retry_at"), stages=[row["role"] for row in job["stages"]],
+                  stage_sections=[row.get("section") for row in job["stages"]])
+    if details:
+        result["artifacts"] = [
+            {**row, "data": {key: value for key, value in row["data"].items() if key != "image_png"}}
+            for row in job["artifacts"]]
+    return result
+
+
+@router.get("/orchestra/capabilities")
+async def capabilities(request: Request, user: UserResponse = Depends(get_current_user)):
+    app = state(request)
+    transport = getattr(app, "orchestra_transport", None)
+    return {"upstream": UPSTREAM, "model_transport": transport is not None,
+            "model_provider": getattr(transport, "name", None), "model": getattr(transport, "model", None),
+            "pdf_export": compiler_available(get_settings().orchestra_latex_image)}
+
+
+@router.get("/{project_id}/orchestra/runs")
+async def list_runs(project_id: UUID, request: Request, user: UserResponse = Depends(get_current_user)):
+    app = state(request)
+    await current(app, user.id, str(project_id))
+    rows = await app.orchestra_runs.list(user.id, str(project_id))
+    return [public(row) for row in rows]
+
+
+@router.post("/{project_id}/orchestra/runs", status_code=202)
+async def start_run(project_id: UUID, body: StartRun, request: Request, user: UserResponse = Depends(get_current_user)):
+    check_origin(request)
+    app, project = state(request), str(project_id)
+    record = await current(app, user.id, project, body.version)
+    if not record["project"].get("topic", "").strip():
+        raise HTTPException(422, "Enter a research topic.")
+    try:
+        materials = body.materials or Materials.model_validate(record["project"].get("orchestraMaterials", {}))
+    except ValueError:
+        raise HTTPException(422, "Saved research materials are invalid.") from None
+    body = body.model_copy(update={"materials": materials})
+    data = snapshot(record["project"], materials.model_dump())
+    papers = await owned_papers(app.paper_repository, user.id, data["references"])
+    try:
+        if body.task == "figure":
+            if not body.figure:
+                raise WritingProviderError("figure_input_required")
+            figure_data(body.figure.model_dump())
+        transport = getattr(app, "orchestra_transport", None)
+        configured = getattr(transport, "budget_version", None)
+        provider = configured if body.task != "figure" or (body.figure and body.figure.assisted) else None
+        job = new_job(user.id, project, record, body, papers, provider if isinstance(provider, str) else None)
+    except WritingProviderError as exc:
+        raise HTTPException(422, exc.category) from None
+    if job["requires_model"] and getattr(app, "orchestra_transport", None) is None:
+        if (problem := getattr(app, "studio_model_problem", None)) and problem.startswith("ollama_"):
+            raise HTTPException(503, f"Local AI is unavailable ({problem}).")
+        raise HTTPException(503, "PaperOrchestra model access is disabled.")
+    if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist"} and not papers:
+        raise HTTPException(422, "Approve at least one indexed source first.")
+    max_tokens = transport.request_capacity if job.get("provider") else CALL_TOKEN_RESERVATION
+    if job["expected_dispatches"] > body.request_limit or job["expected_dispatches"] * max_tokens > body.token_limit:
+        raise HTTPException(422, "The requested job exceeds its request or token budget.")
+    job["request_id"] = request_id.get()
+    job = await app.orchestra_runs.create(job)
+    event("orchestra_job_start", component="JOB START", project_id=project, run_id=job["_id"],
+          task=body.task, source_count=len(papers), expected_dispatches=job["expected_dispatches"])
+    return public(job, True)
+
+
+@router.get("/{project_id}/orchestra/runs/{run}")
+async def get_run(project_id: UUID, run: str, request: Request, user: UserResponse = Depends(get_current_user)):
+    return public(await lookup(state(request), user.id, str(project_id), run), True)
+
+
+@router.post("/{project_id}/orchestra/runs/{run}/cancel")
+async def cancel(project_id: UUID, run: str, request: Request, user: UserResponse = Depends(get_current_user)):
+    check_origin(request)
+    app, project = state(request), str(project_id)
+    await lookup(app, user.id, project, run)
+    if not await app.orchestra_runs.cancel(user.id, project, run):
+        raise HTTPException(409, "This run cannot be cancelled.")
+    return public(await lookup(app, user.id, project, run), True)
+
+
+@router.post("/{project_id}/orchestra/runs/{run}/retry")
+async def retry(project_id: UUID, run: str, request: Request, user: UserResponse = Depends(get_current_user)):
+    check_origin(request)
+    app, project = state(request), str(project_id)
+    job = await lookup(app, user.id, project, run)
+    await current(app, user.id, project, job["project_version"])
+    if not await app.orchestra_runs.retry(user.id, project, run):
+        raise HTTPException(409, "This run is not eligible to resume yet.")
+    return public(await lookup(app, user.id, project, run), True)
+
+
+@router.post("/{project_id}/orchestra/runs/{run}/review")
+async def review(project_id: UUID, run: str, body: RunReview, request: Request, user: UserResponse = Depends(get_current_user)):
+    check_origin(request)
+    app, project = state(request), str(project_id)
+    job = await lookup(app, user.id, project, run)
+    await current(app, user.id, project, body.version)
+    if body.decision == "accepted":
+        if body.version != job["project_version"]:
+            raise HTTPException(409, "Research context changed. Prepare a new run.")
+        papers = await owned_papers(app.paper_repository, user.id, job["snapshot"]["references"])
+        if {key: version(paper) for key, paper in papers.items()} != job["source_versions"]:
+            raise HTTPException(409, "Indexed evidence changed. Prepare a new run.")
+    partial = job["status"] in {"failed", "cancelled"} and job["request"]["task"] == "manuscript" and any(
+        row["role"] == "verify" and row["data"].get("claims") and
+        all(claim["status"] == "Supported" and claim.get("support") for claim in row["data"]["claims"])
+        for row in job["artifacts"]
+    )
+    if not await app.orchestra_runs.review(user.id, project, run, body.decision, job["project_version"], partial=partial):
+        raise HTTPException(409, "This run is not awaiting review.")
+    return public(await lookup(app, user.id, project, run), True)
+
+
+@router.get("/{project_id}/orchestra/runs/{run}/figure")
+async def figure(project_id: UUID, run: str, request: Request, user: UserResponse = Depends(get_current_user)):
+    job = await lookup(state(request), user.id, str(project_id), run)
+    data = next((item["data"] for item in job["artifacts"] if item["role"] == "figure"), None)
+    if not data:
+        raise HTTPException(404, "Figure not found.")
+    return Response(base64.b64decode(data["image_png"]), media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/{project_id}/orchestra/export")
+async def export(project_id: UUID, body: ExportRequest, request: Request, user: UserResponse = Depends(get_current_user)):
+    check_origin(request)
+    app, project_id = state(request), str(project_id)
+    saved = await current(app, user.id, project_id, body.version)
+    project = saved["project"]
+    references = [{"id": row["id"], "paperId": row.get("paperId")} for row in project["candidates"]
+                  if row["id"] in project["approved"]][:100]
+    metadata = await owned_papers(app.paper_repository, user.id, references)
+    figures = []
+    for run in dict.fromkeys(body.figures):
+        job = await lookup(app, user.id, project_id, run)
+        item = next((row["data"] for row in job["artifacts"] if row["role"] == "figure"), None)
+        if job.get("decision") != "accepted" or not item:
+            raise HTTPException(409, "Review each figure before including it.")
+        figures.append((item, base64.b64decode(item["image_png"])))
+    try:
+        if body.format == "docx":
+            content = manuscript_docx(project, metadata, figures, body.disclosure, body.citation_style)
+            media, filename = "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "manuscript.docx"
+        else:
+            files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style)
+        if body.format == "pdf":
+            lock = getattr(app, "orchestra_compile_lock", None)
+            if lock is None:
+                lock = app.orchestra_compile_lock = asyncio.Lock()
+            if lock.locked():
+                raise HTTPException(429, "A PDF is already compiling.")
+            async with lock:
+                content = await run_in_threadpool(compile_pdf, files, get_settings().orchestra_latex_image)
+            media, filename = "application/pdf", "manuscript.pdf"
+        elif body.format == "archive":
+            content, media, filename = archive(files), "application/zip", "manuscript-source.zip"
+        elif body.format in {"latex", "bibtex"}:
+            filename = "manuscript.tex" if body.format == "latex" else "references.bib"
+            content, media = files[filename], "text/plain"
+    except WritingProviderError as exc:
+        event("orchestra_export", component="MANUSCRIPT EXPORT", project_id=project_id, outcome="failed", reason=exc.category)
+        raise HTTPException(422, exc.category) from None
+    verification, unresolved = verification_state(project)
+    event("orchestra_export", component="MANUSCRIPT EXPORT", project_id=project_id, outcome="complete", format=body.format,
+          verification=verification, unresolved_count=unresolved)
+    return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                                                        "Cache-Control": "private, no-store",
+                                                        "X-CiteWise-Verification": verification,
+                                                        "X-CiteWise-Unverified": str(unresolved)})
