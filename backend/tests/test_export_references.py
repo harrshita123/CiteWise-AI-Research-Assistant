@@ -80,3 +80,24 @@ class LatexLayoutTests(unittest.TestCase):
         self.assertNotIn("\\section{Keywords}", tex)
         self.assertLess(tex.index("\\end{abstract}"), tex.index("Keywords:"), )
         self.assertLess(tex.index("Keywords:"), tex.index("\\section{Introduction}"))
+
+
+class UnverifiedReferenceTests(unittest.TestCase):
+    def project(self):
+        return {"title": "T", "topic": "T", "approved": ["s1"], "claims": [
+                    {"sourceId": "s1", "status": "Supported", "text": "Shade raised survival.", "sectionId": "a"}],
+                "candidates": [{"id": "s1", "paperId": "p1", "title": "Shade and seedlings", "doi": "10.1/abc"}],
+                "sections": [{"id": "a", "title": "Discussion", "body": "Shade raised survival."}]}
+
+    def test_final_export_names_the_unverified_reference_and_draft_marks_it(self):
+        from app.services.orchestra_export import UnverifiedReferences
+        meta = {"p1": {"publication_identity": {"status": "not_verified", "title": "Shade and seedlings"}}}
+        with self.assertRaises(UnverifiedReferences) as caught:
+            manuscript_files(self.project(), meta, "article")
+        self.assertEqual(caught.exception.references[0]["title"], "Shade and seedlings")
+        files = manuscript_files(self.project(), meta, "article", allow_unverified=True)
+        tex, bib = files["manuscript.tex"].decode(), files["references.bib"].decode()
+        self.assertIn("publication metadata is unverified for: Shade and seedlings", tex)
+        self.assertIn("DRAFT", tex)
+        self.assertIn("note = {Publication metadata not yet verified}", bib)
+        self.assertNotIn("author =", bib)  # nothing is filled in for an unverified record

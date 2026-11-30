@@ -14,7 +14,8 @@ from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.orchestra_compiler import compile_pdf, compiler_available
 from ..services.orchestra_docx import manuscript_docx
-from ..services.orchestra_export import archive, manuscript_files, verification_state
+from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, reference_records,
+                                         unverified_records, verification_state, with_claim_citations)
 from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, version
 from ..services.orchestra_runs import CALL_TOKEN_RESERVATION, new_job, owned_papers
 from ..services.studio_writing import WritingProviderError
@@ -57,8 +58,10 @@ class StartRun(BaseModel):
     materials: Materials | None = None
     figure: Figure | None = None
     prepare_matrix: bool = False
-    request_limit: int = Field(default=28, ge=0, le=28)
-    token_limit: int = Field(default=28 * CALL_TOKEN_RESERVATION, ge=0, le=28 * CALL_TOKEN_RESERVATION)
+    # A writing target, not a guarantee: the evidence decides the final length and nothing is padded.
+    length: Literal["concise", "standard", "detailed"] = "concise"
+    request_limit: int = Field(default=40, ge=0, le=40)
+    token_limit: int = Field(default=40 * CALL_TOKEN_RESERVATION, ge=0, le=40 * CALL_TOKEN_RESERVATION)
 
 
 class RunReview(BaseModel):
@@ -73,6 +76,9 @@ class ExportRequest(BaseModel):
     citation_style: Literal["numeric", "none"] = "numeric"
     figures: list[str] = Field(default_factory=list, max_length=8)
     disclosure: str = Field(default="", max_length=600)
+    # An explicitly requested draft may include cited sources whose publication metadata is unverified; they are
+    # marked in the references and named in the draft notice. A final export never includes them.
+    allow_unverified_draft: bool = False
 
 
 def state(request):
@@ -109,7 +115,8 @@ def public(job, details=False):
     result.update(id=job["_id"], task=job["request"]["task"], section_id=job["request"].get("section_id"),
                   reason=job.get("reason"), decision=job.get("decision"),
                   retry_at=job.get("ready_at") or job.get("retry_at"), stages=[row["role"] for row in job["stages"]],
-                  stage_sections=[row.get("section") for row in job["stages"]])
+                  stage_sections=[row.get("section") for row in job["stages"]],
+                  stage_retries=[bool(row.get("retry")) for row in job["stages"]])
     if details:
         result["artifacts"] = [
             {**row, "data": {key: value for key, value in row["data"].items() if key != "image_png"}}
@@ -250,10 +257,11 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
         figures.append((item, base64.b64decode(item["image_png"])))
     try:
         if body.format == "docx":
-            content = manuscript_docx(project, metadata, figures, body.disclosure, body.citation_style)
+            content = manuscript_docx(project, metadata, figures, body.disclosure, body.citation_style, body.allow_unverified_draft)
             media, filename = "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "manuscript.docx"
         else:
-            files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style)
+            files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style,
+                                     body.allow_unverified_draft)
         if body.format == "pdf":
             lock = getattr(app, "orchestra_compile_lock", None)
             if lock is None:
@@ -269,13 +277,23 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
         elif body.format in {"latex", "bibtex"}:
             filename = "manuscript.tex" if body.format == "latex" else "references.bib"
             content, media = files[filename], "text/plain"
+    except UnverifiedReferences as exc:
+        event("orchestra_export", component="MANUSCRIPT EXPORT", project_id=project_id, outcome="blocked",
+              reason=exc.category, unverified_count=len(exc.references))
+        raise HTTPException(422, {"code": exc.category, "references": exc.references,
+                                  "message": "Some cited sources have unverified publication metadata."}) from None
     except WritingProviderError as exc:
         event("orchestra_export", component="MANUSCRIPT EXPORT", project_id=project_id, outcome="failed", reason=exc.category)
         raise HTTPException(422, exc.category) from None
     verification, unresolved = verification_state(project)
+    draft_references = len(unverified_records(reference_records(with_claim_citations(project), metadata, True))) \
+        if body.allow_unverified_draft else 0
+    if draft_references:
+        verification = "incomplete"
     event("orchestra_export", component="MANUSCRIPT EXPORT", project_id=project_id, outcome="complete", format=body.format,
-          verification=verification, unresolved_count=unresolved)
+          verification=verification, unresolved_count=unresolved, unverified_reference_count=draft_references)
     return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"',
                                                         "Cache-Control": "private, no-store",
                                                         "X-CiteWise-Verification": verification,
-                                                        "X-CiteWise-Unverified": str(unresolved)})
+                                                        "X-CiteWise-Unverified": str(unresolved),
+                                                        "X-CiteWise-Unverified-References": str(draft_references)})

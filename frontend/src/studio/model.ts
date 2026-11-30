@@ -63,7 +63,11 @@ export type WritingPreview = {
 };
 export type Suggestion = { preview?: WritingPreview; selection?: { start: number; end: number; text: string };  id: string; task: string; text: string; sectionId: string; state: "pending" | "inserted" | "dismissed"; question?: string };
 export type Version = { id: string; date: string; title: string; sections: Section[]; claims?: Claim[] };
+/** A table built from project records (never invented values); exported only once the author accepts it. */
+export type ManuscriptTable = { id: string; kind: string; title: string; caption: string; columns: string[]; rows: string[][];
+  sourceIds?: string[]; accepted?: boolean; dismissed?: boolean };
 export type Project = {
+  tables?: ManuscriptTable[];
   id: string; mode: Mode; step: number; stage?: StudioStage; planningTopic?: string;
   localReferencePlan?: { sourceId: string; topic: string; direction: string; contribution: string; gap: string; paperType?: string }; updated: string; editor: boolean; title: string; topic: string;
   problem: string; objectives: string; assumptions: string; unknowns: string; contribution: string; researchQuestions?: string; direction?: string; domain?: string; rejectedSources?: string[]; replacedSources?: string[];
@@ -328,8 +332,16 @@ export function studioLog(stage: string, state: string, operation: string, reque
   }
 }
 
-export function manuscriptMarkdown(project: Project) {
+const markdownCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+
+export function manuscriptMarkdown(project: Project, disclosure = "") {
   const lines = [`# ${project.title.trim() || project.topic.trim() || "Untitled paper"}`];
+  if (project.verification?.status === "incomplete") {
+    lines.push("", "> DRAFT — final evidence verification is incomplete. Review before submission.");
+  }
+  const tables = (project.tables ?? []).filter(table => table.accepted && table.columns.length >= 2);
+  const comparative = project.sections.map(section => /comparative analysis|comparison/i.test(section.title)).lastIndexOf(true);
+  const tableAfter = comparative >= 0 ? comparative : project.sections.length - 1;
   const approved = project.candidates.filter(source => project.approved.includes(source.id));
   const cited = new Map<string, number>();
   for (const section of project.sections) {
@@ -339,7 +351,13 @@ export function manuscriptMarkdown(project: Project) {
       return `[${cited.get(id)}]`;
     });
     lines.push("", `## ${section.title || "Untitled section"}`, "", body);
+    if (project.sections.indexOf(section) === tableAfter) {
+      tables.forEach((table, index) => lines.push("", `**Table ${index + 1}. ${table.title}.** ${table.caption}`, "",
+        `| ${table.columns.map(markdownCell).join(" | ")} |`, `| ${table.columns.map(() => "---").join(" | ")} |`,
+        ...table.rows.map(row => `| ${row.map(markdownCell).join(" | ")} |`)));
+    }
   }
+  if (disclosure.trim()) lines.push("", "## AI assistance disclosure", "", disclosure.trim());
   if (cited.size) {
     lines.push("", "## Cited sources", "");
     for (const [id, index] of cited) {

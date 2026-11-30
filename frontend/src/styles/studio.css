@@ -257,3 +257,6 @@ span.studio-grow { flex-basis: 0; }
 .studio-coverage li[data-status="covered"] > span { color: var(--teal, #0f9f8f); }
 .studio-coverage li[data-status="limited"] > span { color: #b7791f; }
 .studio-coverage li[data-status="missing"] > span { color: #c2413b; }
+.studio-table-scroll { overflow-x: auto; }
+.studio-suggested-table { border-collapse: collapse; font-size: .82rem; min-width: 640px; }
+.studio-suggested-table th, .studio-suggested-table td { border: 1px solid var(--studio-edge); padding: 4px 6px; vertical-align: top; text-align: left; }

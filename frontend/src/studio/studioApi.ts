@@ -91,6 +91,15 @@ export type EvidenceRecovery = {
   sources: Source[]; coverage: EvidenceCoverage[];
 };
 
+export type VisualSuggestions = {
+  tables: import("./model").ManuscriptTable[];
+  figures: (import("./orchestraApi").OrchestraFigure & { id: string })[];
+};
+
+export function getVisualSuggestions(id: string) {
+  return request<VisualSuggestions>(`/${encodeURIComponent(id)}/visual-suggestions`);
+}
+
 export function recoverStudioEvidence(id: string, version: number, target: number) {
   return request<EvidenceRecovery>(`/${encodeURIComponent(id)}/recover-evidence`, "POST", { version, target, auto_approve: false });
 }

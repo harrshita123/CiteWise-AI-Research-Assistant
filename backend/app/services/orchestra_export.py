@@ -61,18 +61,30 @@ def verification_state(project):
     return ("incomplete" if unresolved or recorded == "incomplete" else "complete"), len(unresolved)
 
 
-def draft_notice(project):
+def draft_notice(project, unverified_references=()):
     state, count = verification_state(project)
-    if state == "complete":
-        return ""
-    return (f"DRAFT — final evidence verification is incomplete ({count} statement{'s' if count != 1 else ''} "
-            "not verified). Review before submission.")
+    parts = []
+    if state != "complete":
+        parts.append(f"final evidence verification is incomplete ({count} statement{'s' if count != 1 else ''} not verified)")
+    if unverified_references:
+        parts.append("publication metadata is unverified for: " + "; ".join(row["title"][:120] for row in unverified_references))
+    return ("DRAFT — " + " and ".join(parts) + ". Review before submission.") if parts else ""
 
 
-def reference_records(project, paper_meta):
+class UnverifiedReferences(WritingProviderError):
+    """Cited sources whose publication identity is not verified, named so the author can resolve them."""
+
+    def __init__(self, references):
+        super().__init__("unverified_export_reference")
+        self.references = references
+
+
+def reference_records(project, paper_meta, allow_unverified=False):
+    """Number the cited sources. Unverified publication metadata stops a final export and is listed; an explicitly
+    requested draft keeps the reference, marked as unverified, and the draft notice names it."""
     approved = set(project["approved"])
     sources = {item["id"]: item for item in project["candidates"] if item["id"] in approved}
-    records = {}
+    records, unverified = {}, []
     for section in project["sections"]:
         if section["title"].strip().casefold() in {"references", "bibliography"}:
             continue
@@ -85,8 +97,16 @@ def reference_records(project, paper_meta):
             verified = identity.get("status") in {"verified_published", "verified_preprint", "corroborated_metadata"}
             verified_fulltext = identity.get("status") == "verified_fulltext" and identity.get("doi")
             if not identity.get("title") or not (verified or verified_fulltext):
-                raise WritingProviderError("unverified_export_reference")
+                unverified.append({"sourceId": source_id, "paperId": (source or {}).get("paperId"),
+                                   "title": identity.get("title") or (source or {}).get("title") or "Untitled source",
+                                   "status": identity.get("status") or "not_checked"})
+                # Draft only: the approved record's own title and DOI, flagged; nothing is filled in or guessed.
+                records[source_id] = (len(records) + 1, {"title": unverified[-1]["title"], "doi": (source or {}).get("doi"),
+                                                         "unverified": True})
+                continue
             records[source_id] = (len(records) + 1, with_registry_metadata(identity, source or {}))
+    if unverified and not allow_unverified:
+        raise UnverifiedReferences(unverified)
     return records
 
 
@@ -109,6 +129,8 @@ def bib_entry(number, identity):
               "journal" if venue else "howpublished": venue or identity.get("howpublished"), "year": identity.get("year"),
               "doi": doi if _DOI.fullmatch(doi) else ""}
     lines = [f"  {name} = {{{escape(value)}}}" for name, value in fields.items() if value]
+    if identity.get("unverified"):
+        lines.append("  note = {Publication metadata not yet verified}")
     if link:
         lines += ["  url = {" + link + "}", "  note = {\\url{" + link + "}}"]
     return f"@{'article' if venue else 'misc'}{{ref{number},\n" + ",\n".join(lines) + "\n}"
@@ -133,10 +155,52 @@ def with_registry_metadata(identity, source):
     return filled
 
 
-def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", citation_style="numeric"):
-    notice = draft_notice(project)
-    project = with_claim_citations(project)
-    records = reference_records(project, paper_meta)
+def accepted_tables(project):
+    """Author-accepted tables with a safe, bounded shape (columns and rows of plain strings)."""
+    tables = []
+    for table in project.get("tables") or []:
+        columns, rows = table.get("columns"), table.get("rows")
+        if (not table.get("accepted") or not isinstance(columns, list) or not 2 <= len(columns) <= 8
+                or not isinstance(rows, list) or not 1 <= len(rows) <= 40
+                or any(not isinstance(row, list) or len(row) != len(columns) for row in rows)):
+            continue
+        tables.append({"title": str(table.get("title") or "Table")[:200], "caption": str(table.get("caption") or "")[:600],
+                       "columns": [str(value)[:120] for value in columns],
+                       "rows": [[str(value)[:600] for value in row] for row in rows]})
+    return tables
+
+
+def table_placement(project):
+    """Index of the section after which tables are placed: the comparative section, else the last body section."""
+    from .manuscript_plan import section_role
+    body = [index for index, row in enumerate(project["sections"])
+            if section_role(row["title"]) not in {"abstract", "keywords", "references"}]
+    comparative = [index for index in body if section_role(project["sections"][index]["title"]) == "comparative"]
+    return (comparative or body or [len(project["sections"]) - 1])[-1]
+
+
+def latex_table(table, two_column):
+    width = f"{max(0.08, 0.92 / len(table['columns']) - 0.02):.3f}"
+    spec = "".join(f"p{{{width}\\linewidth}}" for _ in table["columns"])
+    header = " & ".join("\\textbf{" + escape(value) + "}" for value in table["columns"]) + " \\\\ \\hline"
+    body = [" & ".join(escape(value) for value in row) + " \\\\" for row in table["rows"]]
+    caption = "\\caption{" + escape(table["title"] + (". " + table["caption"] if table["caption"] else "")) + "}"
+    if two_column:  # longtable is not allowed in two-column mode
+        return "\n".join(["\\begin{table*}[t]", "\\footnotesize", "\\begin{tabular}{" + spec + "}", "\\hline", header,
+                          *body, "\\hline", "\\end{tabular}", caption, "\\end{table*}"])
+    return "\n".join(["{\\footnotesize", "\\begin{longtable}{" + spec + "}", caption + " \\\\", "\\hline", header,
+                      "\\endfirsthead", "\\hline", header, "\\endhead", *body, "\\hline", "\\end{longtable}}"])
+
+
+def unverified_records(records):
+    return [{"title": identity["title"]} for _, identity in records.values() if identity.get("unverified")]
+
+
+def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", citation_style="numeric", allow_unverified=False):
+    cited = with_claim_citations(project)
+    records = reference_records(cited, paper_meta, allow_unverified)
+    notice = draft_notice(project, unverified_records(records))
+    project = cited
     bib = [bib_entry(number, identity) for number, identity in records.values()]
 
     def text_with_cites(body):
@@ -152,7 +216,8 @@ def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", cita
     docclass = docclass if docclass.startswith("[") else "{" + docclass + "}"
     title = escape(project.get("title") or project["topic"])
     tex = ["\\documentclass" + docclass, packages, "\\usepackage{graphicx}",
-           "" if "{url}" in packages or "hyperref" in packages else "\\usepackage{url}", "\\title{" + title + "}",
+           "" if "{url}" in packages or "hyperref" in packages else "\\usepackage{url}",
+           "\\usepackage{longtable,array}" if accepted_tables(project) else "", "\\title{" + title + "}",
            "\\author{}", "\\begin{document}", "\\maketitle"]
     if notice:
         tex.append("\\noindent\\textbf{" + escape(notice) + "}")
@@ -163,10 +228,12 @@ def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", cita
         if section["title"].strip().casefold() == "keywords" and section["body"].strip():
             # Keywords belong under the abstract, not in the numbered section sequence.
             tex.append("\\noindent\\textbf{Keywords:} " + escape(" ".join(section["body"].split())))
-    for section in project["sections"]:
-        if section["title"].strip().casefold() in {"abstract", "keywords", "references", "bibliography"}:
-            continue
-        tex.extend(("\\section{" + escape(section["title"]) + "}", text_with_cites(section["body"])))
+    tables, place = accepted_tables(project), table_placement(project)
+    for index, section in enumerate(project["sections"]):
+        if section["title"].strip().casefold() not in {"abstract", "keywords", "references", "bibliography"}:
+            tex.extend(("\\section{" + escape(section["title"]) + "}", text_with_cites(section["body"])))
+        if index == place:
+            tex.extend(latex_table(table, docclass.startswith("[") and "twocolumn" in docclass) for table in tables)
     files = {}
     for index, (figure, content) in enumerate(figures, 1):
         name = f"figures/figure-{index}.png"

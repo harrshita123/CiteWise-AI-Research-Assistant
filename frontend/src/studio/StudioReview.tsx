@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { manuscriptMarkdown, sectionStatus, type Project } from "./model";
 import LiteratureMatrix from "./LiteratureMatrix";
 import FigurePanel from "./FigurePanel";
+import SuggestedVisuals from "./SuggestedVisuals";
 import { orchestraCapabilities, orchestraExport, orchestraRun, orchestraRuns, startOrchestra,
-  type OrchestraCapabilities, type OrchestraRun, type OrchestraVenue } from "./orchestraApi";
+  type OrchestraCapabilities, type OrchestraFigure, type OrchestraRun, type OrchestraVenue, UnverifiedReferencesError,
+  type UnverifiedReference } from "./orchestraApi";
+import { retryPublicationVerification } from "../services/papersApi";
 import { friendlyReasons } from "./ManuscriptGenerator";
 import { getStudioProject } from "./studioApi";
 
@@ -30,6 +33,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const [includeFigures, setIncludeFigures] = useState(true);
   // The disclosure only states author review once the author has confirmed it.
   const [authorReviewed, setAuthorReviewed] = useState(false);
+  const [figurePreset, setFigurePreset] = useState<OrchestraFigure>();
+  const [blocked, setBlocked] = useState<{ format: "docx" | "latex" | "bibtex" | "archive" | "pdf"; references: UnverifiedReference[] }>();
+  const [recheck, setRecheck] = useState<Record<string, string>>({});
   const [disclosureBase, setDisclosure] = useState("This manuscript was drafted with AI assistance in CiteWise from the cited open-access sources.");
   const disclosure = authorReviewed ? `${disclosureBase.trim()} The author reviewed and edited the content.` : disclosureBase;
   const [busy, setBusy] = useState("");
@@ -84,13 +90,25 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
     finally { setBusy(""); }
   }
 
-  async function exportAs(format: "docx" | "latex" | "bibtex" | "archive" | "pdf") {
+  async function exportAs(format: "docx" | "latex" | "bibtex" | "archive" | "pdf", allowUnverifiedDraft = false) {
     const version = await syncProject(project);
-    const response = await orchestraExport(project.id, { version, venue, format, disclosure, citation_style: style,
-      figures: includeFigures ? figures.map(run => run.id).slice(0, 8) : [] });
+    let response: Response;
+    try {
+      response = await orchestraExport(project.id, { version, venue, format, disclosure, citation_style: style,
+        figures: includeFigures ? figures.map(run => run.id).slice(0, 8) : [], allow_unverified_draft: allowUnverifiedDraft });
+    } catch (failure) {
+      if (failure instanceof UnverifiedReferencesError) {
+        setBlocked({ format, references: failure.references });
+        return;
+      }
+      throw failure;
+    }
+    setBlocked(undefined);
     const names = { docx: "manuscript.docx", latex: "manuscript.tex", bibtex: "references.bib", archive: "manuscript-source.zip", pdf: "manuscript.pdf" };
     download(await response.blob(), names[format]);
-    if (response.headers.get("X-CiteWise-Verification") === "incomplete") {
+    if (Number(response.headers.get("X-CiteWise-Unverified-References") ?? 0) > 0) {
+      setMessage("Exported as a draft: unverified references are marked in the bibliography and named in the draft notice.");
+    } else if (response.headers.get("X-CiteWise-Verification") === "incomplete") {
       setMessage("Exported as a draft: some statements have not passed final evidence review, so the document is marked as a draft.");
     }
   }
@@ -140,7 +158,27 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
         : <p>References appear after the manuscript is generated and reviewed. Only sources used in the text are listed.</p>}
     </section>
 
-    <FigurePanel project={project} accountReady={accountReady} modelAvailable={Boolean(capabilities?.model_transport)}
+    {blocked && <section className="studio-item studio-stack" role="alert" aria-label="References needing verification">
+      <h3>References need verification before final export</h3>
+      <p>CiteWise could not confirm the publication details of {blocked.references.length === 1 ? "this cited source" : "these cited sources"}.
+        Re-check the identity, replace the source in Research, or export a clearly marked draft.</p>
+      <ul>{blocked.references.map(reference => <li key={reference.sourceId}>{reference.title}
+        <small> · {reference.status.replaceAll("_", " ")}</small>
+        {reference.paperId && <button type="button" className="studio-button secondary" disabled={Boolean(recheck[reference.sourceId])}
+          onClick={() => void retryPublicationVerification(reference.paperId!).then(() =>
+            setRecheck(current => ({ ...current, [reference.sourceId]: "Re-check started. Try the export again in a minute." })))
+            .catch((failure: unknown) => setRecheck(current => ({ ...current,
+              [reference.sourceId]: failure instanceof Error ? failure.message : "Re-check is not available yet." })))}>
+          Re-check publication identity</button>}
+        {recheck[reference.sourceId] && <small> {recheck[reference.sourceId]}</small>}</li>)}</ul>
+      <div className="studio-actions">
+        <button type="button" className="studio-button secondary" onClick={() => void act("export", () => exportAs(blocked.format, true))}>
+          Export as draft with these marked</button>
+        <button type="button" className="studio-button secondary" onClick={onWrite}>Return to the manuscript</button>
+      </div>
+    </section>}
+    <SuggestedVisuals project={project} update={update} accountReady={accountReady} onUseFigure={figure => setFigurePreset({ ...figure })} />
+    <FigurePanel preset={figurePreset} project={project} accountReady={accountReady} modelAvailable={Boolean(capabilities?.model_transport)}
       syncProject={syncProject} onAccepted={run => setFigures(current => [run, ...current.filter(item => item.id !== run.id)])} />
 
     <details className="studio-item"><summary>Literature comparison table</summary><LiteratureMatrix project={project} update={update} /></details>
@@ -166,7 +204,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
               disabled={!accountReady || Boolean(busy) || !written.length} onClick={() => void act(format, () => exportAs(format))}>
               {busy === format ? "Preparing…" : label}</button>)}
         <button type="button" className="studio-button secondary" disabled={!written.length}
-          onClick={() => download(new Blob([manuscriptMarkdown(project)], { type: "text/markdown;charset=utf-8" }), "citewise-manuscript.md")}>Markdown</button>
+          onClick={() => download(new Blob([manuscriptMarkdown(project, disclosure)], { type: "text/markdown;charset=utf-8" }), "citewise-manuscript.md")}>Markdown</button>
       </div>
     </section>
   </section>;

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 from starlette.datastructures import Headers
@@ -33,6 +33,7 @@ from ..services.reference_topics import ReferenceCache, gather_context, recommen
 from ..services.evidence_recovery import (eligible, known_keys, measure_coverage, record_keys, recovery_queries,
                                           research_questions, source_from_record)
 from ..services.reference_topics import screen_literature
+from ..services.manuscript_visuals import suggestions as visual_suggestions
 from ..services.studio_discovery import StudioSearch, log, recommend
 from ..services.studio_full_text import FullTextError, attach_full_text_grants, open_grant
 from ..services.studio_preparation import prepare
@@ -333,6 +334,15 @@ async def acquire_references(project_id: UUID, body: AcquireReferences, request:
     return {"sources": results}
 
 
+@router.get("/{project_id}/visual-suggestions")
+async def suggest_visuals(project_id: UUID, request: Request, user: UserResponse = Depends(get_current_user)):
+    """Deterministic figure and table suggestions from the saved project (no model call, no invented values)."""
+    saved = await repository(request).find(user.id, str(project_id))
+    if saved is None:
+        raise HTTPException(404, "Project not found.")
+    return visual_suggestions(saved["project"])
+
+
 @router.post("/{project_id}/recover-evidence")
 async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Request,
                            user: UserResponse = Depends(get_current_user)):
@@ -565,9 +575,14 @@ async def delete_project(project_id: UUID, request: Request, user: UserResponse 
 
 
 @router.post("/{project_id}/write")
-async def write_section(project_id: UUID, body: WritingRequest, request: Request,
+async def write_section(project_id: UUID, body: WritingRequest, request: Request, response: Response,
                         user: UserResponse = Depends(get_current_user)):
+    """Deprecated single-section preview kept for API compatibility. The Studio UI writes only through the unified
+    Orchestra engine (``/orchestra/runs``); this route saves nothing and is not used by the application."""
     operation = str(project_id)
+    response.headers["Deprecation"] = "true"
+    response.headers["Link"] = f'</api/v1/studio/projects/{operation}/orchestra/runs>; rel="successor-version"'
+    log("LEGACY WRITE ROUTE", operation, monotonic(), "deprecated")
     with stage("studio_context_building", operation_id=operation) as timing:
         record = await repository(request).find(user.id, operation)
         if record is None:

@@ -2,7 +2,8 @@
 from xml.sax.saxutils import escape
 
 from .manuscript_plan import reference_entry
-from .orchestra_export import _CITATION, archive, draft_notice, reference_records, with_claim_citations
+from .orchestra_export import (_CITATION, accepted_tables, archive, draft_notice, reference_records, table_placement,
+                               unverified_records, with_claim_citations)
 
 
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -20,6 +21,19 @@ def paragraph(text, heading=None):
     return f'<w:p>{properties}<w:r>{formatting}<w:t xml:space="preserve">{text}</w:t></w:r></w:p>'
 
 
+def table_xml(table):
+    """A bordered Word table with a bold header row; every cell is escaped text."""
+    def cell(text, bold=False):
+        run = paragraph(text).replace("<w:r>", "<w:r><w:rPr><w:b/></w:rPr>", 1) if bold else paragraph(text)
+        return f"<w:tc>{run}</w:tc>"
+    borders = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="999999"/>'
+                      for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    rows = [f'<w:tr>{"".join(cell(value, True) for value in table["columns"])}</w:tr>']
+    rows += [f'<w:tr>{"".join(cell(value) for value in row)}</w:tr>' for row in table["rows"]]
+    return (f'<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>{borders}</w:tblBorders></w:tblPr>'
+            + "".join(rows) + "</w:tbl>")
+
+
 def image_paragraph(index):
     return (
         '<w:p><w:r><w:drawing><wp:inline><wp:extent cx="4800000" cy="2866667"/>'
@@ -33,21 +47,26 @@ def image_paragraph(index):
     )
 
 
-def manuscript_docx(project, paper_meta, figures=(), disclosure="", citation_style="numeric"):
-    notice = draft_notice(project)
-    project = with_claim_citations(project)
-    records = reference_records(project, paper_meta)
+def manuscript_docx(project, paper_meta, figures=(), disclosure="", citation_style="numeric", allow_unverified=False):
+    cited = with_claim_citations(project)
+    records = reference_records(cited, paper_meta, allow_unverified)
+    notice = draft_notice(project, unverified_records(records))
+    project = cited
     body = [paragraph(project.get("title") or project["topic"], 0)]
     if notice:
         body.append(paragraph(notice))
     assets, images = {}, []
-    for section in project["sections"]:
-        if section["title"].strip().casefold() in {"references", "bibliography"}:
-            continue
-        body.append(paragraph(section["title"], 1))
-        value = _CITATION.sub(lambda match: "" if citation_style == "none" else f"[{records[match[1]][0]}]", section["body"])
-        value = value.replace(" .", ".") if citation_style == "none" else value
-        body.extend(paragraph(line) for line in value.splitlines() if line.strip())
+    tables, place = accepted_tables(project), table_placement(project)
+    for index, section in enumerate(project["sections"]):
+        if section["title"].strip().casefold() not in {"references", "bibliography"}:
+            body.append(paragraph(section["title"], 1))
+            value = _CITATION.sub(lambda match: "" if citation_style == "none" else f"[{records[match[1]][0]}]", section["body"])
+            value = value.replace(" .", ".") if citation_style == "none" else value
+            body.extend(paragraph(line) for line in value.splitlines() if line.strip())
+        if index == place:
+            for number, table in enumerate(tables, 1):
+                body.extend([paragraph(f"Table {number}. {table['title']}" + (f". {table['caption']}" if table["caption"] else "")),
+                             table_xml(table)])
     for index, (figure, content) in enumerate(figures, 1):
         name = f"media/figure-{index}.png"
         assets[f"word/{name}"] = content
@@ -58,7 +77,8 @@ def manuscript_docx(project, paper_meta, figures=(), disclosure="", citation_sty
     if records:
         body.append(paragraph("References", 1))
         for number, identity in records.values():
-            body.append(paragraph(f"[{number}] " + reference_entry(identity)))
+            body.append(paragraph(f"[{number}] " + reference_entry(identity)
+                                  + (" (publication metadata not yet verified)" if identity.get("unverified") else "")))
     return archive({
         "[Content_Types].xml": (f'<Types xmlns="{TYPES}">'
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

@@ -385,7 +385,8 @@ class StagingJourney(unittest.TestCase):
             self.assertEqual(reopened["project"]["sections"], project_data["sections"])
             draft["sections"] = project_data["sections"]
             blocked = client.post(f"{url}/orchestra/export", json={"version": version, "format": "docx"})
-            self.assertEqual((blocked.status_code, blocked.json()["detail"]), (422, "unverified_export_reference"))
+            self.assertEqual((blocked.status_code, blocked.json()["detail"]["code"]), (422, "unverified_export_reference"))
+            self.assertTrue(blocked.json()["detail"]["references"])  # the affected sources are named
             # Populate this isolated fixture with publisher/registry metadata after
             # proving that the export does not accept unchecked Library identities.
             identities = [

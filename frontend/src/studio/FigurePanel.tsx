@@ -31,11 +31,13 @@ function FigureFields({ figure, change, modelAvailable }: { figure: OrchestraFig
   </div>;
 }
 
-export default function FigurePanel({ project, accountReady, modelAvailable, syncProject, onAccepted }: {
+export default function FigurePanel({ project, accountReady, modelAvailable, syncProject, onAccepted, preset }: {
   project: Project; accountReady: boolean; modelAvailable: boolean; syncProject: (project: Project) => Promise<number>;
-  onAccepted: (run: OrchestraRun) => void;
+  onAccepted: (run: OrchestraRun) => void; preset?: OrchestraFigure;
 }) {
   const [figure, setFigure] = useState(blank);
+  // A suggested figure fills the form; the author still renders, previews and accepts it.
+  useEffect(() => { if (preset) { setFigure({ ...blank, ...preset }); setRun(undefined); } }, [preset]);
   const [run, setRun] = useState<OrchestraRun>();
   const [error, setError] = useState("");
   const active = run?.status === "pending" || run?.status === "running";
@@ -54,7 +56,7 @@ export default function FigurePanel({ project, accountReady, modelAvailable, syn
 
   const artifact = run?.artifacts?.find(item => item.role === "figure");
   const suggestion = run?.artifacts?.find(item => item.role === "figure_plan")?.data.text;
-  return <details className="studio-item"><summary>Figures and diagrams</summary>
+  return <details className="studio-item" open={preset ? true : undefined}><summary>Figures and diagrams</summary>
     <form className="studio-stack" onSubmit={async event => {
       event.preventDefault();
       setError("");

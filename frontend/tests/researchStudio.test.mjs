@@ -215,3 +215,18 @@ test("sources explain why their full text is not used as evidence", () => {
   assert.equal(fullTextNote({ fullTextStatus: "evidence_indexed", fullTextReason: null }), "");
   assert.equal(fullTextNote({ fullTextStatus: "full_text_unavailable", fullTextReason: "new_code" }), "Not used as evidence: new code.");
 });
+
+test("markdown export carries accepted tables, the disclosure and a draft notice", () => {
+  const project = { ...createProject("new"), title: "Paper", sections: [
+    { id: "c", title: "Comparative Analysis", body: "Studies differ." }, { id: "d", title: "Discussion", body: "Meaning." }],
+    verification: { status: "incomplete", runId: "r", counts: {}, removed: [], emptySections: [], failedBatches: 0 },
+    tables: [{ id: "t", kind: "literature_comparison", title: "Comparison", caption: "Quoted.", columns: ["Study", "Findings"],
+      rows: [["Ruiz (2024)", "A | B"]], accepted: true }, { id: "u", kind: "x", title: "Hidden", caption: "", columns: ["A", "B"], rows: [["1", "2"]] }] };
+  const output = manuscriptMarkdown(project, "Drafted with AI assistance.");
+  assert.match(output, /> DRAFT/);
+  assert.ok(output.indexOf("| Study | Findings |") > output.indexOf("## Comparative Analysis"));
+  assert.ok(output.indexOf("| Study | Findings |") < output.indexOf("## Discussion"));
+  assert.match(output, /\| Ruiz \(2024\) \| A \\\| B \|/);
+  assert.doesNotMatch(output, /Hidden/);
+  assert.match(output, /## AI assistance disclosure\n\nDrafted with AI assistance\./);
+});
