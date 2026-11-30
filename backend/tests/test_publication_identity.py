@@ -161,6 +161,38 @@ class PublicationIdentityTests(unittest.TestCase):
         self.assertEqual(result["verification_scope"], "publication_record")
         self.service.search.assert_called_once_with("10.1234/example", 0, 1)
 
+    def test_eprints_reuse_cover_and_middle_dot_byline(self):
+        # Shape of a published article deposited in an EPrints repository: a "Copyright and Reuse" sheet,
+        # then the publisher page with "DOI <id>" and a "·"-separated byline; the body cites the DOI in prose.
+        self.record["authors"] = ["Ada Miller", "Luis Torres"]
+        with pymupdf.open() as doc:
+            cover = doc.new_page()
+            cover.insert_textbox(pymupdf.Rect(50, 50, 540, 400),
+                                 "Copyright and Reuse: Copyright and Moral Rights remain with the author(s).\n"
+                                 "Example Research Online: http://openaccess.example.ac.uk/\n"
+                                 "Citation: Miller, A. & Torres, L. (2024). A Study of Unusual Materials. doi: 10.1234/example\n"
+                                 "This is the published version of the paper.\n"
+                                 "Permanent repository link: https://openaccess.example.ac.uk/id/eprint/1/\n")
+            main = doc.new_page()
+            main.insert_text((50, 50), "DOI 10.1234/example", fontsize=9)
+            main.insert_text((50, 90), self.record["title"], fontsize=20)
+            main.insert_text((50, 120), "Ada Miller1 · Luis Torres2", fontsize=11)
+            main.insert_textbox(pymupdf.Rect(50, 150, 540, 600),
+                                "Introduction\nThe online version of this article (doi:10.1234/example) contains "
+                                "supplementary material. Samples were measured repeatedly.")
+            doc.set_metadata({"title": self.record["title"], "author": "Repository Administrator"})
+            identity = extract_identity_input(doc.tobytes())
+            result = verify_pdf_identity(doc.tobytes(), self.service)
+        self.assertEqual(identity["front_page"], 2)
+        self.assertEqual(identity["layout_authors"], ["Ada Miller", "Luis Torres"])
+        self.assertEqual(result["status"], "verified_published")
+        self.service.search.assert_called_once_with("10.1234/example", 0, 1)
+
+    def test_doi_in_parenthetical_prose_drops_the_closing_parenthesis(self):
+        from app.services.publication_identity import first_page_dois
+        self.assertEqual(first_page_dois("The online version (doi:10.1234/ab-c(1)2) has data."), {"10.1234/ab-c(1)2"})
+        self.assertEqual(first_page_dois("See the article (doi:10.1234/example)."), {"10.1234/example"})
+
     def test_title_only_match_does_not_choose_preprint_from_shared_version_group(self):
         base = {**self.record, "version_group": "arxiv:2101.12345"}
         self.service.search.return_value = {"results": [

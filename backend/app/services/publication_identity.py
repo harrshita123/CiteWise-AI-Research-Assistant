@@ -119,7 +119,7 @@ def layout_authors(page, first, title):
             authors.extend(re.split(r"\s+and\s+", value.strip()[1:-1]))
             bottom = block["bbox"][3]
             continue
-        segments = re.split(r"\s*(?:[;,;&]|\band\b)\s*", value)
+        segments = re.split(r"\s*(?:[;,;&·•]|\band\b)\s*", value)
         names = [" ".join(name.split()).strip() for name in segments if name.strip()]
         if names and all(plausible_author_name(name) for name in names):
             authors.extend(names)
@@ -135,10 +135,18 @@ def first_page_dois(first):
     # Typeset identifiers can wrap immediately after the DOI prefix.
     front = re.sub(r"(10\.\d{4,9}/)[ \t]*\n[ \t]*(?=\w)", r"\1", front)
     pattern = r"10\.\d{4,9}/[-._;()/:a-z0-9]+"
-    standalone = re.findall(rf"(?im)^[ \t]*(?:doi[ \t]*:[ \t]*|https?://(?:dx\.)?doi\.org/)({pattern})[ \t]*$", front)
+    standalone = re.findall(rf"(?im)^[ \t]*(?:doi[ \t]*:[ \t]*|doi[ \t]+|https?://(?:dx\.)?doi\.org/)({pattern})[ \t]*$", front)
     footer = re.findall(rf"(?im)^[^\n]{{0,100}}\|[^\S\n]*https?://(?:dx\.)?doi\.org/({pattern})(?=[^\S\n]|$)", front)
     locators = standalone or footer or re.findall(rf"(?i)\bdoi[ \t]*:[ \t]*({pattern})", front)
-    return {doi for raw in locators if (doi := normalize_doi(raw.rstrip(".,;:")))}
+    return {doi for raw in locators if (doi := normalize_doi(trim_doi(raw)))}
+
+
+def trim_doi(raw):
+    """Drop sentence punctuation and a closing parenthesis that belongs to the surrounding prose."""
+    value = raw.rstrip(".,;:")
+    while value.endswith(")") and value.count(")") > value.count("("):
+        value = value[:-1].rstrip(".,;:")
+    return value
 
 
 def layout_summary(page, title, author):
@@ -196,7 +204,12 @@ def manuscript_front_page(document):
         r"(?im)^[ \t]*working paper[ \t]+(?:no\.?[ \t]*)?\d+", opening)
     citation_cover = re.search(r"(?im)^\s*(?:document|publication) version\s*:", opening) and re.search(
         r"(?im)^\s*(?:citation for (?:the )?published version|publisher rights statement)\s*:", opening)
-    repository_cover = citation_cover or deposit_fields or ((REPOSITORY.search(opening) or described_copy) and DEPOSIT_NOTICE.search(opening))
+    # EPrints-style reuse sheets ("Copyright and Reuse: ..." plus a permanent repository link) precede
+    # the publisher's own front page without naming an "institutional repository".
+    reuse_cover = re.search(r"(?im)^\s*copyright (?:and|&) reuse\s*:", opening) and re.search(
+        r"(?im)^\s*(?:permanent repository link|repository (?:link|url|record))\s*:\s*https?://", opening)
+    repository_cover = citation_cover or deposit_fields or reuse_cover or (
+        (REPOSITORY.search(opening) or described_copy) and DEPOSIT_NOTICE.search(opening))
     if not (repository_cover or series_cover):
         return 0, first, False
     viable = None
