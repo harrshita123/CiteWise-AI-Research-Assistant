@@ -21,6 +21,7 @@ export type OrchestraArtifact = { role: string; section: string | null; usage?: 
 export type OrchestraRun = { id: string; project_version: number; task: OrchestraTask; section_id?: string | null; status: "pending" | "running" |
   "awaiting_review" | "completed" | "failed" | "cancelled"; stages: string[]; cursor: number; reason?: string | null;
   stage_sections?: (string | null)[];
+  stage_retries?: boolean[];
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
   retry_at?: string | null; artifacts?: OrchestraArtifact[] };
 export type OrchestraCapabilities = { upstream: string; model_transport: boolean; pdf_export: boolean; model_provider?: string | null; model?: string | null };
@@ -29,6 +30,14 @@ const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "") + "/ap
 const projectPath = (id: string) => `/${encodeURIComponent(id)}/orchestra`;
 const runPath = (id: string, run: string) => `${projectPath(id)}/runs/${encodeURIComponent(run)}`;
 
+export type UnverifiedReference = { sourceId: string; paperId?: string | null; title: string; status: string };
+/** Export stopped because cited sources have unverified publication metadata; the sources are named. */
+export class UnverifiedReferencesError extends Error {
+  constructor(readonly references: UnverifiedReference[]) {
+    super("Some cited sources have unverified publication metadata.");
+  }
+}
+
 async function fetchOrchestra(path: string, body?: object, signal?: AbortSignal) {
   const response = await observedFetch("studio", base + path, {
     credentials: "include", signal,
@@ -36,6 +45,10 @@ async function fetchOrchestra(path: string, body?: object, signal?: AbortSignal)
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => null) as {detail?: unknown} | null;
+    const detail = problem?.detail as { code?: string; references?: UnverifiedReference[] } | undefined;
+    if (detail?.code === "unverified_export_reference" && Array.isArray(detail.references)) {
+      throw new UnverifiedReferencesError(detail.references);
+    }
     throw new Error(typeof problem?.detail === "string" ? problem.detail.replaceAll("_", " ") : "CiteWise could not complete this request.");
   }
   return response;
@@ -49,12 +62,13 @@ export const orchestraCapabilities = (signal?: AbortSignal) => json<OrchestraCap
 export const orchestraRuns = (id: string, signal?: AbortSignal) => json<OrchestraRun[]>(`${projectPath(id)}/runs`, undefined, signal);
 export const orchestraRun = (id: string, run: string, signal?: AbortSignal) => json<OrchestraRun>(runPath(id, run), undefined, signal);
 export const startOrchestra = (id: string, body: { version: number; task: OrchestraTask; section_id?: string;
-  instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean }) =>
+  instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
+  length?: "concise" | "standard" | "detailed" }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
 export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);
 export const orchestraFigureUrl = (id: string, run: string) => base + runPath(id, run) + "/figure";
 export const orchestraExport = (id: string, body: {version: number; venue: OrchestraVenue;
   format: "archive" | "latex" | "bibtex" | "pdf" | "docx"; figures: string[]; disclosure: string;
-  citation_style?: "numeric" | "none" }) =>
+  citation_style?: "numeric" | "none"; allow_unverified_draft?: boolean }) =>
   fetchOrchestra(`${projectPath(id)}/export`, body);

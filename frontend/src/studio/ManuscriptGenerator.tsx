@@ -33,6 +33,7 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
   const role = run.stages[run.cursor];
   const section = project.sections.find(item => item.id === run.stage_sections?.[run.cursor]);
   if (role === "matrix") return "Analyzing literature";
+  if (role && DRAFTING.has(role) && run.stage_retries?.[run.cursor]) return `Finding more evidence${section ? ` · ${section.title}` : ""}`;
   if (role && DRAFTING.has(role)) return `Writing manuscript${section ? ` · ${section.title}` : ""}`;
   if (role === "final_verify") return "Reviewing research accuracy";
   if (role === "references") return "Preparing references";
@@ -40,7 +41,9 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
 }
 
 export function sectionProgress(run: OrchestraRun) {
-  const drafting = run.stages.map((role, index) => ({ role, index })).filter(item => DRAFTING.has(item.role));
+  // A retry redrafts a section verification emptied; it is not an additional section.
+  const drafting = run.stages.map((role, index) => ({ role, index }))
+    .filter(item => DRAFTING.has(item.role) && !run.stage_retries?.[item.index]);
   return { done: drafting.filter(item => item.index < run.cursor).length, total: drafting.length };
 }
 
@@ -118,10 +121,9 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
     finally { setBusy(false); }
   }
 
-  const instructions = [
-    { concise: "Length: concise; three to four sentences per section.", standard: "", detailed: "Length: detailed; six to seven sentences per section." }[length] ?? "",
-    style.trim() && `Writing style: ${style.trim()}`,
-  ].filter(Boolean).join(" ");
+  // Length is a structured writing target (sentences and evidence per section); the evidence decides the result.
+  const instructions = style.trim() ? `Writing style: ${style.trim()}` : "";
+  const lengthTarget = (["concise", "standard", "detailed"].includes(length) ? length : "concise") as "concise" | "standard" | "detailed";
   const empty = project.sections.filter(section => !section.body.trim());
   const canGenerate = accountReady && Boolean(capabilities?.model_transport) && empty.length > 0 && !active && !busy;
   const progress = run ? sectionProgress(run) : undefined;
@@ -129,7 +131,7 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
 
   async function generate() {
     const version = await syncProject(latest.current);
-    setRun(await startOrchestra(id, { version, task: "manuscript", instructions, venue: "article", prepare_matrix: true }));
+    setRun(await startOrchestra(id, { version, task: "manuscript", instructions, venue: "article", prepare_matrix: true, length: lengthTarget }));
   }
 
   return <section className="studio-generator studio-stack" aria-label="Manuscript generation">
@@ -164,8 +166,9 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
     <details className="studio-advanced"><summary>Writing settings</summary>
       <div className="studio-pair">
         <label>Manuscript length<select value={length} onChange={event => setLength(event.target.value)}>
-          <option value="concise">Concise</option><option value="standard">Standard</option><option value="detailed">Detailed</option>
-        </select></label>
+          <option value="concise">Concise (about 1,000–1,500 words)</option><option value="standard">Standard (about 2,500–4,000 words)</option>
+          <option value="detailed">Detailed (about 4,000–6,000 words)</option>
+        </select><small>A target only: CiteWise writes what the indexed evidence supports and never pads.</small></label>
         <label>Writing style or focus<input maxLength={300} value={style} placeholder="For example, formal and accessible to clinicians"
           onChange={event => setStyle(event.target.value)} /></label>
       </div>

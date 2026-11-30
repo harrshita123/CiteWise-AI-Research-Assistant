@@ -84,6 +84,8 @@ def main():
     parser.add_argument("--cancel-after", type=int, default=0,
                         help="lifecycle check: cancel after N stages, re-read the saved project, then resume")
     parser.add_argument("--reference-pdf", default="", help="Write Similar Research Paper: upload this reference PDF first")
+    parser.add_argument("--evidence-target", type=int, default=8, help="indexed full texts to aim for before writing")
+    parser.add_argument("--length", choices=("concise", "standard", "detailed"), default="standard")
     args = parser.parse_args()
     report = {"topic": args.topic, "mode": args.mode, "started": now(), "stages": {}}
     started_all = time.monotonic()
@@ -182,24 +184,20 @@ def main():
     run.save()
     indexed = sum(row["status"] == "evidence_indexed" for row in acquired)
     replacements = []
-    if args.mode == "unified" and indexed < 3:
-        # Mirror the UI's "Add accessible alternatives" action for sources whose full text was refused.
-        approved = {row["registryId"] for row in run.project["candidates"]}
-        spare = [row for row in discovered if row["id"] not in approved
-                 and row.get("access") in {"open_pdf", "arxiv", "open_access"}][:args.sources]
-        extra = [source_from(row) for row in spare]
-        run.project["candidates"] += extra
-        run.project["approved"] += [row["id"] for row in extra]
-        run.save()
-        ids = [row["id"] for row in extra if row.get("fullTextGrant")][:8]
-        more = client.call("POST", base + "/acquire", {"version": run.version, "source_ids": ids}).json()["sources"] if ids else []
-        by_id = {row["source_id"]: row for row in more}
+    if args.mode == "unified" and indexed < args.evidence_target:
+        # The Research stage's "Find more accessible sources" action: bounded server-side evidence recovery.
         for row in run.project["candidates"]:
-            if row["id"] in by_id:
-                row.update(fullTextStatus=by_id[row["id"]]["status"], paperId=by_id[row["id"]].get("paper_id"))
+            row.setdefault("fullTextReason", None)
         run.save()
-        replacements = [row["status"] for row in more]
-        indexed += sum(row["status"] == "evidence_indexed" for row in more)
+        recovered = client.call("POST", base + "/recover-evidence", {"version": run.version, "target": args.evidence_target,
+                                                                     "auto_approve": False}).json()
+        fresh = [row for row in recovered["sources"] if row["id"] not in {item["id"] for item in run.project["candidates"]}]
+        run.project["candidates"] += fresh
+        run.project["approved"] += [row["id"] for row in fresh]
+        run.save()
+        replacements = [row["status"] for row in recovered["attempts"]]
+        indexed = recovered["indexed_after"]
+        report["coverage"] = recovered["coverage"]
     mark("acquisition", started, results=[row["status"] for row in acquired], alternatives=replacements, indexed=indexed)
 
     started = time.monotonic()
@@ -219,7 +217,8 @@ def main():
 
     started = time.monotonic()
     job = client.call("POST", base + "/orchestra/runs", {"version": run.version, "task": "manuscript", "instructions": "",
-                                                         "venue": "article", "prepare_matrix": True}).json()
+                                                         "venue": "article", "prepare_matrix": True,
+                                                         **({"length": args.length} if args.mode == "unified" else {})}).json()
     seen_cursor = -1
     lifecycle = {}
     while True:
