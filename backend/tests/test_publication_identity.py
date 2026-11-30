@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pymupdf
 
-from app.services.publication_identity import extract_identity_input, extracted_paper_metadata, verify_pdf_identity
+from app.services.publication_identity import extract_identity_input, extracted_paper_metadata, first_page_dois, verify_identity_input, verify_pdf_identity
 
 
 def pdf(text):
@@ -13,6 +13,25 @@ def pdf(text):
 
 
 class PublicationIdentityTests(unittest.TestCase):
+    def test_visible_title_hint_reaches_registry_without_overriding_pdf_evidence(self):
+        title = "A Field Study of Unusual Coastal Materials"
+        first = "Journal of Materials\n" + title + "\nAda Miller\nAbstract\nThe study tests coastal materials."
+        registry = Mock()
+        registry.search.return_value = {"results": [{
+            "title": title, "authors": ["Ada Miller"], "status": "verified_published",
+            "doi": "10.1234/example", "sources": ["Crossref"],
+        }], "provider_errors": {}}
+        inputs = {"first": first, "text": first, "layout_title": "Journal of Materials",
+                  "title_hint": title, "doi_hint": "10.1234/example"}
+        self.assertEqual(verify_identity_input(inputs, registry)["status"], "verified_published")
+        registry.search.assert_called_once_with("10.1234/example", 0, 1)
+        wrong = first.replace("Ada Miller", "Ruth Jones")
+        self.assertEqual(verify_identity_input({**inputs, "first": wrong, "text": wrong}, registry)["status"],
+                         "not_verified")
+
+    def test_www_resolver_is_recognized_as_printed_doi(self):
+        self.assertEqual(first_page_dois("DOI: https://www.doi.org/10.1234/example"), {"10.1234/example"})
+
     def setUp(self):
         self.service = Mock()
         self.record = {"title": "A Study of Unusual Materials", "authors": ["Ada Miller"],

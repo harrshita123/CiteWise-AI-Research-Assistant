@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -11,6 +12,7 @@ from app.dependencies import get_current_user
 from app.models import UserResponse
 from app.routers.papers import router
 from app.services.pdf_structure import analyze_pdf_structure
+from app.services.pdf_processing import extract_pages
 
 from tests.fixture_guard import requires_sample_pdf
 from app.services.demo_research import SAMPLE_PDF as NEVES_PDF
@@ -21,6 +23,15 @@ def add(page, x, y, text, size=10, bold=False):
 
 
 class StructureTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("CITEWISE_STUDIO_PUBLIC_PDFS"), "public scientific PDF fixture not configured")
+    def test_gw190521_preserves_positioned_exponents_and_subscripts(self):
+        _, pages = extract_pages(Path(os.environ["CITEWISE_STUDIO_PUBLIC_PDFS"]) / "physics.pdf", 40, 300_000)
+        page = {item.page_number: item.text for item in pages}
+        self.assertIn("10²", page[1])
+        self.assertIn("10⁵", page[1])
+        self.assertIn("m₁", page[4])
+        self.assertIn("m₂", page[4])
+
     def test_structured_abstract_and_front_matter_are_not_mistaken_for_body_headings(self):
         with pymupdf.open() as document:
             page = document.new_page()

@@ -35,7 +35,12 @@ async def process_one(repository, discovery, read_original=None):
             refresh = "original_unavailable"
             logger.warning("publication extraction refresh failed error_type=%s", type(exc).__name__)
     try:
-        result = await run_in_threadpool(verify_identity_input, identity_input, discovery)
+        lookup = identity_input
+        if paper.get("filename"):
+            record = paper.get("studio_open_record") or ""
+            lookup = {**identity_input, "title_hint": paper["filename"].removesuffix(".pdf"),
+                      "doi_hint": record.removeprefix("doi:") if record.startswith("doi:") else ""}
+        result = await run_in_threadpool(verify_identity_input, lookup, discovery)
     except Exception as exc:
         logger.warning("publication identity check failed error_type=%s", type(exc).__name__)
         result = {"status": "verification_unavailable", "reason_code": "provider_unavailable", "reason": "The academic source could not be checked."}

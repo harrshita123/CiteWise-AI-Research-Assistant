@@ -32,6 +32,45 @@ class TextChunk:
     section: str | None = None
 
 
+_SCRIPT_DIGITS = "0123456789+-"
+_SUPER = str.maketrans(_SCRIPT_DIGITS, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
+_SUB = str.maketrans(_SCRIPT_DIGITS, "₀₁₂₃₄₅₆₇₈₉₊₋")
+
+
+def scientific_line(line):
+    """Keep positioned numeric scripts distinct from ordinary decimal digits."""
+    spans = line["spans"]
+    if len(spans) < 2 or tuple(line.get("dir", (1, 0))) != (1, 0):
+        return "".join(span["text"] for span in spans)
+    result = []
+    previous = None
+    for span in spans:
+        value = span["text"]
+        if (previous and result[-1] and result[-1][-1].isalnum()
+                and re.fullmatch(r"[+−-]?[0-9]+", value)
+                and abs(span["bbox"][0] - previous["bbox"][2]) <= previous["size"] * .22
+                and span["size"] <= previous["size"] * .88):
+            offset = previous["origin"][1] - span["origin"][1]
+            if offset >= previous["size"] * .14:
+                value = value.replace("−", "-").translate(_SUPER)
+            elif offset <= -previous["size"] * .1:
+                value = value.replace("−", "-").translate(_SUB)
+        result.append(value)
+        previous = span
+    return "".join(result)
+
+
+def original_page_texts(content: bytes, page_numbers: set[int]) -> dict[int, str]:
+    """Reconstruct the specified physical pages directly from the original PDF."""
+    with pymupdf.open(stream=content, filetype="pdf") as document:
+        return {
+            number: "\n".join(scientific_line(line) for block in document[number - 1].get_text(
+                "dict", sort=True, flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]
+                if block["type"] == 0 for line in block["lines"])
+            for number in page_numbers if 0 < number <= document.page_count
+        }
+
+
 def _margin_key(text: str, top: float, bottom: float, height: float) -> tuple[str, str] | None:
     if bottom <= height * 0.12:
         margin = "header"
@@ -69,7 +108,7 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
                 if block["type"] != 0:
                     continue
                 for line in block["lines"]:
-                    text = "".join(span["text"] for span in line["spans"]).strip()
+                    text = scientific_line(line).strip()
                     if not text:
                         continue
                     key = _margin_key(text, line["bbox"][1], line["bbox"][3], page.rect.height)

@@ -136,7 +136,7 @@ def first_page_dois(first):
     # Typeset identifiers can wrap immediately after the DOI prefix.
     front = re.sub(r"(10\.\d{4,9}/)[ \t]*\n[ \t]*(?=\w)", r"\1", front)
     pattern = r"10\.\d{4,9}/[-._;()/:a-z0-9]+"
-    resolver = r"(?:https?://(?:dx\.)?doi\.org/)"
+    resolver = r"(?:https?://(?:(?:dx|www)\.)?doi\.org/)"
     standalone = re.findall(rf"(?im)^[ \t]*(?:doi[ \t]*:[ \t]*{resolver}?|doi[ \t]+{resolver}?|{resolver})({pattern})[ \t]*$", front)
     footer = re.findall(rf"(?im)^[^\n]{{0,100}}\|[^\S\n]*https?://(?:dx\.)?doi\.org/({pattern})(?=[^\S\n]|$)", front)
     locators = standalone or footer or re.findall(rf"(?i)\bdoi[ \t]*:[ \t]*{resolver}?({pattern})", front)
@@ -458,6 +458,14 @@ def verify_identity_input(identity_input: dict, discovery) -> dict:
     page = normalized_title(front)
     spaced_page = normalized_title(front.replace("\n", " "))
     candidate = identity_input.get("layout_title", "")
+    supplied = identity_input.get("title_hint") or ""
+    supplied_title = normalized_title(supplied)
+    # A filename or discovery title is a search hint only when the whole
+    # title appears in the PDF. Registry title and byline still have to match.
+    if len(supplied_title.split()) >= 6 and f" {supplied_title} " in f" {spaced_page} ":
+        metadata_title, hint, candidate = supplied, supplied_title, supplied
+        if not trusted_ids and (discovery_doi := normalize_doi(identity_input.get("doi_hint") or "")):
+            identifiers = [discovery_doi]
     if (len(hint.split()) < 3 or hint not in page) and candidate and normalized_title(candidate) in page:
         metadata_title, hint = candidate, normalized_title(candidate)
     if not identifiers and (not hint or hint not in page):
@@ -469,7 +477,7 @@ def verify_identity_input(identity_input: dict, discovery) -> dict:
         result["reason_code"] = "insufficient_metadata"
         result["reason"] = "A reliable title or publication identifier was not found."
         return result
-    if not identifiers and visible.get("title"):
+    if not identifiers and visible.get("title") and hint != supplied_title:
         metadata_title, hint = visible["title"], normalized_title(visible["title"])
     queries = list(identifiers) or [metadata_title]
     title_fallback = bool(visible.get("title") and (trusted_ids or len(identifiers) == 1))
