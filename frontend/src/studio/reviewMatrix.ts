@@ -14,7 +14,7 @@ const defaults: ReviewColumn[] = [
 ];
 
 const extractedLabels: Record<string, string> = {
-  objective: "Research objective", population: "Dataset or population", metrics: "Evaluation metrics",
+  objective: "Research objective", population: "Dataset or population", sample_size: "Sample size", metrics: "Evaluation metrics",
   contribution: "Contribution", conflict: "Conflicting evidence",
 };
 

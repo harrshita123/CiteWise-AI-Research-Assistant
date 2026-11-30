@@ -15,7 +15,7 @@ export const friendlyReasons: Record<string, string> = {
   ollama_empty_output: "The local AI model returned no text for one section. Resume to try that section again.",
   model_context_too_large: "One section needed more evidence than the model can read at once. Resume to try with less context.",
   indexed_evidence_required: "No indexed full-text evidence is available yet. Add sources with accessible full text.",
-  research_context_changed: "The manuscript was edited during generation. Your completed sections are saved — continue to write the rest.",
+  research_context_changed: "The manuscript or its source evidence changed during generation. Your completed sections are saved.",
   unknown_citation: "The model cited evidence that was not provided, so that section was not saved. Resume to retry it.",
   invalid_agent_output: "The model returned text CiteWise could not use for one section. Resume to retry it.",
   truncated: "The model stopped early on one section. Resume to retry it.",

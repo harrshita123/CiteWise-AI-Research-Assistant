@@ -67,6 +67,7 @@ export type Version = { id: string; date: string; title: string; sections: Secti
 export type ManuscriptTable = { id: string; kind: string; title: string; caption: string; columns: string[]; rows: string[][];
   sourceIds?: string[]; accepted?: boolean; dismissed?: boolean };
 export type Project = {
+  autoRecoverEvidence?: boolean;
   tables?: ManuscriptTable[];
   id: string; mode: Mode; step: number; stage?: StudioStage; planningTopic?: string;
   localReferencePlan?: { sourceId: string; topic: string; direction: string; contribution: string; gap: string; paperType?: string }; updated: string; editor: boolean; title: string; topic: string;

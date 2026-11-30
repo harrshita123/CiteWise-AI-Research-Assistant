@@ -14,6 +14,7 @@ from math import sqrt
 import re
 
 from .publication_metadata import normalized_title
+from .studio_writing import is_bibliography
 
 OPEN_TIERS = {"open_pdf", "arxiv", "open_access"}
 # MiniLM cosine similarity of a passage that addresses the question (measured on indexed review papers).
@@ -41,15 +42,17 @@ def measure_coverage(ingestion, owner, paper_ids, questions, per_paper=3):
     """Score each question against the indexed passages of every source (no model calls)."""
     embeddings = ingestion.embeddings
     rows = []
-    for question in questions:
-        query = embeddings.embed([question])[0]
+    if not questions:
+        return []
+    for question, query in zip(questions, embeddings.embed(questions)):
         supporting = []
         for paper_id in paper_ids:
             try:
                 passages = ingestion.vectors.search(owner, paper_id, query, limit=per_paper)
             except Exception:
                 continue
-            texts = [passage.text for passage in passages if not re.search(r"(?i)^\s*references\b", passage.section or "")]
+            passages = [passage for passage in passages if not is_bibliography(passage.section, passage.text)]
+            texts = [passage.text for passage in passages]
             if not texts:
                 continue
             scores = [_cosine(query, vector) for vector in embeddings.embed(texts)]

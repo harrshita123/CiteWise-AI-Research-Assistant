@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getLibraryPaper, getPaperStructure, uploadPaper, paperFileUrl, type Paper } from "../services/papersApi";
 import { createOutline, fullTextReasons, paperTypes, studioLog, suggestedOutline, traceDescription, type Project } from "./model";
 import StudioDiscovery from "./StudioDiscovery";
@@ -173,6 +173,7 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
   syncProject: (project: Project) => Promise<number>;
 }) {
   const research = useResearchPreparation({ project, update, accountReady, syncProject });
+  const [recoveringEvidence, setRecoveringEvidence] = useState(false);
   const pending = project.candidates.filter(source =>
     project.pendingReferenceSources?.includes(source.id) && !project.approved.includes(source.id) &&
     !project.rejectedSources?.includes(source.id));
@@ -194,13 +195,14 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
   return <div className="studio-stack">
     <div className="studio-actions studio-stage-header">
       <div className="studio-grow"><h2>Research</h2><p>{project.topic}</p></div>
-      <button className="studio-button" type="button" disabled={!ready || research.acquiring}
+      <button className="studio-button" type="button" disabled={!ready || research.acquiring || recoveringEvidence}
         onClick={() => research.apply(undefined, onWrite)}>Approve direction and open manuscript</button>
     </div>
     <ol className="studio-checklist" aria-label="Research progress">{steps.map(step => <li key={step.label} data-done={step.done || undefined}>
       <strong>{step.label}</strong><small>{step.detail}</small></li>)}</ol>
     {approved.length > 0 && <EvidencePanel project={project} update={update} indexed={indexed.length}
-      accountReady={accountReady} syncProject={syncProject} retrieving={research.acquiring} />}
+      accountReady={accountReady} syncProject={syncProject} retrieving={research.acquiring}
+      onRecovering={setRecoveringEvidence} />}
     {research.processingError && <div role="alert"><p>{research.processingError}</p>
       <button type="button" className="studio-button secondary" onClick={research.retryImport}>Retry full-text retrieval</button></div>}
     {pending.length > 0 && <section className="studio-stack" aria-label="Review suggested references">
@@ -232,9 +234,10 @@ export function evidenceTarget(paperType: string) {
   return /review/i.test(paperType || "Review") ? 8 : 5;
 }
 
-function EvidencePanel({ project, update, indexed, accountReady, syncProject, retrieving }: {
+function EvidencePanel({ project, update, indexed, accountReady, syncProject, retrieving, onRecovering }: {
   project: Project; update: Update; indexed: number; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
   retrieving: boolean;
+  onRecovering: (running: boolean) => void;
 }) {
   const latest = useRef(project);
   latest.current = project;
@@ -242,8 +245,14 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<EvidenceRecovery>();
-  async function recover() {
+  const inFlight = useRef(false);
+  const approvedPending = project.candidates.some(source => project.approved.includes(source.id) &&
+    source.fullTextGrant && !source.paperId && !source.fullTextStatus);
+  const recover = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setRunning(true);
+    onRecovering(true);
     setError("");
     try {
       const version = await syncProject(latest.current);
@@ -258,9 +267,23 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Evidence search didn’t finish. Try again.");
     } finally {
+      inFlight.current = false;
       setRunning(false);
+      onRecovering(false);
     }
-  }
+  }, [onRecovering, syncProject, target, update]);
+  const autoAttempted = useRef(false);
+  useEffect(() => {
+    if (!project.autoRecoverEvidence || !accountReady || approvedPending || retrieving || indexed >= target ||
+        autoAttempted.current) return;
+    const key = `citewise:recovery:${project.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "attempted");
+    } catch { /* Use the in-memory guard when browser storage is unavailable. */ }
+    autoAttempted.current = true;
+    void recover();
+  }, [accountReady, approvedPending, indexed, project.autoRecoverEvidence, project.id, recover, retrieving, target]);
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
@@ -268,6 +291,9 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
         indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
       {indexed < target && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady} onClick={recover}>
         {running ? "Searching…" : "Find more accessible sources"}</button>}</div>
+    <label className="studio-check"><input type="checkbox" checked={Boolean(project.autoRecoverEvidence)}
+      onChange={event => update({ autoRecoverEvidence: event.target.checked })} />
+      Automatically find and approve relevant open-access sources when coverage is low</label>
     {retrieving && !running && <p role="status">Retrieving full text for approved sources…</p>}
     {running && <p role="status">Searching further results and your research questions, then retrieving relevant open-access
       full text. This can take a few minutes.</p>}
