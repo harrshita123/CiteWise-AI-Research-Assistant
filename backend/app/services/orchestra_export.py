@@ -160,7 +160,11 @@ def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", cita
         if section["title"].strip().casefold() == "abstract":
             tex.extend(("\\begin{abstract}", text_with_cites(section["body"]), "\\end{abstract}"))
     for section in project["sections"]:
-        if section["title"].strip().casefold() in {"abstract", "references", "bibliography"}:
+        if section["title"].strip().casefold() == "keywords" and section["body"].strip():
+            # Keywords belong under the abstract, not in the numbered section sequence.
+            tex.append("\\noindent\\textbf{Keywords:} " + escape(" ".join(section["body"].split())))
+    for section in project["sections"]:
+        if section["title"].strip().casefold() in {"abstract", "keywords", "references", "bibliography"}:
             continue
         tex.extend(("\\section{" + escape(section["title"]) + "}", text_with_cites(section["body"])))
     files = {}

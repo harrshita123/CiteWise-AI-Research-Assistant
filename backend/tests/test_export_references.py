@@ -68,3 +68,15 @@ class VersionSafeReferenceTests(unittest.TestCase):
                          "A B (2020). T. J. https://doi.org/10.1/abc")
         self.assertEqual(reference_entry(published, {"doi": "10.9/other", "venue": "Other", "date": "2020"}),
                          "A B. T. https://doi.org/10.1/abc")
+
+
+class LatexLayoutTests(unittest.TestCase):
+    def test_keywords_follow_the_abstract_unnumbered(self):
+        project = {"title": "T", "topic": "T", "approved": [], "candidates": [], "claims": [], "sections": [
+            {"id": "a", "title": "Abstract", "body": "Summary."}, {"id": "k", "title": "Keywords", "body": "Glycemic control; Exercise"},
+            {"id": "i", "title": "Introduction", "body": "Text."}]}
+        tex = manuscript_files(project, {}, "article")["manuscript.tex"].decode()
+        self.assertIn("\\noindent\\textbf{Keywords:} Glycemic control; Exercise", tex)
+        self.assertNotIn("\\section{Keywords}", tex)
+        self.assertLess(tex.index("\\end{abstract}"), tex.index("Keywords:"), )
+        self.assertLess(tex.index("Keywords:"), tex.index("\\section{Introduction}"))
