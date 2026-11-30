@@ -44,8 +44,9 @@ try {
   }
 
   await page.goto(`${base}/studio?project=${args.project}`);
+  // Studio polls for run status, so wait for elements rather than network idle.
   await page.getByRole("button", { name: "Research", exact: true }).click();
-  await page.waitForLoadState("networkidle");
+  await page.getByRole("region", { name: "Evidence" }).waitFor({ timeout: 30000 }).catch(() => undefined);
   await page.waitForTimeout(1500);
   await shot("research-stage");
   check("research stage shows the evidence panel", await page.getByRole("region", { name: "Evidence" }).count() > 0);
@@ -94,8 +95,8 @@ try {
   await page.waitForTimeout(3500);
 
   await page.getByRole("button", { name: "Review & Export", exact: true }).click();
-  await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(2000);
+  await page.getByRole("button", { name: /Word|DOCX/i }).first().waitFor({ timeout: 30000 });
+  await page.waitForTimeout(2500);
   await shot("review-stage");
   const include = page.getByRole("button", { name: "Include table" });
   if (await include.count()) {
@@ -106,7 +107,18 @@ try {
   } else {
     check("suggested comparison table offered", false, "no table suggestion (needs two studies with extracted details)");
   }
-  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByRole("button", { name: /Word|DOCX/i }).first().click()]);
+  // A final export is refused while cited references have unverified metadata; the blocker names them and offers a draft.
+  await page.getByRole("button", { name: /Word|DOCX/i }).first().click();
+  const blocker = page.getByRole("alert", { name: "References needing verification" });
+  const downloadStarted = page.waitForEvent("download", { timeout: 60000 });
+  await Promise.race([downloadStarted.catch(() => undefined), blocker.waitFor({ timeout: 60000 }).catch(() => undefined)]);
+  if (await blocker.count()) {
+    await blocker.screenshot({ path: join(out, "export-blocked-references.png") });
+    check("export names references with unverified metadata", (await blocker.locator("li").count()) > 0,
+      `${await blocker.locator("li").count()} references listed`);
+    await blocker.getByRole("button", { name: "Export as draft with these marked" }).click();
+  }
+  const download = await downloadStarted;
   const saved = join(out, download.suggestedFilename());
   await download.saveAs(saved);
   check("DOCX export downloads from the browser", download.suggestedFilename().endsWith(".docx"), saved);
@@ -114,7 +126,7 @@ try {
 
   await page.evaluate(() => { localStorage.setItem("citewise-theme", "light"); document.documentElement.dataset.theme = "light"; });
   await page.reload();
-  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /Word|DOCX/i }).first().waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   await shot("review-stage-light");
   await page.getByRole("button", { name: "Write", exact: true }).click();

@@ -141,7 +141,8 @@ def rejected(sentence):
     """Reasons a sentence can never be a matrix value."""
     if not re.match(r"^[A-Z0-9\"“(]", sentence):
         return "fragment"  # Starts mid-sentence at a chunk boundary.
-    if _LAYOUT.search(sentence):
+    if _LAYOUT.search(sentence) or re.search(r"[a-z]{2}\. [a-z]{3,}|\b(?:Table|Figure|Fig\.)\s*\d+\s+(?:indicates|shows|presents)\b",
+                                             sentence):
         return "layout_debris"
     if is_bibliography(None, sentence) or re.search(r"\bdoi\b|doi\.org|https?://|\bet al\.\s*\(?(?:19|20)\d{2}", sentence, re.I):
         return "bibliography"
@@ -149,6 +150,9 @@ def rejected(sentence):
         return "affiliation"
     if _NAME_LIST.search(sentence) or len(_INITIALS.findall(sentence)) >= 2:
         return "author_list"
+    from .manuscript_engine import glued_heading
+    if glued_heading(sentence) or re.search(r"\b(?:[A-Z][a-z]+\s+){2,}(?:in|and|of)\s+(?:[A-Z][A-Za-z]+\s+){1,}(?:While|The|This|In)\s", sentence):
+        return "glued_heading"
     if not _VERB.search(sentence):
         return "no_verb_title_or_fragment"
     letters = [word for word in re.findall(r"[A-Za-z]{4,}", sentence)]

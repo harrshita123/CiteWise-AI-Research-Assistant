@@ -199,8 +199,8 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
     </div>
     <ol className="studio-checklist" aria-label="Research progress">{steps.map(step => <li key={step.label} data-done={step.done || undefined}>
       <strong>{step.label}</strong><small>{step.detail}</small></li>)}</ol>
-    {approved.length > 0 && !research.acquiring && <EvidencePanel project={project} update={update} indexed={indexed.length}
-      accountReady={accountReady} syncProject={syncProject} />}
+    {approved.length > 0 && <EvidencePanel project={project} update={update} indexed={indexed.length}
+      accountReady={accountReady} syncProject={syncProject} retrieving={research.acquiring} />}
     {research.processingError && <div role="alert"><p>{research.processingError}</p>
       <button type="button" className="studio-button secondary" onClick={research.retryImport}>Retry full-text retrieval</button></div>}
     {pending.length > 0 && <section className="studio-stack" aria-label="Review suggested references">
@@ -232,8 +232,9 @@ export function evidenceTarget(paperType: string) {
   return /review/i.test(paperType || "Review") ? 8 : 5;
 }
 
-function EvidencePanel({ project, update, indexed, accountReady, syncProject }: {
+function EvidencePanel({ project, update, indexed, accountReady, syncProject, retrieving }: {
   project: Project; update: Update; indexed: number; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
+  retrieving: boolean;
 }) {
   const latest = useRef(project);
   latest.current = project;
@@ -263,10 +264,11 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject }: 
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
-      <p>{indexed} of {target} full-text sources indexed{indexed >= target ? " — enough to start writing." :
+      <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? " — enough to start writing." :
         indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
-      {indexed < target && <button type="button" className="studio-button" disabled={running || !accountReady} onClick={recover}>
+      {indexed < target && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady} onClick={recover}>
         {running ? "Searching…" : "Find more accessible sources"}</button>}</div>
+    {retrieving && !running && <p role="status">Retrieving full text for approved sources…</p>}
     {running && <p role="status">Searching further results and your research questions, then retrieving relevant open-access
       full text. This can take a few minutes.</p>}
     {error && <p role="alert">{error}</p>}
