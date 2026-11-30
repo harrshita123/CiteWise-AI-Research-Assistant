@@ -216,3 +216,28 @@ class OllamaBudgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AssistedMatrixTests(unittest.TestCase):
+    def test_guard_rejects_layout_debris_cited_work_and_keyword_only_metrics(self):
+        from app.services.literature_matrix import guard
+        self.assertFalse(guard("objective", "These inputs are Figure 1: An AI model MATERIALS AND METHODS This review was developed.", None))
+        self.assertFalse(guard("methods", "A study by Mohanty used a CNN model trained on 54,000 leaf images to identify diseases.", None))
+        self.assertFalse(guard("metrics", "The precision and efficiency of AI in weed management offer a sustainable alternative.", None))
+        self.assertFalse(guard("metrics", "Unmanned aircraft systems for precision weed detection and management: prospects and challenges.", None))
+        self.assertTrue(guard("metrics", "The model reached a correlation coefficient of .916 and an average error of 280 kg per hectare.", None))
+        self.assertTrue(guard("limitations", "Limited digital literacy is another significant barrier; many farmers lack the skills to use apps.", None))
+        self.assertFalse(guard("findings", "Earlier work showed that drones reduced spraying by 30 percent in rice fields.", "Related Work"))
+
+    def test_model_choices_become_exact_guarded_quotes(self):
+        from app.services.literature_matrix import assisted_cells
+        candidates = {
+            "e1": {"quote": "This review examines AI technologies used to detect crop diseases in field conditions.", "page": 1,
+                   "section": "Abstract", "chunk_index": 0, "evidence_id": "p:0:h", "field_hint": "objective"},
+            "e2": {"quote": "The precision and efficiency of AI in weed management offer a sustainable alternative.", "page": 3,
+                   "section": "Body", "chunk_index": 4, "evidence_id": "p:4:h", "field_hint": "metrics"}}
+        cells = assisted_cells(candidates, [{"column": "objective", "extract_id": "e1.1"}, {"column": "metrics", "extract_id": "e2.1"},
+                                            {"column": "findings", "extract_id": "e9.1"}])
+        self.assertEqual(list(cells), ["objective"])
+        self.assertEqual(cells["objective"]["quote"], candidates["e1"]["quote"])
+        self.assertEqual(cells["objective"]["page"], 1)

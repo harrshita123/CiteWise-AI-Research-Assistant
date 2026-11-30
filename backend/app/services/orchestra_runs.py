@@ -17,7 +17,9 @@ from ..telemetry import event, request_id
 from .claim_verification import Claim, has_proposition_overlap, review_claims
 from .orchestra_agents import OrchestraAgents, _numbered_extracts, candidate_extracts
 from .orchestra_materials import TEMPLATES, UPSTREAM, build_context, render_figure, snapshot, version
-from .literature_matrix import FIELDS as MATRIX_FIELDS, NOT_REPORTED, extract_paper, locator as matrix_locator
+from .literature_matrix import (ASSISTED_VERSION, EMPTY_VALUES, FIELDS as MATRIX_FIELDS, NOT_FOUND, NOT_REPORTED,
+                                assisted_cells, candidate_sentences, extract_paper, guard as matrix_guard,
+                                locator as matrix_locator)
 from .manuscript_engine import (GENERATED, REMOVE_STATUSES, apply_verification, claim_passages, clean_generated_sentence,
                                 complete_sentence, frame_summary,
                                 deterministic_text, pending_claims, persist, verification_summary,
@@ -137,19 +139,22 @@ def new_job(owner, project, record, requested, papers, provider=None):
     if inputs["section_id"] and not any(row["id"] == inputs["section_id"] for row in materials["sections"]):
         raise WritingProviderError("section_not_found")
     if inputs["task"] == "matrix":
-        stages = [{"role": "matrix", "paper": paper_id} for paper_id in list(papers)[:8]]
+        stages = [{"role": "matrix", "paper": paper_id, "assisted": provider is not None} for paper_id in list(papers)[:8]]
         if not stages:
             raise WritingProviderError("indexed_evidence_required")
     else:
         stages = plan_job(inputs["task"], materials["sections"], inputs["section_id"], (inputs["figure"] or {}).get("assisted", False),
                           project_data.get("paperType") or "Review")
         if inputs["task"] == "manuscript" and inputs.get("prepare_matrix"):
-            existing = (project_data.get("literatureReview") or {}).get("notes", {})
-            matrix = [{"role": "matrix", "paper": ref["paperId"]} for ref in materials["references"]
-                      if ref["paperId"] in papers and not any(value and value != NOT_REPORTED
-                                                               for value in existing.get(ref["id"], {}).values())]
+            review = project_data.get("literatureReview") or {}
+            existing, assisted = review.get("notes", {}), review.get("assisted", {})
+            # Re-extract a row until it has had the model-assisted pass; author-edited cells are never replaced.
+            matrix = [{"role": "matrix", "paper": ref["paperId"], "assisted": provider is not None}
+                      for ref in materials["references"] if ref["paperId"] in papers and (
+                          assisted.get(ref["id"]) != ASSISTED_VERSION if provider is not None
+                          else not any(value and value not in EMPTY_VALUES for value in existing.get(ref["id"], {}).values()))]
             stages = list({row["paper"]: row for row in matrix}.values())[:8] + stages
-    calls = sum(task.get("estimated_batches", 1) for task in stages if task["role"] not in NO_MODEL)
+    calls = sum(task.get("estimated_batches", 1) for task in stages if task["role"] not in NO_MODEL or task.get("assisted"))
     versions = {key: version(value) for key, value in papers.items()}
     scope = [UPSTREAM, owner, project, record["version"], inputs, versions, ORCHESTRA_VERSION, provider]
     if inputs["task"] in {"section", "refine", "literature"}:
@@ -332,13 +337,37 @@ async def execute_step(app, job):
             selected = step["paper"]
             papers = await check_source_versions(app, job)
             source_id = next(ref["id"] for ref in source["references"] if ref["paperId"] == selected)
-            found, failures = await run_in_threadpool(extract_paper, app.state.ingestion_service, job["owner"], papers[selected])
+            assisted = False
+            found, failures = {}, 0
+            if step.get("assisted") and getattr(agents.transport, "name", None) == "Ollama":
+                candidates, failures = await run_in_threadpool(candidate_sentences, app.state.ingestion_service, job["owner"],
+                                                               papers[selected])
+                if candidates:
+                    try:
+                        response = await dispatch(store, job, agents, "matrix", {"passages": [
+                            {"id": key, "text": row["quote"]} for key, row in candidates.items()]})
+                        found = assisted_cells(candidates, [{"column": row["column"], "extract_id": row["passage_id"]}
+                                                            for row in response["cells"]])
+                        assisted = True
+                        await _save_cache(agents)
+                        artifact_usage = agents.usage
+                    except WritingProviderError as exc:
+                        agents.cache_write = None
+                        artifact_usage = {**agents.usage, "error": exc.category}
+                        if exc.category in {"research_context_changed", "run_cancelled"}:
+                            raise
+                else:
+                    assisted = True  # Nothing extractable: no call is needed to say so.
+            if not assisted:
+                found, failures = await run_in_threadpool(extract_paper, app.state.ingestion_service, job["owner"], papers[selected])
+                found = {field: cell for field, cell in found.items() if matrix_guard(field, cell["quote"], cell["section"])}
             cells = [{"column": field, "quote": cell["quote"], "source_id": source_id,
                       "title": (papers[selected].get("publication_identity") or {}).get("title") or papers[selected].get("filename"),
                       "page": cell["page"], "section": cell["section"], "evidence_id": cell["evidence_id"]}
                      for field, cell in found.items()]
             event("orchestra_context", component="LITERATURE MATRIX", operation_id=operation, agent=role,
-                  field_count=len(cells), failed_source_count=failures, dispatch_count=0)
+                  field_count=len(cells), failed_source_count=failures, assisted=assisted,
+                  dispatch_count=(artifact_usage or {}).get("dispatch_count") or 0)
             if progressive:
                 def fill(project):
                     review = project.get("literatureReview") or {"columns": [], "notes": {}}
@@ -348,12 +377,20 @@ async def execute_step(app, job):
                     if "locator" not in columns:
                         review["columns"].append({"id": "locator", "label": "Evidence locator"})
                     row = review.setdefault("notes", {}).setdefault(source_id, {})
-                    for field in MATRIX_FIELDS:
-                        if not row.get(field) or row[field] == NOT_REPORTED:
-                            cell = found.get(field)
-                            row[field] = f"“{cell['quote']}” · {matrix_locator(cell)}" if cell else NOT_REPORTED
-                    if not row.get("locator") or row["locator"] == NOT_REPORTED:
-                        row["locator"] = "; ".join(dict.fromkeys(matrix_locator(c) for c in found.values() if matrix_locator(c))) or NOT_REPORTED
+                    generated = review.setdefault("generated", {}).setdefault(source_id, {})
+                    empty = NOT_FOUND if assisted else NOT_REPORTED
+                    for field in [*MATRIX_FIELDS, "locator"]:
+                        current = row.get(field) or ""
+                        # Only empty cells and cells still holding CiteWise's own earlier value are replaced.
+                        if current in EMPTY_VALUES or current == generated.get(field):
+                            if field == "locator":
+                                value = "; ".join(dict.fromkeys(matrix_locator(c) for c in found.values() if matrix_locator(c))) or empty
+                            else:
+                                cell = found.get(field)
+                                value = f"“{cell['quote']}” · {matrix_locator(cell)}".rstrip(" ·") if cell else empty
+                            row[field] = generated[field] = value
+                    if assisted:
+                        review.setdefault("assisted", {})[source_id] = ASSISTED_VERSION
                     project["literatureReview"] = review
                 await persist(app, job, fill)
             data = {"kind": "matrix", "title": "Literature matrix notes", "cells": cells}

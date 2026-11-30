@@ -1,7 +1,10 @@
 import type { Project, Source } from "./model";
 
 export type ReviewColumn = { id: string; label: string };
-export type LiteratureReview = { columns: ReviewColumn[]; notes: Record<string, Record<string, string>> };
+export type LiteratureReview = { columns: ReviewColumn[]; notes: Record<string, Record<string, string>>;
+  /** Values CiteWise wrote; a cell is refreshed only while it still equals this (author edits are kept). */
+  generated?: Record<string, Record<string, string>>; assisted?: Record<string, string> };
+const EMPTY_CELLS = new Set(["", "Not reported", "Not found in retrieved passages"]);
 
 const defaults: ReviewColumn[] = [
   { id: "methods", label: "Methods" },
@@ -52,12 +55,19 @@ export function mergeExtractedMatrix(current: LiteratureReview | undefined, extr
   const columns = [...base.columns];
   for (const column of extracted.columns) if (!columns.some(item => item.id === column.id)) columns.push(column);
   const notes: LiteratureReview["notes"] = { ...base.notes };
+  const generated: NonNullable<LiteratureReview["generated"]> = { ...(base.generated ?? {}) };
   for (const [source, row] of Object.entries(extracted.notes)) {
     const existing = { ...(notes[source] ?? {}) };
+    const written = { ...(generated[source] ?? {}) };
     for (const [column, value] of Object.entries(row)) {
-      if (!existing[column]?.trim() || existing[column] === "Not reported") existing[column] = value;
+      const current = existing[column]?.trim() ?? "";
+      if (EMPTY_CELLS.has(current) || current === written[column]) {
+        existing[column] = value;
+        written[column] = value;
+      }
     }
     notes[source] = existing;
+    generated[source] = written;
   }
-  return { columns, notes };
+  return { ...base, columns, notes, generated };
 }

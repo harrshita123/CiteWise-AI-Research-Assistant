@@ -12,6 +12,9 @@ import re
 from .studio_writing import is_bibliography
 
 NOT_REPORTED = "Not reported"
+# What CiteWise can honestly say when the retrieved passages lack a field: the full paper may still report it.
+NOT_FOUND = "Not found in retrieved passages"
+EMPTY_VALUES = {"", NOT_REPORTED, NOT_FOUND}
 
 FIELDS = {
     "objective": {
@@ -126,10 +129,20 @@ _PROCESS = re.compile(r"\b(?:search (?:strategy|terms|string)|keywords? such as|
 OWN_WORK_FIELDS = {"objective", "findings", "contribution", "limitations", "metrics"}
 
 
+# Layout debris the sentence splitter can glue into a sentence: running heads, figure captions, numbered subheads.
+_LAYOUT = re.compile(r"\b[A-Z]{3,}(?:\s+(?:AND\s+|OF\s+)?[A-Z]{3,})+\b|\b(?:Figure|Fig\.|Table)\s*\d+\s*[:.]|"
+                     r"(?<=[a-z.,]\s)\d+(?:\.\d+)+\s+[A-Z][a-z]+|\s\d{1,2}\)\s+[A-Z][a-z]+|\bbut also The\b")
+# A sentence that reports someone else's study ("A study by Mohanty used ...") is not this paper's own field.
+_CITED_STUDY = re.compile(r"^(?:A|One|Another|The) (?:study|paper|work|review|survey|experiment) (?:by|from|of) [A-Z]|"
+                          r"^According to\b|\b[A-Z][a-z]+ et al\.?|\(\s*[A-Z][^()]{0,60}(?:19|20)\d{2}[a-z]?\s*\)|\[\d+(?:[,–-]\s*\d+)*\]")
+
+
 def rejected(sentence):
     """Reasons a sentence can never be a matrix value."""
     if not re.match(r"^[A-Z0-9\"“(]", sentence):
         return "fragment"  # Starts mid-sentence at a chunk boundary.
+    if _LAYOUT.search(sentence):
+        return "layout_debris"
     if is_bibliography(None, sentence) or re.search(r"\bdoi\b|doi\.org|https?://|\bet al\.\s*\(?(?:19|20)\d{2}", sentence, re.I):
         return "bibliography"
     if _AFFILIATION.search(sentence):
@@ -229,12 +242,111 @@ def matrix_rows(ingestion, owner, papers, source_ids):
             continue
         cells, failed = extract_paper(ingestion, owner, paper)
         failures += failed
+        # The quick rule-based pass is a preliminary view: a value must also pass the field guard used for
+        # model-assisted extraction, so a sentence that only shares a keyword with the field is dropped.
+        cells = {field: cell for field, cell in cells.items() if guard(field, cell["quote"], cell["section"])}
         row = {}
         for field in FIELDS:
             cell = cells.get(field)
-            row[field] = f"“{cell['quote']}” · {locator(cell)}".rstrip(" ·") if cell else NOT_REPORTED
-        row["locator"] = "; ".join(dict.fromkeys(locator(cell) for cell in cells.values() if locator(cell))) or NOT_REPORTED
+            row[field] = f"“{cell['quote']}” · {locator(cell)}".rstrip(" ·") if cell else NOT_FOUND
+        row["locator"] = "; ".join(dict.fromkeys(locator(cell) for cell in cells.values() if locator(cell))) or NOT_FOUND
         notes[source_id] = row
         details[source_id] = cells
     return {"columns": [{"id": field, "label": rule["label"]} for field, rule in FIELDS.items()]
-            + [{"id": "locator", "label": "Evidence locator"}], "notes": notes}, details, failures
+            + [{"id": "locator", "label": "Evidence locator"}], "notes": notes,
+            "generated": {source_id: dict(row) for source_id, row in notes.items()}}, details, failures
+
+
+# --- Model-assisted selection -------------------------------------------------------------------------------
+# Rules gather clean candidate sentences per field; a bounded local-model call only chooses which candidate (if
+# any) answers each field, by ID. Values therefore stay exact quotations with locators. Each choice must still
+# pass a field guard, so a misclassified sentence (an introduction line as a "metric") is dropped.
+ASSISTED_VERSION = "matrix-assisted-v1"
+MAX_CANDIDATE_CHARS = 360
+_GUARDS = {
+    "objective": r"\b(?:aims?|aimed|objectives?|purpose|goal|this (?:paper|study|review|article|work|survey)|"
+                 r"we (?:present|review|propose|examine|investigate|explore|assess|evaluate|analy[sz]e))\b",
+    "methods": FIELDS["methods"]["require"] + r"|\b(?:method\w*|approach|model|algorithm|architecture|trained|dataset|framework|"
+                                               r"collected|analy[sz]ed|reviewed|selected|searched)\b",
+    "population": _STRONG_POPULATION + "|" + _COUNTED_UNITS + r"|\b(?:datasets?|data ?sets?|corpus|benchmark)\b",
+    # Concrete measures only; "precision" in "precision agriculture" and generic "metrics" do not count.
+    "metrics": r"\b(?:accuracy|precision(?! (?:agriculture|farming|livestock|irrigation|spraying|application))|recall|F1|"
+               r"F-score|AUC|ROC|RMSE|MAE|MSE|R2|R²|sensitivity|specificity|error rate|mean (?:absolute|squared) error|"
+               r"BLEU|ROUGE|odds ratio|hazard ratio|effect size|correlation coefficient|confidence interval|p\s?[<=]\s?0?\.\d|"
+               r"Likert|questionnaire|(?:was|were) measured (?:by|using|with|as))\b",
+    "findings": r"\b(?:show\w*|found|find\w*|reveal\w*|indicat\w*|demonstrat\w*|suggest\w*|achiev\w*|improv\w*|reduc\w*|"
+                r"increas\w*|decreas\w*|outperform\w*|associated|significant\w*|\d+(?:\.\d+)?\s?%)\b",
+    "limitations": r"\b(?:limit\w*|constrain\w*|challeng\w*|drawback\w*|shortcoming\w*|lack\w*|insufficient|bias\w*|"
+                   r"cannot|could not|did not|not (?:yet|able)|barrier\w*|future (?:work|research|studies))\b",
+    "contribution": r"\b(?:contribut\w*|novel\w*|we (?:propose|present|introduce|provide)|"
+                    r"this (?:paper|study|review|work) (?:provides|offers|presents|proposes|introduces|contributes))\b",
+    "conflict": FIELDS["conflict"]["require"],
+}
+
+
+def guard(field, sentence, section):
+    """Deterministic acceptance check for a model-selected (or rule-selected) matrix value."""
+    if rejected(sentence) or not re.search(_GUARDS[field], sentence, re.I):
+        return False
+    if field in {"objective", "contribution", "methods", "population"} and _CITED_STUDY.search(sentence):
+        return False  # Describes a cited publication, not this paper.
+    if field == "metrics" and not re.search(r"\d|\b(?:measured|evaluated|assessed|quantified) (?:by|using|with|as|in terms of)\b",
+                                            sentence, re.I):
+        return False  # A metric value or an explicit measurement; a title that names a measure is not one.
+    if field in {"objective", "contribution", "findings", "limitations"} and section and \
+            re.search(r"related work|literature review", section, re.I):
+        return False
+    return True
+
+
+def candidate_sentences(ingestion, owner, paper, *, per_field=3):
+    """Clean candidate sentences per field. Returns ({extract_id: candidate}, retrieval_failures)."""
+    queries = [FIELDS[field]["query"] for field in EXTRACTION_ORDER]
+    try:
+        vectors = ingestion.embeddings.embed(queries)
+    except Exception:
+        return {}, 1
+    found, seen, failures = {}, set(), 0
+    for field, embedding in zip(EXTRACTION_ORDER, vectors):
+        try:
+            passages = ingestion.vectors.search(owner, paper["_id"], embedding, 6, question=FIELDS[field]["query"])
+        except Exception:
+            failures += 1
+            continue
+        if field in {"objective", "contribution"}:
+            preview = getattr(ingestion.vectors, "preview", None)
+            try:
+                opening = preview(owner, paper["_id"], 0, 3) if preview else []
+            except Exception:
+                opening = []
+            known = {passage.chunk_index for passage in passages}
+            passages = list(passages) + [row for row in opening if row.chunk_index not in known]
+        ranked = []
+        for rank, passage in enumerate(passages):
+            if is_bibliography(passage.section, passage.text):
+                continue
+            for sentence in sentences(passage.text):
+                if sentence in seen or len(sentence) > MAX_CANDIDATE_CHARS or not guard(field, sentence, passage.section):
+                    continue
+                section_bonus = 2 if passage.section and re.search(FIELDS[field]["sections"], passage.section, re.I) else 0
+                ranked.append((-(section_bonus + len(re.findall(_GUARDS[field], sentence, re.I))), rank, sentence, passage))
+        for _, _, sentence, passage in sorted(ranked, key=lambda row: row[:2])[:per_field]:
+            seen.add(sentence)
+            found[f"e{len(found) + 1}"] = {
+                "field_hint": field, "quote": sentence, "page": passage.page_number if passage.page_number > 0 else None,
+                "section": passage.section, "chunk_index": passage.chunk_index,
+                "evidence_id": f"{paper['_id']}:{passage.chunk_index}:{passage.content_hash}"}
+    return found, failures
+
+
+def assisted_cells(candidates, choices):
+    """Turn model choices [{column, extract_id}] into guarded cells; unknown IDs and failed guards are dropped."""
+    cells, used = {}, set()
+    for row in choices:
+        field, extract = row.get("column"), candidates.get(str(row.get("extract_id", "")).split(".", 1)[0])
+        if field not in FIELDS or field in cells or not extract or extract["quote"] in used:
+            continue
+        if guard(field, extract["quote"], extract["section"]):
+            used.add(extract["quote"])
+            cells[field] = {key: extract[key] for key in ("quote", "page", "section", "chunk_index", "evidence_id")}
+    return cells
