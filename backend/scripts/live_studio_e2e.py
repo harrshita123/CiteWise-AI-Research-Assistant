@@ -13,6 +13,7 @@ Full Manuscript with server-side progressive saving and batched final verificati
 """
 import argparse
 import json
+import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -29,7 +30,7 @@ class Client:
         self.api = api.rstrip("/")
         self.session = requests.Session()
         self.session.trust_env = False
-        self.session.headers["Origin"] = "http://localhost:5180"
+        self.session.headers["Origin"] = os.environ.get("CITEWISE_E2E_ORIGIN", "http://localhost:5180")
 
     def call(self, method, path, body=None, expect=(200, 201, 202), timeout=900):
         response = self.session.request(method, self.api + path, json=body, timeout=timeout)
@@ -80,6 +81,9 @@ def main():
     parser.add_argument("--sources", type=int, default=6)
     parser.add_argument("--out", required=True)
     parser.add_argument("--email", default="")
+    parser.add_argument("--cancel-after", type=int, default=0,
+                        help="lifecycle check: cancel after N stages, re-read the saved project, then resume")
+    parser.add_argument("--reference-pdf", default="", help="Write Similar Research Paper: upload this reference PDF first")
     args = parser.parse_args()
     report = {"topic": args.topic, "mode": args.mode, "started": now(), "stages": {}}
     started_all = time.monotonic()
@@ -99,14 +103,54 @@ def main():
                 expect=(201, 409))
     if client.session.cookies.get_dict() == {}:
         client.call("POST", "/api/v1/auth/login", {"email": email, "password": "local-e2e-password"})
-    run = Run(client, blank_project(args.topic), report)
+    reference_sources = []
+    if args.reference_pdf:
+        # Write Similar Research Paper: upload the reference, then let CiteWise suggest original topics from it.
+        started = time.monotonic()
+        with open(args.reference_pdf, "rb") as handle:
+            response = client.session.post(client.api + "/api/v1/papers", files={"file": (os.path.basename(args.reference_pdf), handle,
+                                                                                    "application/pdf")}, timeout=900)
+        if response.status_code == 409:
+            papers = client.call("GET", "/api/v1/papers?limit=50&offset=0").json()
+            rows = papers.get("papers", papers) if isinstance(papers, dict) else papers
+            paper = next(row for row in rows if row["filename"] == os.path.basename(args.reference_pdf))
+        else:
+            if response.status_code != 201:
+                raise RuntimeError(f"upload -> {response.status_code}: {response.text[:300]}")
+            paper = response.json()["paper"]
+        mark("reference_upload", started, paper_id=paper["id"], status=paper["status"], pages=paper.get("page_count"),
+             chunks=paper.get("chunk_count"))
+        started = time.monotonic()
+        topics = client.call("GET", f"/api/v1/studio/projects/reference-topics/{paper['id']}").json()
+        mark("reference_topics", started, origin=topics["origin"], model_calls=topics.get("model_dispatch_count"),
+             directions=[{key: row[key] for key in ("topic", "paperType", "gap", "approach")} for row in topics["directions"]],
+             literature=topics.get("literature_count"))
+        if not topics["directions"]:
+            raise RuntimeError("No research direction passed the evidence checks.")
+        idea = topics["directions"][0]
+        args.topic = idea["topic"]
+        report["topic"] = idea["topic"]
+        reference = {"id": f"library:{paper['id']}", "paperId": paper["id"], "title": paper.get("filename", ""), "authors": "",
+                     "date": "", "url": "", "identity": (paper.get("publication_identity") or {}).get("status", "library_record"),
+                     "provenance": "Library"}
+        reference_sources = [source_from(row) for row in idea["sources"]]
+    run = Run(client, blank_project(args.topic, "similar" if args.reference_pdf else "new"), report)
+    if args.reference_pdf:
+        run.project.update(reference=reference, direction=idea["approach"], contribution=idea["contribution"],
+                           paperType=idea["paperType"] or "Review", step=4,
+                           gaps=[{"id": str(uuid.uuid4()), "kind": "Potential gap", "sourceId": reference["id"],
+                                  "description": idea["gap"]}])
     run.save()
+    report["project_id"] = run.project["id"]
+    save_report()
     base = f"/api/v1/studio/projects/{run.project['id']}"
 
     if args.mode == "unified":
         started = time.monotonic()
         understood = client.call("POST", base + "/understand", {"version": run.version}).json()
-        run.project.update({key: value for key, value in understood["plan"].items() if key in run.project or key in {"keywords", "scope"}})
+        keep = {"paperType", "direction"} if args.reference_pdf else set()
+        run.project.update({key: value for key, value in understood["plan"].items()
+                            if (key in run.project or key in {"keywords", "scope"}) and key not in keep})
         run.save()
         mark("understand", started, plan=understood["plan"], model_calls=understood.get("model_dispatch_count"),
              usage=understood.get("usage"))
@@ -121,7 +165,8 @@ def main():
         chosen = [row for row in discovered if row.get("access") in {"open_pdf", "arxiv", "open_access", "library"}][:args.sources]
     else:
         chosen = [row for row in discovered if row.get("full_text_grant") or row.get("paper_id")][:args.sources]
-    run.project["candidates"] = [source_from(row) for row in chosen]
+    chosen_ids = {row["id"] for row in chosen}
+    run.project["candidates"] = [row for row in reference_sources if row["registryId"] not in chosen_ids][:2] + [source_from(row) for row in chosen]
     run.project["approved"] = [row["id"] for row in run.project["candidates"]]
     run.save()
     mark("discovery", started, result_count=len(discovered), approved=len(chosen),
@@ -176,8 +221,30 @@ def main():
     job = client.call("POST", base + "/orchestra/runs", {"version": run.version, "task": "manuscript", "instructions": "",
                                                          "venue": "article", "prepare_matrix": True}).json()
     seen_cursor = -1
+    lifecycle = {}
     while True:
         job = client.call("GET", base + f"/orchestra/runs/{job['id']}").json()
+        if args.cancel_after and not lifecycle and job["cursor"] >= args.cancel_after and job["status"] in {"pending", "running"}:
+            def saved_state():
+                row = client.call("GET", base).json()
+                return {"version": row["version"], "filled": sum(bool(s["body"].strip()) for s in row["project"]["sections"]),
+                        "words": sum(len(s["body"].split()) for s in row["project"]["sections"])}
+            before = saved_state()
+            cancelled = client.call("POST", base + f"/orchestra/runs/{job['id']}/cancel").json()
+            for _ in range(120):  # the in-flight step may finish; a cancelled run must not save it
+                state = client.call("GET", base + f"/orchestra/runs/{job['id']}").json()
+                if state["status"] == "cancelled":
+                    break
+                time.sleep(3)
+            time.sleep(5)
+            after_cancel = saved_state()
+            resumed = client.call("POST", base + f"/orchestra/runs/{job['id']}/retry").json()
+            lifecycle = {"cancelled_at_cursor": cancelled["cursor"], "status_after_cancel": state["status"],
+                         "saved_before_cancel": before, "saved_after_cancel_refresh": after_cancel,
+                         "resumed_status": resumed["status"], "resumed_cursor": resumed["cursor"]}
+            report["lifecycle"] = lifecycle
+            print(f"  lifecycle {lifecycle}", flush=True)
+            save_report()
         if job["cursor"] != seen_cursor:
             seen_cursor = job["cursor"]
             stage = job["stages"][job["cursor"]] if job["cursor"] < len(job["stages"]) else "done"
@@ -188,21 +255,26 @@ def main():
         if job["status"] == "pending" and job.get("reason") and job.get("retry_at"):
             print(f"  deferred: {job['reason']}", flush=True)
         time.sleep(3)
-    usage = [row.get("usage") or {} for row in job.get("artifacts", [])]
-    calls = [row for row in usage if row.get("dispatch_count")]
     per_role = {}
     for artifact in job.get("artifacts", []):
-        item = per_role.setdefault(artifact["role"], {"stages": 0, "calls": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0})
+        item = per_role.setdefault(artifact["role"], {"stages": 0, "calls": 0, "input_tokens": 0, "output_tokens": 0,
+                                                       "seconds": 0, "decode_tokens": 0, "decode_seconds": 0})
         item["stages"] += 1
         for entry in [artifact.get("usage") or {}, *((artifact.get("usage") or {}).get("batches") or [])]:
             item["calls"] += entry.get("dispatch_count") or 0
             item["input_tokens"] += entry.get("input_tokens") or 0
             item["output_tokens"] += entry.get("output_tokens") or 0
             item["seconds"] += round((entry.get("duration_ms") or 0) / 1000, 1)
+            if entry.get("decode_ms"):
+                item["decode_tokens"] += entry.get("output_tokens") or 0
+                item["decode_seconds"] += entry["decode_ms"] / 1000
     totals = {key: sum(row[key] for row in per_role.values()) for key in ("calls", "input_tokens", "output_tokens", "seconds")}
+    decode_seconds = sum(row["decode_seconds"] for row in per_role.values())
+    if decode_seconds:
+        totals["decode_tokens_per_second"] = round(sum(row["decode_tokens"] for row in per_role.values()) / decode_seconds, 2)
     mark("manuscript", started, status=job["status"], reason=job.get("reason"), stages=job["stages"],
          dispatches_admitted=job["dispatches"], expected=job["expected_dispatches"], retries=job.get("retry_count"),
-         per_role=per_role, totals=totals, measured_calls=len(calls))
+         per_role=per_role, totals=totals, measured_calls=totals["calls"])
 
     if args.mode == "legacy" and job["status"] == "awaiting_review":
         # The legacy client inserts only verify artifacts whose claims are all supported.
@@ -236,7 +308,6 @@ def main():
         report["export"] = {"error": str(exc)}
     mark("export", started, **report["export"])
     report["total_seconds"] = round(time.monotonic() - started_all, 1)
-    report["project_id"] = run.project["id"]
     save_report()
     print(json.dumps({key: report[key] for key in ("total_seconds",)}), flush=True)
 
