@@ -11,6 +11,7 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.write_concern import WriteConcern
 
 from .answers import AnswerRateLimitError
+from .retrieval_constants import RERANK_CANDIDATES  # noqa: F401  (re-exported for existing callers)
 
 GENERATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 VERIFICATION_MODEL = "inclusionai/ling-3.2-flash:free"
@@ -22,7 +23,6 @@ STRUCTURED_MODELS = frozenset({
     VERIFICATION_MODEL, "liquid/lfm-3-1.7b:free", FAST_MODEL, VISION_MODEL,
 })
 RERANK_MODEL = "nvidia/nemotron-3.5-rerank-8b:free"
-RERANK_CANDIDATES = 15
 # Serving pools from the endpoint catalog, distinct from model developers.
 KNOWN_SERVING_POOLS = {
     GENERATION_MODEL: "nvidia",

@@ -144,7 +144,7 @@ def retrieve(repo, paper, vector, question, mode, reranker=None):
                      "lexical_scanned": 0, "lexical_candidates": 0}
     if mode in ("current_dense", "openrouter_rerank"):
         if mode == "openrouter_rerank":
-            from app.providers.openrouter_routing import RERANK_CANDIDATES
+            from app.providers.retrieval_constants import RERANK_CANDIDATES
             candidates = repo.search(owner, paper, vector, RERANK_CANDIDATES, question=question)
             order = reranker.rerank(question, [item.text for item in candidates], min(K, len(candidates)))
             result = [candidates[index] for index in order]
