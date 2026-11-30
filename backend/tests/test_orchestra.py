@@ -165,7 +165,10 @@ class AgentTests(unittest.TestCase):
     def test_full_plan_drafts_once_per_section_then_verifies_in_one_stage(self):
         stages = plan_job("manuscript", PROJECT["sections"], None, paper_type="Observational")
         # Main sections, one batched check, then the abstract written from verified text and checked once more.
-        self.assertEqual([stage["role"] for stage in stages], ["section", "results", "final_verify", "section", "final_verify"])
+        # A body section emptied by verification gets one retry (skipped without a call when it has text).
+        self.assertEqual([stage["role"] for stage in stages],
+                         ["section", "results", "final_verify", "section", "section", "final_verify"])
+        self.assertEqual((stages[3].get("retry"), stages[3]["estimated_batches"]), (True, 0))
         self.assertEqual(stages[-2]["section"], "abstract")
         self.assertNotIn("verify", [stage["role"] for stage in stages])
 
@@ -182,9 +185,11 @@ class AgentTests(unittest.TestCase):
             for name in ("Abstract", "Conclusion", "Methods", "References", "Discussion")
         ]
         stages = plan_job("manuscript", sections, None, paper_type="Experimental")
-        self.assertEqual([row.get("section") for row in stages], ["methods", "discussion", None, "conclusion", "abstract", None, None])
+        self.assertEqual([row.get("section") for row in stages],
+                         ["methods", "discussion", None, "discussion", "conclusion", "abstract", None, None])
         self.assertEqual([row["role"] for row in stages],
-                         ["author_methods", "section", "final_verify", "section", "section", "final_verify", "references"])
+                         ["author_methods", "section", "final_verify", "section", "section", "section", "final_verify", "references"])
+        self.assertTrue(stages[3]["retry"])
         review = plan_job("manuscript", sections, None, paper_type="Review")
         self.assertEqual(review[0]["role"], "search_methods")
 
@@ -202,7 +207,8 @@ class AgentTests(unittest.TestCase):
         sections = [*PROJECT["sections"], {"id": "lit", "title": "Literature review", "body": ""}]
         sections = [{**row, "body": "Approved draft"} if row["id"] == "intro" else row for row in sections]
         stages = plan_job("manuscript", sections, None)
-        self.assertEqual([row["role"] for row in stages].count("literature"), 1)
+        self.assertEqual([row["role"] for row in stages if not row.get("retry")].count("literature"), 1)
+        self.assertEqual([row["role"] for row in stages if row.get("retry")].count("literature"), 1)
         self.assertNotIn("intro", [row.get("section") for row in stages])
         self.assertEqual(plan_job("review_manuscript", sections, None), [{"role": "manuscript_review"}])
 

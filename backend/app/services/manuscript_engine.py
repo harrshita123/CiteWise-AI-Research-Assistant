@@ -48,12 +48,18 @@ _COPIED_CITATION = re.compile(r"\s*(?:\[\d+(?:\s*[,–-]\s*\d+)*\](?:\s*,\s*\[\d
 _SOURCE_VOICE = re.compile(r"(?<![\w-])(?:[Ww]e|[Oo]urs?|us)(?![\w-])|^(?:[Tt]his|[Tt]he present|[Tt]he current) (?:[\w-]+ ){0,2}?(?:study|paper|survey|review|work|article|research|meta-analysis|analysis)\b|"
                            r"\b[Ii]n (?:this|the present|the current) (?:study|paper|survey|review|work|article)\b|"
                            r"\b[Tt]he current (?:study|paper|survey|review|work|article|research)(?:'s|’s)?\b|"
+                           r"\b(?:for|of|in) this (?:study|paper|survey|review|work|article|research)\b|"
                            # "The paper shows..." reads as this manuscript; a source must be named or described.
                            r"^The (?:paper|article|introduction|authors?|abstract)\b")
 # Writing-process phrases ("as noted in the passage") describe the prompt, not the literature.
 _PROCESS_PHRASE = re.compile(r",?\s*(?:as (?:noted|stated|mentioned|indicated|described|reported|shown|outlined|discussed) "
-                             r"(?:in|by) the (?:passage|extract|excerpt|source text)s?|according to the (?:passage|extract|excerpt)s?)"
+                             r"(?:in|by) the (?:passage|extract|excerpt|source text|introduction|paper|article|study|review|text)s?|"
+                             r"according to the (?:passage|extract|excerpt)s?|as indicated by the [^,.;]{3,80})"
                              r"(?=[\s.,;:!?]|$)", re.I)
+# Text copied from a PDF with its layout: a sentence break followed by a lower-case word, a glued heading in capitals,
+# a running head, or a figure caption. Such a "sentence" may match its source exactly and still be unreadable.
+_LAYOUT_DEBRIS = re.compile(r"[a-z]{2}\. [a-z]{3,}|\b[A-Z]{3,}(?:\s+(?:AND\s+|OF\s+)?[A-Z]{3,})+\b|\b(?:Figure|Fig\.|Table)\s*\d+\s*[:.]|"
+                            r"(?<=[a-z,]\s)\d+(?:\.\d+)+\s+[A-Z][a-z]+|\b(?:[A-Z][a-z]+ ){3,}[A-Z][a-z]+ [A-Z][a-z]+ (?:are|is|was|were|have|has)\b")
 _META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|"
                              r"\b(?:in|see) (?:Section|Sec\.|Table|Figure|Fig\.|Appendix|Eq\.|Equation) ?[A-Z]?\d|\b(?:[Ss]tudies|[Rr]esearch|[Ww]ork) (?:of|on) X\b|\bX found\b")
 
@@ -89,6 +95,23 @@ def tidy_section_opening(project, section):
             return
 
 
+_HEADING_JOINERS = {"for", "and", "of", "in", "the", "to", "with", "on", "a", "an", "&", "-", "–"}
+
+
+def glued_heading(text):
+    """True when a PDF heading runs into the sentence ("... Detection and Prevention Crop diseases are ...")."""
+    capitals = 0
+    for word in text.split():
+        bare = word.strip("()[],:;.")
+        if not bare:
+            continue
+        if bare[0].isupper():
+            capitals += 1
+        elif bare.casefold() not in _HEADING_JOINERS:
+            break
+    return capitals >= 5
+
+
 def clean_generated_sentence(text):
     """Remove copied citation markers and writing-process phrases. Returns (text, problem) where problem names a
     rejected sentence: one in a source's own voice, or one that still talks about the prompt (a placeholder such
@@ -98,7 +121,7 @@ def clean_generated_sentence(text):
     text = re.sub(r"\s+([.,;:!?])", r"\1", text)
     if _SOURCE_VOICE.search(text):
         return text, "source_voice"
-    if _META_REFERENCE.search(text) or _PRONOUN_SUBJECT.match(text):
+    if _META_REFERENCE.search(text) or _PRONOUN_SUBJECT.match(text) or _LAYOUT_DEBRIS.search(text) or glued_heading(text):
         return text, "meta_reference"
     return text, None
 
@@ -161,7 +184,25 @@ async def persist(app, job, mutate):
     return outcome
 
 
-def write_generated_section(project, section_id, draft, run_id, *, kind="draft", summary=False):
+# A Limitations sentence must state a limitation; advantages and summaries belong elsewhere.
+LIMITATION_CUE = re.compile(r"\b(?:limit\w*|constrain\w*|challeng\w*|drawback\w*|shortcoming\w*|lack\w*|insufficient|"
+                             r"bias\w*|uncertain\w*|cannot|could not|did not|does not|do not|not (?:yet|able|always|clear)|"
+                             r"barrier\w*|difficult\w*|restrict\w*|only|small sample|generali[sz]\w*|confound\w*|"
+                             r"incomplete|inconsistent|unclear|risk\w*|concern\w*|cost\w*|requires?)\b", re.I)
+
+
+def mark_section_insufficient(project, section_id, run_id, missing):
+    """Leave an empty section marked as lacking evidence, naming what is missing (never overwrites text)."""
+    section = next((row for row in project.get("sections", []) if row["id"] == section_id), None)
+    if section is None:
+        return {"status": "section_removed"}
+    if section.get("body", "").strip():
+        return {"status": "author_content_preserved"}
+    section["generated"] = {"runId": run_id, "state": "insufficient_evidence", "missing": [missing]}
+    return {"status": "insufficient_evidence", "sentences": 0}
+
+
+def write_generated_section(project, section_id, draft, run_id, *, kind="draft", summary=False, purpose=None):
     """Insert a generated draft into an empty section and record its claim mappings.
 
     Returns a summary. Never overwrites author-written text.
@@ -176,7 +217,7 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
     existing = existing_sentence_tokens(project, section_id)
     elsewhere = existing if summary else []
     existing = [] if summary else existing
-    kept, duplicates, claims, fragments, voice, meta = [], 0, [], 0, 0, 0
+    kept, duplicates, claims, fragments, voice, meta, off_purpose = [], 0, [], 0, 0, 0, 0
     for claim in draft.get("claims", []):
         text, problem = clean_generated_sentence(claim["text"])
         if claim.get("deterministic") and claim.get("kind") == "framing":
@@ -191,6 +232,9 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
             continue
         if not complete_sentence(text):
             fragments += 1  # Incomplete sentences copied from a passage window are never saved.
+            continue
+        if purpose == "limitations" and claim.get("kind") != "framing" and not LIMITATION_CUE.search(text):
+            off_purpose += 1  # A Limitations section lists limitations, not advantages.
             continue
         if near_duplicate(text, existing) or (elsewhere and near_duplicate(text, elsewhere, .85, .95)):
             duplicates += 1
@@ -215,13 +259,25 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
     if kind == "draft":
         claims = [row for row in claims if row["status"] != "Insufficient evidence"]
         kept = [row["text"] for row in claims]
+    if purpose == "comparative" and len({row["sourceId"] for row in claims if row["passageId"]}) < 2:
+        # Statements drawn from one source are not a comparison; say what is missing instead.
+        off_purpose += len(claims)
+        claims, kept = [], []
+        section["body"] = ""
+        project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id]
+        section["generated"] = {"runId": run_id, "state": "insufficient_evidence",
+                                "missing": ["Comparable evidence from at least two indexed sources"]}
+        return {"status": "insufficient_evidence", "sentences": 0, "duplicates_removed": duplicates,
+                "fragments_removed": fragments, "source_voice_removed": voice, "meta_removed": meta,
+                "off_purpose_removed": off_purpose, "rejected_segments": draft.get("rejected_segments", 0)}
     section["body"] = paragraphs(kept, [row["sourceId"] for row in claims] if len(claims) == len(kept) else None)
     section["generated"] = {"runId": run_id, "state": "pending_verification" if any(
         row["status"] == "Not checked" for row in claims) else "draft"}
     # What the writer reported it could not support: shown to the author instead of being guessed.
     # Short descriptions only: long sentences in "missing" are misplaced section text, not a gap description.
     missing = [text for item in draft.get("missing", []) if (text := " ".join(str(item).split())) and len(text) <= 160
-               and len(text.split()) <= 15 and not re.search(r"\bet al\b|\b(?:passage|extract|excerpt)s?\b", text, re.I)][:4]
+               and len(text.split()) <= 15 and not re.search(r"\bet al\b|\b(?:passage|extract|excerpt)s?\b", text, re.I)
+               and not (text.endswith(".") and len(text.split()) >= 9)][:4]  # a full sentence is section text, not a gap
     if summary and kept and not any(row["passageId"] for row in claims):
         # Only framing survived: say so instead of presenting the summary as finished.
         section["generated"]["state"] = "insufficient_evidence"
@@ -232,7 +288,7 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
     tidy_section_opening(project, section)
     return {"status": "written" if kept else "insufficient_evidence", "sentences": len(kept),
             "duplicates_removed": duplicates, "fragments_removed": fragments, "source_voice_removed": voice,
-            "meta_removed": meta,
+            "meta_removed": meta, "off_purpose_removed": off_purpose,
             "rejected_segments": draft.get("rejected_segments", 0)}
 
 
@@ -400,6 +456,8 @@ def _subject(topic):
     topic = " ".join((topic or "").split()).rstrip(".")
     words = [word for word in topic.split() if word[:1].isalpha()]
     title_case = len(words) > 1 and sum(word[0].isupper() for word in words) / len(words) > .5
+    if title_case and len(words) > 6:
+        return f"the topic “{topic}”"  # A full Title Case title reads as a title, not as running text.
     first = topic.split(" ", 1)[0]
     if not title_case and first[:1].isupper() and first[1:] == first[1:].lower():
         topic = topic[0].lower() + topic[1:]
@@ -437,6 +495,9 @@ def frame_summary(project, draft, purpose, review=True):
                                 "full text was accessible and indexed, identified through academic metadata searches."))
             closing.append(framing("Because the literature was not systematically screened and only accessible full texts "
                                    "were used, these findings are indicative rather than exhaustive."))
+    if purpose == "conclusion" and topic and sources:
+        lead.append(framing(f"In summary, the {sources} indexed publication{'s' if sources != 1 else ''} reviewed here inform "
+                            f"{_subject(topic)} in the ways set out above."))
     if purpose == "conclusion":
         question = next((text for gap in project.get("gaps", []) if isinstance(gap, dict)
                          and (text := " ".join(str(gap.get("description") or "").split())).endswith("?")

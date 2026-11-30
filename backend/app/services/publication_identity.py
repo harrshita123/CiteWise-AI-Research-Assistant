@@ -317,8 +317,9 @@ def extracted_paper_metadata(identity_input: dict) -> dict:
     front = re.split(r"(?im)^\s*(?:abstract|résumé|resumen|resumo|zusammenfassung|introduction|references|bibliography|works cited)\b", first, maxsplit=1)[0]
     visible = normalized_title(front)
     spaced_visible = normalized_title(front.replace("\n", " "))
+    # A typeset "Title" label ("TITLE Use of ...") is not part of the title.
     title = next((value for field in ("metadata_title", "layout_title")
-                  if (value := identity_input.get(field, "").strip())
+                  if (value := re.sub(r"(?i)^title\s*[:.-]?\s+", "", identity_input.get(field, "").strip()))
                   and 3 <= len(value.split()) <= 35
                   and not value.endswith((".", ";", ","))
                   and not re.match(r"(?i)^(?:arxiv:|doi:|proceedings of|abstract\b|has (?:successfully )?completed\b|this is to certify\b|awarded to\b)", value)

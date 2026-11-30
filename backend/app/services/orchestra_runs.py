@@ -21,7 +21,7 @@ from .literature_matrix import (ASSISTED_VERSION, EMPTY_VALUES, FIELDS as MATRIX
                                 assisted_cells, candidate_sentences, extract_paper, guard as matrix_guard,
                                 locator as matrix_locator)
 from .manuscript_engine import (GENERATED, REMOVE_STATUSES, apply_verification, claim_passages, clean_generated_sentence,
-                                complete_sentence, frame_summary,
+                                complete_sentence, frame_summary, mark_section_insufficient, LIMITATION_CUE,
                                 deterministic_text, pending_claims, persist, verification_summary,
                                 write_generated_section, write_plain_section, write_references)
 from .manuscript_plan import PURPOSE, is_review, section_role
@@ -43,6 +43,12 @@ REVISE_MAX_CLAIMS = 8
 ESTIMATED_REVISION_CALLS = 2 * -(-REVISE_MAX_CLAIMS // REVISE_BATCH_CLAIMS)
 SUMMARY_ROLES = {"abstract", "conclusion"}
 MAX_SECTIONS = 16  # Matches the outline limit accepted by the project validator.
+# Per-section writing targets: (evidence passages offered, sentences requested).
+LENGTHS = {"concise": (6, "four to seven"), "standard": (8, "seven to ten"),
+           "detailed": (10, "ten to fourteen, in two or three paragraphs")}
+# A body section left empty by verification gets one redraft from different passages (at most this many per run).
+MAX_SECTION_RETRIES = 3
+COMPARISON_SOURCES = 2
 
 
 def stable_hash(value):
@@ -81,8 +87,14 @@ def manuscript_stages(sections, paper_type="Review"):
     if main_drafts:
         stages.append({"role": "final_verify", "estimated_batches": ESTIMATED_REVISION_CALLS + max(
             1, -(-main_drafts * ESTIMATED_CLAIMS_PER_SECTION // VERIFY_BATCH_CLAIMS))})
+        # Sections that verification emptied are redrafted once from passages not used before; a section that
+        # still has text skips its retry without a model call. Their claims join the summary check below.
+        stages += [{**row, "retry": True, "estimated_batches": 0} for row in main
+                   if row["role"] in {"section", "literature"}]
     if summaries:
         stages += summaries + [{"role": "final_verify", "estimated_batches": 1, "summary": True}]
+    elif main_drafts:
+        stages.append({"role": "final_verify", "estimated_batches": 1, "summary": True})
     if any(section_role(row["title"]) == "references" for row in sections):
         stages.append({"role": "references"})
     return stages
@@ -289,7 +301,13 @@ async def execute_step(app, job):
             raise WritingProviderError("research_context_changed")
         if job.get("provider") and job["provider"] != getattr(agents.transport, "budget_version", None):
             raise WritingProviderError("research_provider_changed")
-        if role == "figure":
+        retried = [row for row in job["artifacts"] if (row.get("data") or {}).get("retry")]
+        target = next((row for row in saved["project"].get("sections", []) if row["id"] == step.get("section")), None)
+        if step.get("retry") and (not target or target.get("body", "").strip() or len(retried) >= MAX_SECTION_RETRIES):
+            # Only an empty section is redrafted; a filled one (or an exhausted retry allowance) costs no call.
+            data = {"kind": "retry_skipped", "section": step.get("section"),
+                    "reason": "section_has_text" if target and target.get("body", "").strip() else "retry_limit"}
+        elif role == "figure":
             data = await run_in_threadpool(render_figure, job["request"]["figure"])
         elif role == "figure_plan":
             if agents.transport is None:
@@ -417,6 +435,11 @@ async def execute_step(app, job):
             saved_project = (await app.state.studio_repository.find(job["owner"], job["project"]))["project"] if progressive else None
             purpose = step.get("purpose") or (section_role(heading) if section else None)
             used = {passage for claim in (saved_project or {}).get("claims", []) for passage in (claim.get("passageIds") or [])}
+            if step.get("retry"):
+                # Avoid the passages the first draft of this section used: verification rejected what it wrote from them.
+                used |= {row.get("id") for artifact in job["artifacts"] if artifact.get("section") == step.get("section")
+                         for row in (artifact.get("data") or {}).get("evidence", []) if isinstance(row, dict)}
+            passage_limit, sentence_target = LENGTHS.get(job["request"].get("length") or "concise", LENGTHS["concise"])
             context = await run_in_threadpool(build_context, app.state.ingestion_service, job["owner"], source,
                                                 papers, heading, job["request"]["instructions"],
                                                 per_paper=7 if getattr(agents.transport, "name", None) == "Ollama" else 3)
@@ -424,13 +447,26 @@ async def execute_step(app, job):
                 idea = source["idea"]
                 context["evidence"] = rank_indexed_windows(context["evidence"], " ".join((
                     heading, PURPOSE.get(purpose, ""), idea["topic"], idea["researchQuestions"], idea["objectives"],
-                    job["request"]["instructions"])), focus=heading, avoid=used, limit=6)
+                    job["request"]["instructions"])), focus=heading, avoid=used,
+                    limit=passage_limit * 2 if purpose in {"limitations", "gaps"} else passage_limit)
             elif getattr(agents.transport, "compact_context", False) is True:
                 context["evidence"] = [{**item, "text": item["text"][:420]} for item in context["evidence"][:4]]
             event("orchestra_context", component="EVIDENCE RETRIEVAL", operation_id=operation, project_id=job["project"],
                   agent=role, passage_count=len(context["evidence"]), source_count=len(papers), cache_hit=context["cache_hit"],
                   retrieved_source_count=len({item["paper_id"] for item in context["evidence"]}),
                   failed_source_count=context["failed_sources"])
+            if purpose in {"limitations", "gaps"}:
+                # Offer passages that report limitations first, so the section is written from stated limitations.
+                context["evidence"] = sorted(context["evidence"], key=lambda row: not LIMITATION_CUE.search(row.get("text", "")))[:passage_limit]
+            if progressive and purpose == "comparative" and len({row.get("paper_id") for row in context["evidence"]}) < COMPARISON_SOURCES:
+                # A comparison needs comparable evidence from at least two sources; one source is never "compared".
+                written = await persist(app, job, lambda project: mark_section_insufficient(
+                    project, step["section"], job["_id"], "Comparable evidence from at least two indexed sources"))
+                data = {"kind": "draft", "section": step.get("section"), "text": "", "claims": [], "written": written,
+                        "skipped": "single_source_comparison", "retry": bool(step.get("retry"))}
+                artifact = {"role": role, "section": step.get("section"), "data": data, "usage": {}}
+                await store.finish_step(job, artifact, final_status="completed")
+                return
             needs_evidence = role in {"literature", "section", "refine", "verify", "assist"} or (
                 role == "outline" and getattr(agents.transport, "name", None) == "Ollama")
             if needs_evidence and not context["evidence"]:
@@ -444,6 +480,8 @@ async def execute_step(app, job):
                                             for row in prior_outline["section_plan"]]
             if purpose in PURPOSE and role in {"section", "literature", "refine"}:
                 payload.update(section_purpose=PURPOSE[purpose], paper_type=source["idea"].get("paperType") or "Review")
+            if role in {"section", "literature"} and purpose not in SUMMARY_ROLES:
+                payload["sentence_target"] = sentence_target
             if progressive and role in {"section", "literature"}:
                 written = [row for row in saved_project["sections"] if row["id"] != step.get("section") and row["body"].strip()
                            and section_role(row["title"]) not in {"keywords", "references", "search_methods"}]
@@ -504,7 +542,8 @@ async def execute_step(app, job):
                     review = is_review(source["idea"].get("paperType") or "Review")
                     data["written"] = await persist(app, job, lambda project: write_generated_section(
                         project, step["section"], frame_summary(project, data, purpose, review) if summary else data,
-                        job["_id"], summary=summary))
+                        job["_id"], summary=summary, purpose=purpose))
+                    data["retry"] = bool(step.get("retry"))
             artifact_usage = agents.usage
         if role == "verify":
             claims = data.get("claims", [])

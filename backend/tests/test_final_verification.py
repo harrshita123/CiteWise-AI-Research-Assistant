@@ -555,6 +555,54 @@ class AttributionTests(unittest.TestCase):
     def test_framing_keeps_title_case_topics_and_acronyms(self):
         from app.services.manuscript_engine import _subject
         self.assertEqual(_subject("Prefix-Tuning with Soft Prompts for Encoder-Decoder Summarization"),
-                         "Prefix-Tuning with Soft Prompts for Encoder-Decoder Summarization")
+                         "the topic “Prefix-Tuning with Soft Prompts for Encoder-Decoder Summarization”")
         self.assertEqual(_subject("RAG for clinical QA"), "RAG for clinical QA")
         self.assertEqual(_subject("Microplastic contamination in freshwater rivers"), "microplastic contamination in freshwater rivers")
+
+
+class SectionPurposeTests(unittest.TestCase):
+    def test_limitations_keep_only_limitations(self):
+        project = project_with([], [SOURCE_A, SOURCE_B])
+        draft = {"evidence": [{"alias": "p1", "id": "paper1:0:h", "source_id": "s1", "text": SOURCE_A, "page": 1, "section": None,
+                               "identity": "verified_published", "source_format": "pdf", "version": ["v"]}],
+                 "claims": [{"claim_id": "a", "kind": "published_claim", "passages": ["p1"],
+                             "text": "Shaded plots improve seedling survival to 80 percent after two seasons."},
+                            {"claim_id": "b", "kind": "published_claim", "passages": ["p1"],
+                             "text": "The survival data come from only two seasons, which limits long-term conclusions."}]}
+        result = write_generated_section(project, "body", draft, "run", purpose="limitations")
+        self.assertEqual(result["off_purpose_removed"], 1)
+        self.assertTrue(project["sections"][0]["body"].startswith("The survival data come from only two seasons"))
+
+    def test_comparison_from_one_source_is_not_presented(self):
+        project = project_with([], [SOURCE_A, SOURCE_B])
+        evidence = [{"alias": "p1", "id": "paper1:0:h", "source_id": "s1", "text": SOURCE_A, "page": 1, "section": None,
+                     "identity": "verified_published", "source_format": "pdf", "version": ["v"]}]
+        claims = [{"claim_id": "a", "kind": "published_claim", "passages": ["p1"],
+                   "text": "Seedling survival reached 80 percent in shaded plots after two seasons."}]
+        result = write_generated_section(project, "body", {"evidence": evidence, "claims": claims}, "run", purpose="comparative")
+        self.assertEqual(result["status"], "insufficient_evidence")
+        self.assertEqual(project["sections"][0]["body"], "")
+        self.assertEqual(project["sections"][0]["generated"]["missing"], ["Comparable evidence from at least two indexed sources"])
+        evidence.append({"alias": "p2", "id": "paper2:0:h", "source_id": "s2", "text": SOURCE_B, "page": 2, "section": None,
+                         "identity": "verified_published", "source_format": "pdf", "version": ["v"]})
+        claims.append({"claim_id": "b", "kind": "published_claim", "passages": ["p2"],
+                       "text": "Unshaded plots showed survival of 45 percent over the same period."})
+        project["sections"][0]["generated"] = None
+        result = write_generated_section(project, "body", {"evidence": evidence, "claims": claims}, "run", purpose="comparative")
+        self.assertEqual(result["status"], "written")
+
+
+class CopiedLayoutTests(unittest.TestCase):
+    def test_pdf_layout_debris_and_source_internal_voice_are_rejected(self):
+        from app.services.manuscript_engine import clean_generated_sentence
+        rejected = ["Machine Learning for Disease Detection and Prevention Crop diseases are among the most threatening factors.",
+                    "AI improves resource efficiency, contributing directly to long-term food security. nitrogen leaching decreased.",
+                    "The literature search for this review was conducted using keywords such as precision agriculture.",
+                    "RESULTS AND DISCUSSION The model reduced spraying by half."]
+        for text in rejected:
+            self.assertIsNotNone(clean_generated_sentence(text)[1], text)
+        self.assertEqual(clean_generated_sentence("Farm sectors face climate pressure, as stated in the introduction."),
+                         ("Farm sectors face climate pressure.", None))
+        for text in ("Convolutional neural networks detected leaf blight with 96 percent accuracy in field images.",
+                     "Artificial Intelligence (AI) has emerged as a tool for crop monitoring in several studies."):
+            self.assertIsNone(clean_generated_sentence(text)[1], text)
