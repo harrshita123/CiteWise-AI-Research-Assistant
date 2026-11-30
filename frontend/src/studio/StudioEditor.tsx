@@ -31,10 +31,11 @@ function SectionText({ value, readOnly, onChange, onSelect, onFocus }: {
     onSelect={event => onSelect(event.currentTarget.value.slice(event.currentTarget.selectionStart, event.currentTarget.selectionEnd))} />;
 }
 
-export default function StudioEditor({ project, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview }: {
+export default function StudioEditor({ project, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview, onGenerationChange }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; refresh: () => void; saved: boolean; accountReady: boolean;
   syncProject: (project: Project) => Promise<number>; adoptServerCopy: (project: Project, version: number) => void;
   onResearch: () => void; onReview: () => void;
+  onGenerationChange: (projectId: string) => void;
 }) {
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
@@ -43,7 +44,10 @@ export default function StudioEditor({ project, update, papers, libraryState, re
   const [focused, setFocused] = useState(project.current || project.sections[0]?.id || "");
   const [selection, setSelection] = useState("");
   const generating = run?.status === "pending" || run?.status === "running";
-  const onRunChange = useCallback((next: OrchestraRun | undefined) => setRun(next), []);
+  const onRunChange = useCallback((next: OrchestraRun | undefined) => {
+    setRun(next);
+    onGenerationChange(next?.status === "pending" || next?.status === "running" ? project.id : "");
+  }, [onGenerationChange, project.id]);
 
   // Older drafts stored citation markers inside the text. Move them into claim mappings once.
   const migrated = useRef(false);
@@ -92,7 +96,7 @@ export default function StudioEditor({ project, update, papers, libraryState, re
           <span>{source.title}</span>
           <small>{source.fullTextStatus ? accessLabels[source.fullTextStatus] : source.paperId ? "Library PDF" : "Metadata only"}</small>
         </li>)}</ul>
-        <button type="button" className="studio-button secondary" onClick={onResearch}>Find more sources</button>
+        <button type="button" className="studio-button secondary" disabled={generating} onClick={onResearch}>Find more sources</button>
         <details className="studio-advanced"><summary>Research tools</summary>
           <div className="studio-stack">{tools.map(item => <button key={item} type="button" className="studio-button secondary"
             aria-pressed={tool === item} onClick={() => setTool(tool === item ? "" : item)}>{item}</button>)}</div>
@@ -130,8 +134,14 @@ export default function StudioEditor({ project, update, papers, libraryState, re
                 <SectionText value={section.body} readOnly={generating || references}
                   onFocus={() => { setFocused(section.id); setSelection(""); }}
                   onChange={value => edit(section.id, value)} onSelect={setSelection} />}
+              {section.generated?.missing?.length && !generating ? <details className="studio-advanced studio-missing">
+                <summary>Evidence the sources did not provide ({section.generated.missing.length})</summary>
+                <ul>{section.generated.missing.map(item => <li key={item}>{item}</li>)}</ul>
+              </details> : null}
               {section.generated?.state === "insufficient_evidence" && !section.body.trim() &&
-                <p className="studio-muted">Not enough indexed evidence for this section. Add sources with full text or write it yourself.</p>}
+                <div className="studio-actions"><p className="studio-muted studio-grow">Not enough indexed evidence for this section.
+                  Add sources with accessible full text, or write it yourself.</p>
+                  <button type="button" className="studio-button secondary" disabled={generating} onClick={onResearch}>Find accessible sources</button></div>}
             </section>;
           })}
           {!project.sections.length && <p>Your outline is empty. Use Research tools → Edit outline, or prepare your research first.</p>}

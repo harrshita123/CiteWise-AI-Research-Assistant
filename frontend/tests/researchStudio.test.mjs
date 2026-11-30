@@ -205,4 +205,6 @@ test("section status reflects generation and verification state", () => {
   assert.equal(sectionStatus({ id: "a", title: "A", body: "" }).label, "Empty");
   assert.equal(sectionStatus({ id: "a", title: "A", body: "Text.", generated: { runId: "r", state: "pending_verification" } }).label, "Awaiting final review");
   assert.equal(sectionStatus({ id: "a", title: "A", body: "Text.", generated: { runId: "r", state: "verified" } }).tone, "verified");
+  assert.deepEqual(sectionStatus({ id: "a", title: "Abstract", body: "This review examines X.", generated: { runId: "r", state: "insufficient_evidence" } }),
+    { label: "Needs more evidence", tone: "warning" });
 });

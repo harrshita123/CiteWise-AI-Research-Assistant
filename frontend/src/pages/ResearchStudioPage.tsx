@@ -36,6 +36,8 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const [targetId, setTargetId] = useState("");
   const hasReference = useRef("");
   const project = projects.find(item => item.id === query.get("project"));
+  const [generatingProject, setGeneratingProject] = useState("");
+  const generating = Boolean(project && project.id === generatingProject);
   const library = useStudioLibrary(operation);
   const paperToAdd = addPaperId ? library.papers.find(paper => paper.id === addPaperId && paper.status === "ready") : undefined;
   const stage = project && stageOf(project);
@@ -110,6 +112,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   }
 
   function changeStage(next: StudioStage) {
+    if (generating || next === stage) return;
     if (next === "Write") openWriting();
     else update({ stage: next, editor: false });
   }
@@ -138,9 +141,9 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
     {project ? <>
       <nav aria-label="Research workflow"><ol className="studio-stage-nav">
         {studioStages.map(item => <li key={item}><button className="studio-step" type="button" aria-current={stage === item ? "step" : undefined}
-          disabled={item !== "Understand" && item !== stage && (!project.topic.trim() || (item === "Research"
+          disabled={item !== stage && (generating || (item !== "Understand" && (!project.topic.trim() || (item === "Research"
             ? stage === "Understand" && !project.objectives && project.step === 0
-            : !project.sections.length))}
+            : !project.sections.length))))}
           onClick={() => changeStage(item)}>{item}</button></li>)}
       </ol></nav>
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
@@ -149,6 +152,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
+        onGenerationChange={setGeneratingProject}
         onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")} />}
       {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={() => openWriting()} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} />}

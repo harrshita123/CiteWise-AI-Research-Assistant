@@ -156,6 +156,7 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
     {run?.status === "completed" && verification && <p className="studio-note">
       {verification.counts.Supported ?? 0} statements matched their sources
       {(verification.counts["Partially supported"] ?? 0) > 0 && ` · ${verification.counts["Partially supported"]} partly supported`}
+      {(verification.revised?.length ?? 0) > 0 && ` · ${verification.revised!.length} corrected to match the source`}
       {verification.removed.length > 0 && ` · ${verification.removed.length} removed for lack of support`}
       {verification.emptySections.length > 0 && ` · ${verification.emptySections.length} sections need more evidence or your input`}.
     </p>}

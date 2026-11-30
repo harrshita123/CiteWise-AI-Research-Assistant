@@ -41,6 +41,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const written = project.sections.filter(section => section.body.trim());
   const empty = project.sections.filter(section => !section.body.trim() && !/^(references|bibliography)$/i.test(section.title.trim()));
   const removed = project.verification?.removed ?? [];
+  const revised = project.verification?.revised ?? [];
   const referenceSection = project.sections.find(section => /^(references|bibliography)$/i.test(section.title.trim()));
   const complete = !unchecked.length && !flagged.length && project.verification?.status !== "incomplete";
   const verifying = verifyRun?.status === "pending" || verifyRun?.status === "running";
@@ -112,8 +113,11 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
       </details>}
       {flagged.length > 0 && <details open><summary>Statements that need your attention ({flagged.length})</summary>
         <ul>{flagged.map(claim => <li key={claim.id}><strong>{claim.status}</strong> · {claim.text}</li>)}</ul></details>}
+      {revised.length > 0 && <details><summary>Corrected to match the source ({revised.length})</summary>
+        <p>These generated statements did not match their cited passage. They were rewritten from that passage and checked again.</p>
+        <ul>{revised.map(item => <li key={item.claimId}>{item.text}</li>)}</ul></details>}
       {removed.length > 0 && <details><summary>Removed during review ({removed.length})</summary>
-        <p>These generated statements were not supported by their cited passage and were removed from the manuscript.</p>
+        <p>These generated statements were not supported by their cited passage, even after one correction attempt from that passage, and were removed.</p>
         <ul>{removed.map((item, index) => <li key={index}>{item.text} <small>({item.status})</small></li>)}</ul></details>}
     </section>
 

@@ -148,6 +148,21 @@ export default function StudioDiscovery({ project, update, papers }: {
     (source.fullTextStatus === "evidence_indexed" || source.paperId)).length;
   const recommended = available.slice(0, Math.max(0, 6 - indexedApproved));
   const alternatives = unavailableApproved.length ? available.slice(0, unavailableApproved.length) : [];
+  // Sources whose full text could not be retrieved are replaced automatically, once each, by the best-ranked
+  // accessible alternatives. The author can still remove any of them; at most eight replacements are made.
+  const replaced = project.replacedSources ?? [];
+  const toReplace = unavailableApproved.filter(source => !replaced.includes(source.id)).slice(0, Math.max(0, 8 - replaced.length));
+  const replacementKey = toReplace.map(source => source.id).join(",") + "|" + available.slice(0, toReplace.length).map(record => record.id).join(",");
+  useEffect(() => {
+    if (busy || !toReplace.length || !available.length) return;
+    const picks = available.slice(0, toReplace.length);
+    let next = project;
+    for (const record of picks) next = { ...next, ...approveSource(next, recommendationSource(record)) };
+    update({ candidates: next.candidates, approved: next.approved, rejectedSources: next.rejectedSources,
+      replacedSources: [...replaced, ...toReplace.map(source => source.id)] });
+    studioLog("ACCESSIBLE REPLACEMENT", "approved", project.id, response?.request_id, { unavailable: toReplace.length, added: picks.length });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replacementKey, busy]);
 
   const selected = filtered.slice(0, shown).find(record => record.id === selectedId);
   useEffect(() => {
@@ -172,6 +187,8 @@ export default function StudioDiscovery({ project, update, papers }: {
     {response && !busy && !results.length && !error && <p role="status">{Object.keys(response.provider_errors).length ?
       "No recommendations were available from the sources that responded." : "No publications matched the current plan. Try broadening the topic or objectives."}</p>}
     {results.length > 0 && <>
+      {replaced.length > 0 && <p className="studio-note" role="status">CiteWise added accessible replacements for {replaced.length} selected
+        {replaced.length === 1 ? " source" : " sources"} whose full text could not be retrieved. You can remove any of them below.</p>}
       <div className="studio-actions">
         {recommended.length > 0 && !unavailableApproved.length && <button className="studio-button" type="button"
           onClick={() => approveSelected(recommended)}>Approve {recommended.length} recommended {recommended.length === 1 ? "source" : "sources"}</button>}

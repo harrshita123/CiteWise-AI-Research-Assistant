@@ -21,7 +21,7 @@ export type Trace = {
 };
 export type SectionState = "pending_verification" | "verified" | "needs_review" | "insufficient_evidence" | "draft" |
   "deterministic" | "author_supplied" | "references";
-export type Section = { id: string; title: string; body: string; generated?: { runId: string; state: SectionState } };
+export type Section = { id: string; title: string; body: string; generated?: { runId: string; state: SectionState; missing?: string[] } };
 export type Gap = { id: string; description: string; sourceId: string;
   kind: "Observation" | "Mock AI suggestion" | "Local suggestion" | "Potential gap" | "Documented limitation";
   page?: number | null; section?: string; evidenceIds?: string[] };
@@ -32,7 +32,8 @@ export type Claim = { passageId?: string | null; identity?: string | null; secti
   sourceFormat?: "pdf" | "xml"; evidenceVersion?: string[]; id: string; text: string;
   sourceId: string; locator: string; passage: string; status: ClaimStatus };
 export type Verification = { status: "complete" | "incomplete"; runId: string; counts: Record<string, number>;
-  removed: { sectionId: string; text: string; status: string; reason?: string | null }[]; emptySections: string[]; failedBatches: number };
+  removed: { sectionId: string; text: string; status: string; reason?: string | null }[]; emptySections: string[]; failedBatches: number;
+  revised?: { claimId: string; text: string }[] };
 export type WritingEvidence = { id: string; source_id: string; paper_id: string; title: string; identity: string;
   page: number | null; section?: string | null; text: string; source_format?: "pdf" | "xml"; version?: string[] };
 export type WritingPreview = {
@@ -47,7 +48,7 @@ export type Version = { id: string; date: string; title: string; sections: Secti
 export type Project = {
   id: string; mode: Mode; step: number; stage?: StudioStage; planningTopic?: string;
   localReferencePlan?: { sourceId: string; topic: string; direction: string; contribution: string; gap: string; paperType?: string }; updated: string; editor: boolean; title: string; topic: string;
-  problem: string; objectives: string; assumptions: string; unknowns: string; contribution: string; researchQuestions?: string; direction?: string; domain?: string; rejectedSources?: string[];
+  problem: string; objectives: string; assumptions: string; unknowns: string; contribution: string; researchQuestions?: string; direction?: string; domain?: string; rejectedSources?: string[]; replacedSources?: string[];
   decisions: string; comparison: string; findings: string; paperType: string; reference: Source | null; trace: Trace[];
   tracePartial: boolean; referenceDiagnostics?: { pageCount: number; readable: number; unreadable: number[];
     columns: number; truncated: boolean; classifications: Record<string, number> };
@@ -361,6 +362,7 @@ export function sectionStatus(section: Section): { label: string; tone: "empty" 
     case "pending_verification": return { label: "Awaiting final review", tone: "pending" };
     case "verified": return { label: "Evidence verified", tone: "verified" };
     case "needs_review": return { label: "Needs your review", tone: "warning" };
+    case "insufficient_evidence": return { label: "Needs more evidence", tone: "warning" };
     case "references": return { label: "Built from sources", tone: "verified" };
     case "deterministic": return { label: "Built from your project", tone: "draft" };
     case "author_supplied": return { label: "Your content", tone: "draft" };
