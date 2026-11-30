@@ -47,12 +47,15 @@ _COPIED_CITATION = re.compile(r"\s*(?:\[\d+(?:\s*[,–-]\s*\d+)*\](?:\s*,\s*\[\d
 # A source's own authorial voice ("we", "our survey", "this study") must not become this manuscript's voice.
 _SOURCE_VOICE = re.compile(r"(?<![\w-])(?:[Ww]e|[Oo]urs?|us)(?![\w-])|^(?:[Tt]his|[Tt]he present|[Tt]he current) (?:[\w-]+ ){0,2}?(?:study|paper|survey|review|work|article|research|meta-analysis|analysis)\b|"
                            r"\b[Ii]n (?:this|the present|the current) (?:study|paper|survey|review|work|article)\b|"
-                           r"\b[Tt]he current (?:study|paper|survey|review|work|article|research)(?:'s|’s)?\b")
+                           r"\b[Tt]he current (?:study|paper|survey|review|work|article|research)(?:'s|’s)?\b|"
+                           # "The paper shows..." reads as this manuscript; a source must be named or described.
+                           r"^The (?:paper|article|introduction|authors?|abstract)\b")
 # Writing-process phrases ("as noted in the passage") describe the prompt, not the literature.
 _PROCESS_PHRASE = re.compile(r",?\s*(?:as (?:noted|stated|mentioned|indicated|described|reported|shown|outlined|discussed) "
                              r"(?:in|by) the (?:passage|extract|excerpt|source text)s?|according to the (?:passage|extract|excerpt)s?)"
                              r"(?=[\s.,;:!?]|$)", re.I)
-_META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|\b(?:[Ss]tudies|[Rr]esearch|[Ww]ork) (?:of|on) X\b|\bX found\b")
+_META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|"
+                             r"\b(?:in|see) (?:Section|Sec\.|Table|Figure|Fig\.|Appendix|Eq\.|Equation) ?[A-Z]?\d|\b(?:[Ss]tudies|[Rr]esearch|[Ww]ork) (?:of|on) X\b|\bX found\b")
 
 
 # A sentence whose subject is a bare pronoun cannot be attributed once it stands alone or follows a removed one.
@@ -393,8 +396,12 @@ def write_references(project, papers, run_id):
 
 
 def _subject(topic):
+    """The topic as a sentence object: plain sentence case is lowered, Title Case titles and acronyms are kept."""
     topic = " ".join((topic or "").split()).rstrip(".")
-    if topic[:1].isupper() and topic[1:2].islower():
+    words = [word for word in topic.split() if word[:1].isalpha()]
+    title_case = len(words) > 1 and sum(word[0].isupper() for word in words) / len(words) > .5
+    first = topic.split(" ", 1)[0]
+    if not title_case and first[:1].isupper() and first[1:] == first[1:].lower():
         topic = topic[0].lower() + topic[1:]
     return topic
 

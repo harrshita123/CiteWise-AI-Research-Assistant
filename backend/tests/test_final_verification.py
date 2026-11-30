@@ -542,3 +542,19 @@ class SectionOpeningTests(unittest.TestCase):
         claim, = project["claims"]
         self.assertEqual(claim["text"], body)
         self.assertEqual(claim["checkedHash"], claim["hash"])
+
+
+class AttributionTests(unittest.TestCase):
+    def test_ambiguous_source_references_are_rejected(self):
+        from app.services.manuscript_engine import clean_generated_sentence
+        self.assertEqual(clean_generated_sentence("The paper demonstrates that tuning fails.")[1], "source_voice")
+        self.assertEqual(clean_generated_sentence("The introduction presents a new architecture.")[1], "source_voice")
+        self.assertEqual(clean_generated_sentence("Accuracy rose, as reported in Table 3.")[1], "meta_reference")
+        self.assertIsNone(clean_generated_sentence("Section sizes varied widely across rivers.")[1])
+
+    def test_framing_keeps_title_case_topics_and_acronyms(self):
+        from app.services.manuscript_engine import _subject
+        self.assertEqual(_subject("Prefix-Tuning with Soft Prompts for Encoder-Decoder Summarization"),
+                         "Prefix-Tuning with Soft Prompts for Encoder-Decoder Summarization")
+        self.assertEqual(_subject("RAG for clinical QA"), "RAG for clinical QA")
+        self.assertEqual(_subject("Microplastic contamination in freshwater rivers"), "microplastic contamination in freshwater rivers")
