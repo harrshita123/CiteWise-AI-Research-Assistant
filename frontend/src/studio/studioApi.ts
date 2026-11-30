@@ -80,7 +80,20 @@ export type AcquiredReference = {
   source_id: string;
   status: NonNullable<Source["fullTextStatus"]>;
   paper_id?: string;
+  reason?: string | null;
 };
+
+export type EvidenceCoverage = { question: string; status: "covered" | "limited" | "missing";
+  sources: { paperId: string; score: number; page?: number | null; section?: string | null }[] };
+export type EvidenceRecovery = {
+  indexed_before: number; indexed_after: number; target: number; met_target: boolean; version: number; approved: boolean;
+  attempts: { title: string; doi?: string | null; status: string; reason?: string | null }[];
+  sources: Source[]; coverage: EvidenceCoverage[];
+};
+
+export function recoverStudioEvidence(id: string, version: number, target: number) {
+  return request<EvidenceRecovery>(`/${encodeURIComponent(id)}/recover-evidence`, "POST", { version, target, auto_approve: false });
+}
 
 export function acquireStudioReferences(id: string, version: number, sourceIds: string[]) {
   return request<{ sources: AcquiredReference[] }>(`/${encodeURIComponent(id)}/acquire`, "POST", {

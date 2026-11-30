@@ -118,7 +118,7 @@ def _similar(left, right):
     return sum(a * b for a, b in zip(left, right))
 
 
-def screen_literature(context, records, embeddings, operation):
+def screen_literature(context, records, embeddings, operation, limit=10):
     """Rank by meaning, with a higher bar for records supported by title only."""
     if not records:
         return [], "no_candidates"
@@ -178,7 +178,7 @@ def screen_literature(context, records, embeddings, operation):
                          "relevance_terms": matched[:5], "relevance_excerpt": excerpt[:250] or record["title"]})
     for reason, count in rejection.items():
         log("IRRELEVANT SOURCE REJECTED", operation, monotonic(), "rejected", reason=reason, source_count=count)
-    return sorted(accepted, key=lambda record: (-record["score"], record["id"]))[:10], "complete"
+    return sorted(accepted, key=lambda record: (-record["score"], record["id"]))[:limit], "complete"
 
 
 def unique_records(records, paper, title):

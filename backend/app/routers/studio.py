@@ -30,7 +30,10 @@ from ..services.orchestra_materials import version as source_version
 from ..services.orchestra_runs import stable_hash
 from ..services.manuscript_plan import clean_keywords, valid_domain
 from ..services.reference_topics import ReferenceCache, gather_context, recommend_reference
-from ..services.studio_discovery import log
+from ..services.evidence_recovery import (eligible, known_keys, measure_coverage, record_keys, recovery_queries,
+                                          research_questions, source_from_record)
+from ..services.reference_topics import screen_literature
+from ..services.studio_discovery import StudioSearch, log, recommend
 from ..services.studio_full_text import FullTextError, attach_full_text_grants, open_grant
 from ..services.studio_preparation import prepare
 from ..services.studio_model_runtime import StudioSemanticVerifier
@@ -52,6 +55,17 @@ class ProjectSave(BaseModel):
 class AcquireReferences(BaseModel):
     version: int = Field(gt=0)
     source_ids: list[str] = Field(min_length=1, max_length=8)
+
+
+class RecoverEvidence(BaseModel):
+    version: int = Field(ge=1)
+    # A configurable initial target (about 8-15 full texts suits a broad narrative review); never a requirement.
+    target: int = Field(default=8, ge=1, le=20)
+    max_attempts: int = Field(default=12, ge=0, le=20)
+    auto_approve: bool = False
+
+
+RECOVERY_SECONDS = 240
 
 
 class PrepareResearch(BaseModel):
@@ -317,6 +331,104 @@ async def acquire_references(project_id: UUID, body: AcquireReferences, request:
             log("FULL TEXT ACQUISITION", operation, started, result["status"], reason=result.get("reason"))
             results.append({"source_id": source_id, **result})
     return {"sources": results}
+
+
+@router.post("/{project_id}/recover-evidence")
+async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Request,
+                           user: UserResponse = Depends(get_current_user)):
+    """Widen discovery and acquire accessible, relevant full texts until the evidence target is met.
+
+    Bounded by ``max_attempts`` acquisitions and a time budget. Recovered sources are returned for the
+    author to approve, or added to the approved set when ``auto_approve`` was chosen. Coverage per research
+    question is reported either way.
+    """
+    settings = get_settings()
+    origin = request.headers.get("origin")
+    if origin and origin not in settings.cors_origins:
+        raise HTTPException(403, "This request origin is not allowed.")
+    operation = str(project_id)
+    saved = await repository(request).find(user.id, operation)
+    if saved is None or saved["version"] != body.version:
+        raise HTTPException(409, "Save the latest project before recovering evidence.")
+    project = saved["project"]
+    lock = getattr(request.app.state, "studio_acquisition_lock", None)
+    if lock is None:
+        lock = request.app.state.studio_acquisition_lock = asyncio.Lock()
+    if lock.locked():
+        raise HTTPException(429, "Another reference batch is being processed.", headers={"Retry-After": "5"})
+    started = monotonic()
+    approved = set(project.get("approved", []))
+    papers = request.app.state.paper_repository
+
+    async def indexed_ids(sources):
+        found = []
+        for row in sources:
+            if row.get("paperId") and row["paperId"] not in found:
+                paper = await papers.find(user.id, row["paperId"])
+                if paper and ready_for_research(paper):
+                    found.append(row["paperId"])
+        return found
+
+    before = await indexed_ids([row for row in project["candidates"] if row["id"] in approved])
+    attempts, added, searched = [], [], 0
+    async with lock:
+        if len(before) < body.target and body.max_attempts:
+            known = known_keys(project["candidates"])
+            pool = {}
+            for query in recovery_queries(project, StudioSearch):
+                if monotonic() - started > 60:
+                    break
+                try:
+                    found = await run_in_threadpool(recommend, request.app.state.discovery_service, query, [], operation,
+                                                    semantic_candidates=True)
+                except Exception:
+                    continue
+                searched += 1
+                for record in found["results"]:
+                    if eligible(record, known) and not any(record_keys(record) & record_keys(other) for other in pool.values()):
+                        pool[record["id"]] = record
+            context = {"title": project["topic"], "passages": [{"role": "objective", "text": value[:850]}
+                       for value in (project.get("objectives"), project.get("problem"), *research_questions(project)) if value]}
+            ranked, _ = await run_in_threadpool(screen_literature, context, list(pool.values()),
+                                                getattr(request.app.state.ingestion_service, "embeddings", None), operation, 20)
+            ranked = attach_full_text_grants(ranked, user.id, settings.session_signing_secret)
+            for record in ranked:
+                if not record.get("full_text_grant"):
+                    continue
+                if len(before) + len(added) >= body.target or len(attempts) >= body.max_attempts:
+                    break
+                if monotonic() - started > RECOVERY_SECONDS:
+                    attempts.append({"title": record["title"][:200], "status": "skipped", "reason": "time_budget"})
+                    break
+                source = source_from_record(record)
+                step = monotonic()
+                try:
+                    result = await acquire_source(source, user, request, settings, operation)
+                except Exception:
+                    result = {"status": "processing_failed", "reason": "import_unavailable"}
+                log("EVIDENCE RECOVERY", operation, step, result["status"], reason=result.get("reason"))
+                attempts.append({"title": record["title"][:200], "doi": record.get("doi"), "status": result["status"],
+                                 "reason": result.get("reason")})
+                if result["status"] == "evidence_indexed" and result.get("paper_id") not in before:
+                    source.update(paperId=result["paper_id"], fullTextStatus="evidence_indexed")
+                    added.append(source)
+    after = before + [row["paperId"] for row in added]
+    coverage = await run_in_threadpool(measure_coverage, request.app.state.ingestion_service, user.id, after,
+                                       research_questions(project))
+    version = saved["version"]
+    if body.auto_approve and added:
+        project["candidates"] = project["candidates"] + added
+        project["approved"] = project["approved"] + [row["id"] for row in added]
+        try:
+            version = await repository(request).save(user.id, operation, saved["version"], project)
+        except (ProjectConflict, ProjectDeleted):
+            raise HTTPException(409, "The project changed while evidence was recovered; the sources stay in your Library.") from None
+    log("EVIDENCE RECOVERY", operation, started, "complete", indexed_before=len(before), indexed_after=len(after),
+        target=body.target, attempt_count=len(attempts), search_count=searched,
+        covered=sum(row["status"] == "covered" for row in coverage), missing=sum(row["status"] == "missing" for row in coverage))
+    return {"indexed_before": len(before), "indexed_after": len(after), "target": body.target, "attempts": attempts,
+            "sources": added, "approved": bool(body.auto_approve and added), "coverage": coverage, "version": version,
+            "met_target": len(after) >= body.target}
 
 
 @router.get("")

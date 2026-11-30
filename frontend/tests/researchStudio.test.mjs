@@ -7,7 +7,7 @@ import { transformWithOxc } from "vite";
 const modelFile = new URL("../src/studio/model.ts", import.meta.url);
 const { code } = await transformWithOxc(await readFile(modelFile, "utf8"), modelFile.pathname);
 const {
-  assistantTaskFor, changeStep, cite, claimCanSave, createOutline, createProject, extractTrace, mockSuggestion,
+  assistantTaskFor, changeStep, cite, fullTextNote, claimCanSave, createOutline, createProject, extractTrace, mockSuggestion,
   manuscriptMarkdown, migrateInlineCitations, readProjects, restore, reviewSuggestion, safeUrl, sectionStatus, snapshot,
   stageOf, steps, storageKey, studioStages, suggestedOutline, suggestedType,
 } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
@@ -207,4 +207,11 @@ test("section status reflects generation and verification state", () => {
   assert.equal(sectionStatus({ id: "a", title: "A", body: "Text.", generated: { runId: "r", state: "verified" } }).tone, "verified");
   assert.deepEqual(sectionStatus({ id: "a", title: "Abstract", body: "This review examines X.", generated: { runId: "r", state: "insufficient_evidence" } }),
     { label: "Needs more evidence", tone: "warning" });
+});
+
+test("sources explain why their full text is not used as evidence", () => {
+  assert.equal(fullTextNote({ fullTextStatus: "full_text_unavailable", fullTextReason: "access_refused" }),
+    "Not used as evidence: the publisher refused automated access.");
+  assert.equal(fullTextNote({ fullTextStatus: "evidence_indexed", fullTextReason: null }), "");
+  assert.equal(fullTextNote({ fullTextStatus: "full_text_unavailable", fullTextReason: "new_code" }), "Not used as evidence: new code.");
 });

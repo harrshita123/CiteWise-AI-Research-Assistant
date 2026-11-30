@@ -59,7 +59,7 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
         latest.current.update({ candidates: current.candidates.map(source => {
           const next = imported.get(source.id);
           return next && current.approved.includes(source.id)
-            ? { ...source, fullTextStatus: next.status, paperId: next.paper_id }
+            ? { ...source, fullTextStatus: next.status, paperId: next.paper_id, fullTextReason: next.reason ?? null }
             : source;
         }) });
       }).catch(() => {

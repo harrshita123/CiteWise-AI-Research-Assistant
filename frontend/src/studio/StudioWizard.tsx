@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { getLibraryPaper, getPaperStructure, uploadPaper, paperFileUrl, type Paper } from "../services/papersApi";
-import { createOutline, paperTypes, studioLog, suggestedOutline, traceDescription, type Project } from "./model";
+import { createOutline, fullTextReasons, paperTypes, studioLog, suggestedOutline, traceDescription, type Project } from "./model";
 import StudioDiscovery from "./StudioDiscovery";
 import ReferencePicker, { type ReferenceChoice } from "./ReferencePicker";
 import { referencePlanFor, type ReferenceTopics, type ResearchDirection } from "./referenceDirections";
 import LiteratureMatrix from "./LiteratureMatrix";
 import { discoveryHandoff, recommendationSource, sameSource, stageReferenceSources } from "./academicDiscovery";
-import { loadReferenceTopics, understandTopic } from "./studioApi";
+import { loadReferenceTopics, recoverStudioEvidence, understandTopic, type EvidenceRecovery } from "./studioApi";
 import { librarySource, SourceCard, SourceWorkspace } from "./StudioSources";
 import { PreparationSummary, useResearchPreparation } from "./StudioPreparation";
 
@@ -199,9 +199,8 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
     </div>
     <ol className="studio-checklist" aria-label="Research progress">{steps.map(step => <li key={step.label} data-done={step.done || undefined}>
       <strong>{step.label}</strong><small>{step.detail}</small></li>)}</ol>
-    {approved.length > 0 && indexed.length < 3 && !research.acquiring && <p className="studio-note" role="status">
-      Only {indexed.length} approved {indexed.length === 1 ? "source has" : "sources have"} accessible full text. The manuscript will be
-      limited to this evidence — add accessible sources below for a broader review.</p>}
+    {approved.length > 0 && !research.acquiring && <EvidencePanel project={project} update={update} indexed={indexed.length}
+      accountReady={accountReady} syncProject={syncProject} />}
     {research.processingError && <div role="alert"><p>{research.processingError}</p>
       <button type="button" className="studio-button secondary" onClick={research.retryImport}>Retry full-text retrieval</button></div>}
     {pending.length > 0 && <section className="studio-stack" aria-label="Review suggested references">
@@ -226,6 +225,61 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
     <details className="studio-item"><summary>Your research notes and gaps</summary><Gaps project={project} update={update} /></details>
     <details className="studio-item"><summary>Edit outline</summary><Outline project={project} update={update} /></details>
   </div>;
+}
+
+/** A configurable starting target for indexed full texts: broad reviews need more than focused papers. */
+export function evidenceTarget(paperType: string) {
+  return /review/i.test(paperType || "Review") ? 8 : 5;
+}
+
+function EvidencePanel({ project, update, indexed, accountReady, syncProject }: {
+  project: Project; update: Update; indexed: number; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
+}) {
+  const latest = useRef(project);
+  latest.current = project;
+  const target = evidenceTarget(project.paperType);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<EvidenceRecovery>();
+  async function recover() {
+    setRunning(true);
+    setError("");
+    try {
+      const version = await syncProject(latest.current);
+      const response = await recoverStudioEvidence(latest.current.id, version, target);
+      const current = latest.current;
+      const fresh = response.sources.filter(source => !current.candidates.some(row => sameSource(row, source)));
+      if (fresh.length) {
+        // Choosing this action approves the relevant, already indexed sources it finds; each can still be removed.
+        update({ candidates: [...current.candidates, ...fresh], approved: [...current.approved, ...fresh.map(source => source.id)] });
+      }
+      setResult(response);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Evidence search didn’t finish. Try again.");
+    } finally {
+      setRunning(false);
+    }
+  }
+  const coverage = result?.coverage ?? [];
+  return <section className="studio-item studio-stack" aria-label="Evidence">
+    <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
+      <p>{indexed} of {target} full-text sources indexed{indexed >= target ? " — enough to start writing." :
+        indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
+      {indexed < target && <button type="button" className="studio-button" disabled={running || !accountReady} onClick={recover}>
+        {running ? "Searching…" : "Find more accessible sources"}</button>}</div>
+    {running && <p role="status">Searching further results and your research questions, then retrieving relevant open-access
+      full text. This can take a few minutes.</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && <p role="status">{result.sources.length ? `Added ${result.sources.length} indexed ${result.sources.length === 1 ? "source" : "sources"}. ` :
+      "No additional accessible sources were found. "}{result.met_target ? "The evidence target is met." :
+      "The target was not reached within the search budget. You can continue with a limited draft, or add PDFs you can access in Library."}</p>}
+    {coverage.length > 0 && <ul className="studio-coverage" aria-label="Evidence coverage by research question">
+      {coverage.map(row => <li key={row.question} data-status={row.status}><span>{{ covered: "Covered", limited: "Limited", missing: "Missing" }[row.status]}</span>
+        {" "}{row.question} <small>({row.sources.length} {row.sources.length === 1 ? "source" : "sources"})</small></li>)}</ul>}
+    {result && result.attempts.length > 0 && <details><summary>Retrieval details ({result.attempts.length} attempts)</summary><ul>
+      {result.attempts.map((attempt, index) => <li key={index}>{attempt.title} — {attempt.status === "evidence_indexed" ? "indexed" :
+        fullTextReasons[attempt.reason ?? ""] ?? attempt.status.replaceAll("_", " ")}</li>)}</ul></details>}
+  </section>;
 }
 
 function StudioPlanFields({ project, update }: { project: Project; update: Update }) {

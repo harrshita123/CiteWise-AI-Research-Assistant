@@ -28,7 +28,10 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const [venue, setVenue] = useState<OrchestraVenue>("article");
   const [style, setStyle] = useState<"numeric" | "none">("numeric");
   const [includeFigures, setIncludeFigures] = useState(true);
-  const [disclosure, setDisclosure] = useState("This manuscript was drafted with AI assistance in CiteWise from the cited open-access sources. The author reviewed and edited the content.");
+  // The disclosure only states author review once the author has confirmed it.
+  const [authorReviewed, setAuthorReviewed] = useState(false);
+  const [disclosureBase, setDisclosure] = useState("This manuscript was drafted with AI assistance in CiteWise from the cited open-access sources.");
+  const disclosure = authorReviewed ? `${disclosureBase.trim()} The author reviewed and edited the content.` : disclosureBase;
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
 
@@ -151,7 +154,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
         <label>Publication format<select value={venue} onChange={event => setVenue(event.target.value as OrchestraVenue)}>
           <option value="article">General article</option><option value="cvpr2025">CVPR 2025</option><option value="iclr2025">ICLR 2025</option></select></label>
       </div>
-      <label>AI assistance disclosure<textarea rows={2} maxLength={600} value={disclosure} onChange={event => setDisclosure(event.target.value)} /></label>
+      <label>AI assistance disclosure<textarea rows={2} maxLength={560} value={disclosureBase} onChange={event => setDisclosure(event.target.value)} /></label>
+      <label className="studio-check"><input type="checkbox" checked={authorReviewed} onChange={event => setAuthorReviewed(event.target.checked)} />
+        I have reviewed and edited this manuscript (adds this statement to the disclosure)</label>
       {figures.length > 0 && <label className="studio-check"><input type="checkbox" checked={includeFigures}
         onChange={event => setIncludeFigures(event.target.checked)} /> Include {figures.length} accepted figure{figures.length > 1 ? "s" : ""}</label>}
       <div className="studio-actions">

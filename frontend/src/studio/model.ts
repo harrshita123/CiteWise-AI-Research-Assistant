@@ -11,8 +11,26 @@ export type Source = {
   providers?: string[]; methods?: string[]; matches?: string[]; categories?: string[];
   registryId?: string; fullTextGrant?: string; publicationType?: string | null;
   fullTextStatus?: "evidence_indexed" | "full_text_retrieved" | "full_text_unavailable" | "processing_failed";
+  fullTextReason?: string | null; recovered?: boolean;
   access?: "library" | "open_pdf" | "arxiv" | "open_access" | "metadata_only";
 };
+/** Plain-language reasons a source's full text could not be used (server acquisition failure codes). */
+export const fullTextReasons: Record<string, string> = {
+  access_refused: "the publisher refused automated access", not_found: "the open-access link no longer exists",
+  connection_failed: "the host could not be reached", timeout: "the host did not respond in time",
+  http_only_host: "the host offers no secure (HTTPS) download", not_pdf: "the link leads to a web page, not the paper",
+  publication_identity_mismatch: "the downloaded file is a different publication or its DOI conflicts",
+  no_candidate: "no open-access copy was found", rate_limited: "the host is limiting requests; try again later",
+  server_error: "the host returned an error; try again later", too_large: "the file is larger than the upload limit",
+  unavailable: "the copy could not be downloaded", unsafe_url: "the link is not a safe public address",
+  unsafe_address: "the link is not a safe public address",
+};
+
+export function fullTextNote(source: Source) {
+  if (source.fullTextStatus !== "full_text_unavailable" && source.fullTextStatus !== "processing_failed") return "";
+  return source.fullTextReason ? `Not used as evidence: ${fullTextReasons[source.fullTextReason] ?? source.fullTextReason.replaceAll("_", " ")}.` : "";
+}
+
 export type Passage = { chunk_index: number; page_number: number; text: string; section?: string | null };
 export type Trace = {
   id: string; name: string; page: number; passage: string; words: number; detected: boolean;

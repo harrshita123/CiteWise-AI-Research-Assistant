@@ -9,7 +9,8 @@ export type Recommendation = {
 };
 export const ACCESSIBLE = new Set(["library", "open_pdf", "arxiv", "open_access"]);
 export const accessLabel: Record<string, string> = {
-  library: "In your Library", open_pdf: "Open-access PDF", arxiv: "arXiv preprint", open_access: "Open access",
+  // A discovered location is only a possibility until CiteWise has retrieved and indexed the full text.
+  library: "In your Library", open_pdf: "Possible open-access PDF", arxiv: "arXiv preprint", open_access: "Possible open-access copy",
   metadata_only: "Metadata only · full text unlikely",
 };
 export type Discovery = {

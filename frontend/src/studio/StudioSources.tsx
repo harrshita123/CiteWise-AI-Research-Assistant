@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { listPapers, paperFileUrl, type Paper } from "../services/papersApi";
-import { safeUrl, studioLog, type Project, type Source } from "./model";
+import { fullTextNote, safeUrl, studioLog, type Project, type Source } from "./model";
 
 export function librarySource(paper: Paper): Source {
   const identity = paper.publication_identity;
@@ -54,6 +54,7 @@ export function SourceCard({ source, children }: { source: Source; children?: Re
     <small>{[source.authors, source.date, source.venue, source.publicationType?.replaceAll("-", " "),
       source.providers?.join(" / ") || source.provenance, source.identity].filter(Boolean).join(" · ")}</small>
     {source.doi && <small>DOI {source.doi}</small>}
+    {fullTextNote(source) && <small className="studio-muted">{fullTextNote(source)}</small>}
     <div className="studio-actions">
       {pdf && <a href={pdf} target="_blank" rel="noreferrer">Open-access PDF</a>}
       {url && <a href={url} target="_blank" rel="noreferrer">Publication record</a>}

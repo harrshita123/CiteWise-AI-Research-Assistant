@@ -249,3 +249,11 @@ span.studio-grow { flex-basis: 0; }
 .studio-references { white-space: pre-wrap; font: inherit; font-size: .92em; line-height: 1.6; margin: 0; }
 .studio-assistant { display: grid; gap: 10px; }
 .studio-assistant-answer { white-space: pre-wrap; line-height: 1.65; }
+
+/* Evidence coverage by research question (Research stage). Uses theme tokens so both themes work. */
+.studio-coverage { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.studio-coverage li { padding: 6px 8px; border: 1px solid var(--studio-edge); border-radius: 8px; background: var(--studio-raised); }
+.studio-coverage li > span { display: inline-block; min-width: 72px; font-weight: 600; }
+.studio-coverage li[data-status="covered"] > span { color: var(--teal, #0f9f8f); }
+.studio-coverage li[data-status="limited"] > span { color: #b7791f; }
+.studio-coverage li[data-status="missing"] > span { color: #c2413b; }
