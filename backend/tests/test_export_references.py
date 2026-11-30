@@ -101,3 +101,13 @@ class UnverifiedReferenceTests(unittest.TestCase):
         self.assertIn("DRAFT", tex)
         self.assertIn("note = {Publication metadata not yet verified}", bib)
         self.assertNotIn("author =", bib)  # nothing is filled in for an unverified record
+
+
+class AuthorFieldTests(unittest.TestCase):
+    def test_affiliations_listed_as_authors_are_dropped_and_comma_names_braced(self):
+        entry = bib_entry(1, {"title": "T", "venue": "J", "year": 2025, "doi": "10.1000/x", "unverified": True, "authors": [
+            "Department of Electrical, Faculty of Engineering, Universiti Kebangsaan Malaysia, 43600", "Seri Mustaza", "Smith, John"]})
+        self.assertIn("author = {Seri Mustaza and {Smith, John}}", entry)
+        self.assertNotIn("Department", entry)
+        self.assertEqual(entry.count("note ="), 1)
+        self.assertIn("note = {Publication metadata not yet verified. \\url{https://doi.org/10.1000/x}}", entry)

@@ -234,6 +234,16 @@ def search_methods_text(project, papers):
 VERIFIED_IDENTITIES = {"verified_published", "verified_preprint", "corroborated_metadata", "verified_fulltext"}
 
 
+_AFFILIATION_NAME = re.compile(r"\b(?:department|faculty|universit[a-z]*|institut[a-z]*|school|college|cent(?:er|re)|"
+                               r"laborator[a-z]*|hospital|academy|ministry|corporation|inc\.|ltd)\b|\d{3,}", re.I)
+
+
+def person_names(values, limit=20):
+    """Author names from registry metadata, without affiliations that some records list as authors."""
+    return [" ".join(str(name).split()) for name in values or [] if str(name).strip()
+            and not _AFFILIATION_NAME.search(str(name)) and len(str(name)) <= 80][:limit]
+
+
 def reference_entry(identity, source=None):
     """Author (Year). Title. Venue. Link — from validated metadata only, describing the version actually read.
 
@@ -244,7 +254,7 @@ def reference_entry(identity, source=None):
     authors = identity.get("authors") if isinstance(identity.get("authors"), list) else None
     if not authors and source.get("authors"):
         authors = [name.strip() for name in str(source["authors"]).split(",") if name.strip()]
-    authors = [str(name) for name in (authors or [])][:20]
+    authors = person_names(authors)
     author_text = (", ".join(authors[:6]) + (", et al." if len(authors) > 6 else "")) if authors else ""
     own_doi = str(identity.get("doi") or "")
     same_version = not preprint(identity) and (not own_doi or own_doi.casefold() == str(source.get("doi") or "").casefold())

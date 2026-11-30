@@ -113,10 +113,18 @@ def reference_records(project, paper_meta, allow_unverified=False):
 _DOI = re.compile(r"10\.\d{4,9}/[^\s{}\\%#]+")
 
 
+def escape_author(value):
+    """Escape an author field but keep the braces that protect comma-containing names."""
+    return "".join("{" if part == "\ue000" else "}" if part == "\ue001" else part for part in
+                   escape(value.replace("{", "\ue000").replace("}", "\ue001")))
+
+
 def bib_entry(number, identity):
     """One BibTeX entry from validated metadata only. Journal articles use @article so standard styles print
     the venue; the DOI link goes in ``note`` because ``plain``-family styles ignore ``doi`` and ``url``."""
-    authors = identity.get("authors") or []
+    from .manuscript_plan import person_names
+    # Brace a name that still contains a comma so BibTeX does not split it into extra name parts.
+    authors = [f"{{{name}}}" if "," in name else name for name in person_names(identity.get("authors") or [])]
     doi = str(identity.get("doi") or "").strip()
     arxiv = str(identity.get("arxiv_id") or "") if preprint(identity) else ""
     arxiv = arxiv if re.fullmatch(r"(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?", arxiv) else ""
@@ -125,14 +133,17 @@ def bib_entry(number, identity):
     if arxiv and (not venue or str(venue).casefold() == "arxiv"):
         venue = None
         identity = {**identity, "howpublished": f"arXiv preprint arXiv:{arxiv}"}
-    fields = {"author": " and ".join(authors) if isinstance(authors, list) else "", "title": identity["title"],
+    fields = {"author": " and ".join(authors), "title": identity["title"],
               "journal" if venue else "howpublished": venue or identity.get("howpublished"), "year": identity.get("year"),
               "doi": doi if _DOI.fullmatch(doi) else ""}
-    lines = [f"  {name} = {{{escape(value)}}}" for name, value in fields.items() if value]
-    if identity.get("unverified"):
-        lines.append("  note = {Publication metadata not yet verified}")
+    lines = [f"  {name} = {{{escape(value)}}}" if name != "author" else f"  author = {{{escape_author(value)}}}"
+             for name, value in fields.items() if value]
+    notes = ["Publication metadata not yet verified"] if identity.get("unverified") else []
     if link:
-        lines += ["  url = {" + link + "}", "  note = {\\url{" + link + "}}"]
+        lines.append("  url = {" + link + "}")
+        notes.append("\\url{" + link + "}")
+    if notes:  # BibTeX keeps only one note field
+        lines.append("  note = {" + ". ".join(notes) + "}")
     return f"@{'article' if venue else 'misc'}{{ref{number},\n" + ",\n".join(lines) + "\n}"
 
 
