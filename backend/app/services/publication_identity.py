@@ -39,7 +39,8 @@ def layout_title(page):
         # Some PDFs place each line of a centered title in its own text block.
         if previous:
             prior_size, prior_top, prior_bottom, prior_center, prior_value = previous
-            if abs(prior_size - size) < .3 and abs(center - prior_center) < size and 0 <= top - prior_bottom <= size:
+            # Tightly set titles can overlap the previous line's box slightly.
+            if abs(prior_size - size) < .3 and abs(center - prior_center) < size and -size * .5 <= top - prior_bottom <= size:
                 top, value = prior_top, prior_value + " " + value
         if 3 <= len(value.split()) <= 50:
             candidates.append((size, -top, len(value), value))
@@ -135,9 +136,10 @@ def first_page_dois(first):
     # Typeset identifiers can wrap immediately after the DOI prefix.
     front = re.sub(r"(10\.\d{4,9}/)[ \t]*\n[ \t]*(?=\w)", r"\1", front)
     pattern = r"10\.\d{4,9}/[-._;()/:a-z0-9]+"
-    standalone = re.findall(rf"(?im)^[ \t]*(?:doi[ \t]*:[ \t]*|doi[ \t]+|https?://(?:dx\.)?doi\.org/)({pattern})[ \t]*$", front)
+    resolver = r"(?:https?://(?:dx\.)?doi\.org/)"
+    standalone = re.findall(rf"(?im)^[ \t]*(?:doi[ \t]*:[ \t]*{resolver}?|doi[ \t]+{resolver}?|{resolver})({pattern})[ \t]*$", front)
     footer = re.findall(rf"(?im)^[^\n]{{0,100}}\|[^\S\n]*https?://(?:dx\.)?doi\.org/({pattern})(?=[^\S\n]|$)", front)
-    locators = standalone or footer or re.findall(rf"(?i)\bdoi[ \t]*:[ \t]*({pattern})", front)
+    locators = standalone or footer or re.findall(rf"(?i)\bdoi[ \t]*:[ \t]*{resolver}?({pattern})", front)
     return {doi for raw in locators if (doi := normalize_doi(trim_doi(raw)))}
 
 
@@ -210,7 +212,12 @@ def manuscript_front_page(document):
         r"(?im)^\s*(?:permanent repository link|repository (?:link|url|record))\s*:\s*https?://", opening)
     repository_cover = citation_cover or deposit_fields or reuse_cover or (
         (REPOSITORY.search(opening) or described_copy) and DEPOSIT_NOTICE.search(opening))
+    # A near-empty first page (an image-only journal cover, or an issue cover carrying just volume and DOI)
+    # precedes the article's own title page in many open-access journal PDFs.
     if not (repository_cover or series_cover):
+        sparse_cover = document.page_count > 1 and len(first.split()) < 25 and not ABSTRACT_HEADING.search(first)
+        if sparse_cover and layout_title(document[1]):
+            return 1, document[1].get_text("text")[:30000].replace(" ", " "), False
         return 0, first, False
     viable = None
     for index in range(1, min(4, document.page_count)):
@@ -274,6 +281,12 @@ def extract_identity_input(content: bytes, include_tail: bool = False) -> dict:
         cover_doi = None
         if cover and repository_cover_matches(cover, title, visible_authors):
             identifiers = first_page_dois(cover)
+            if len(identifiers) == 1:
+                cover_doi = next(iter(identifiers))
+        elif front_index == 1 and len(document[0].get_text("text").split()) < 25:
+            # A sparse journal cover printing a single DOI identifies this same file; keeping it lets a
+            # conflicting registry DOI still be detected after the title is read from page 2.
+            identifiers = first_page_dois(document[0].get_text("text"))
             if len(identifiers) == 1:
                 cover_doi = next(iter(identifiers))
         text = re.split(r"(?im)^\s*(?:references|bibliography|works cited)\s*$", "\n".join(pages), maxsplit=1)[0]

@@ -9,6 +9,7 @@ publisher gate never blocks a paper that has an open copy elsewhere:
   2. direct open-access PDF (OpenAlex best_oa_location)
   3. PMC JATS XML         (structured full text via official NCBI efetch db=pmc)
   4. Unpaywall PDFs       (repository + publisher open copies)
+  5. Landing pages        (the publisher's own citation_pdf_url declaration, from the DOI or Unpaywall)
 
 PDFs yield page-level locators; JATS yields section-level locators. Every format
 runs through the same downstream extraction → chunking → indexing. Only free,
@@ -23,7 +24,7 @@ from ..telemetry import event
 from .jats import create_jats_chunks, jats_units, matches_jats
 from .pdf_processing import create_chunks, extract_pages
 from .studio_full_text import (
-    FullTextError, _candidate_provider, download_open_pdf, matches_publication,
+    FullTextError, _candidate_provider, download_open_pdf, landing_pdf_urls, matches_publication, most_informative,
 )
 
 _PMCID = re.compile(r"\bPMC(\d+)\b", re.I)
@@ -43,20 +44,20 @@ def _log(component, message, operation, **fields):
 
 
 def _unpaywall(grant, client, operation):
-    """Return (pdf_urls, pmcid) from Unpaywall for the grant's DOI. One cached call."""
+    """Return (pdf_urls, pmcid, landing_urls) from Unpaywall for the grant's DOI. One cached call."""
     doi = grant.get("doi")
     if not (doi and client is not None and getattr(client, "crossref_email", "")):
         if doi and client is not None:
             _log("FULL TEXT RESOLUTION", "Unpaywall skipped: no contact email configured", operation,
                  provider="Unpaywall", outcome="skipped")
-        return [], None
+        return [], None, []
     try:
         payload = client.json("unpaywall", "/v2/" + quote(doi, safe=""))
     except Exception as error:
         _log("FULL TEXT RESOLUTION", "Unpaywall lookup failed", operation, provider="Unpaywall",
              outcome="failed", reason=str(error)[:60] or type(error).__name__)
-        return [], None
-    urls, pmcid, seen = [], None, set()
+        return [], None, []
+    urls, pmcid, seen, landing = [], None, set(), []
     if isinstance(payload, dict):
         for location in (payload.get("best_oa_location"), *(payload.get("oa_locations") or [])):
             if not isinstance(location, dict):
@@ -65,13 +66,17 @@ def _unpaywall(grant, client, operation):
             if isinstance(pdf, str) and pdf and pdf not in seen:
                 seen.add(pdf)
                 urls.append(pdf)
+            page = location.get("url_for_landing_page")
+            if isinstance(page, str) and page.startswith(("https://", "http://")) and page not in landing:
+                landing.append(page)
             for field in ("url_for_pdf", "url", "url_for_landing_page"):
                 found = _PMCID.search(str(location.get(field) or ""))
                 if found and not pmcid:
                     pmcid = "PMC" + found.group(1)
         _log("FULL TEXT RESOLUTION", "Unpaywall open locations resolved", operation, provider="Unpaywall",
-             outcome="ok", is_oa=payload.get("is_oa"), pdf_count=len(urls), pmc_found=bool(pmcid))
-    return urls, pmcid
+             outcome="ok", is_oa=payload.get("is_oa"), pdf_count=len(urls), pmc_found=bool(pmcid),
+             landing_count=len(landing))
+    return urls, pmcid, landing
 
 
 def _pmcid_via_esearch(doi, client, operation):
@@ -132,27 +137,32 @@ def acquire_evidence(grant, limit, client=None, operation=None):
     _log("PROVIDER SELECTION", "Selecting providers for publication identity", operation,
          has_arxiv=bool(grant.get("arxiv_id")), has_direct_pdf=bool(grant.get("url")),
          has_doi=bool(grant.get("doi")), has_pmcid=bool(grant.get("pmcid")))
-    failure = "no_candidate"
+    failures = []
     attempted = False
+    tried = set()
 
     # 1. arXiv preprint PDF.
     if grant.get("arxiv_id"):
         attempted = True
+        tried.add("https://arxiv.org/pdf/" + grant["arxiv_id"])
         acquired, failure = _try_pdf("https://arxiv.org/pdf/" + grant["arxiv_id"], grant, limit, operation, "arXiv")
+        failures.append(failure)
         if acquired:
             return _acquired(acquired, operation)
 
     # 2. Direct open-access PDF (OpenAlex).
     if grant.get("url"):
         attempted = True
+        tried.add(grant["url"])
         acquired, failure = _try_pdf(grant["url"], grant, limit, operation)
+        failures.append(failure)
         if acquired:
             return _acquired(acquired, operation)
 
     # 3. Resolve open locations (Unpaywall, one call) + a PMCID for structured XML.
-    pdf_urls, pmcid = [], grant.get("pmcid")
+    pdf_urls, pmcid, landing = [], grant.get("pmcid"), []
     if grant.get("doi"):
-        pdf_urls, unpaywall_pmcid = _unpaywall(grant, client, operation)
+        pdf_urls, unpaywall_pmcid, landing = _unpaywall(grant, client, operation)
         pmcid = pmcid or unpaywall_pmcid
         if not pmcid:
             pmcid = _pmcid_via_esearch(grant["doi"], client, operation)
@@ -168,19 +178,40 @@ def acquire_evidence(grant, limit, client=None, operation=None):
                 return _acquired(AcquiredEvidence("jats", content, "PMC", "section", pmcid), operation)
             _log("IDENTITY VALIDATION", "JATS identity did not match the record", operation,
                  provider="PMC", pmcid=pmcid, outcome="failed")
-            failure = "publication_identity_mismatch"
+            failures.append("publication_identity_mismatch")
 
     # 5. Remaining Unpaywall PDFs (repository + publisher copies).
     for url in pdf_urls:
+        if url in tried:
+            continue
+        tried.add(url)
         attempted = True
         acquired, reason = _try_pdf(url, grant, limit, operation, "Unpaywall")
         if acquired:
             return _acquired(acquired, operation)
-        failure = reason
+        failures.append(reason)
 
-    if not attempted:
-        failure = "no_candidate"
-    _log("FULL TEXT RESOLUTION", "No accessible full text found", operation, outcome="failed", reason=failure)
+    # 6. Publisher landing pages: the page's own citation_pdf_url declaration (at most two pages).
+    pages = list(dict.fromkeys([*landing, *(["https://doi.org/" + quote(grant["doi"], safe="/()")] if grant.get("doi") else [])]))
+    for page in pages[:2]:
+        links, reason = landing_pdf_urls(page)
+        _log("FULL TEXT RESOLUTION", "Landing page checked for a declared PDF", operation, provider="Publisher page",
+             outcome="ok" if links else "failed", reason=reason, link_count=len(links))
+        if reason and reason != "no_pdf_link":
+            failures.append(reason)
+        for url in links:
+            if url in tried:
+                continue
+            tried.add(url)
+            attempted = True
+            acquired, reason = _try_pdf(url, grant, limit, operation, "Publisher page")
+            if acquired:
+                return _acquired(acquired, operation)
+            failures.append(reason)
+
+    failure = most_informative(failures) if attempted or failures else "no_candidate"
+    _log("FULL TEXT RESOLUTION", "No accessible full text found", operation, outcome="failed", reason=failure,
+         attempts=len(tried))
     raise FullTextError(failure)
 
 

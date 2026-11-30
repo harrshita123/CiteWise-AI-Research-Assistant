@@ -347,3 +347,42 @@ class HeldOutRankingTests(unittest.TestCase):
                            for key, title, text in (("positive", positive, abstract), ("negative", negative, distractor))]
                 result, _ = screen_literature({"title": topic, "passages": []}, records, embeddings, "fixed-holdout")
                 self.assertEqual([row["id"] for row in result], ["positive"])
+
+
+class LandingPageTests(unittest.TestCase):
+    def test_only_declared_citation_pdf_url_is_used(self):
+        from app.services.studio_full_text import landing_pdf_urls
+        page = (b'<html><head><meta name="citation_title" content="T">'
+                b'<meta content="/article/download/5/9" name="citation_pdf_url">'
+                b'<a href="/other.pdf">other</a></head></html>')
+        with patch("app.services.studio_full_text._fetch", return_value=(page, "text/html")):
+            self.assertEqual(landing_pdf_urls("https://journal.example/article/view/5"),
+                             (["https://journal.example/article/download/5/9"], None))
+        with patch("app.services.studio_full_text._fetch", return_value=(b"<html><a href='/x.pdf'>x</a></html>", "text/html")):
+            self.assertEqual(landing_pdf_urls("https://journal.example/a"), ([], "no_pdf_link"))
+        with patch("app.services.studio_full_text._fetch", side_effect=FullTextError("access_refused")):
+            self.assertEqual(landing_pdf_urls("https://journal.example/a"), ([], "access_refused"))
+
+
+class PublicationMatchTests(unittest.TestCase):
+    TITLE = "Role of Precision Agriculture and AI in Improving Crop Productivity"
+
+    def check(self, identity, grant):
+        from app.services.studio_full_text import matches_publication
+        with patch("app.services.studio_full_text.extract_identity_input", return_value=identity):
+            return matches_publication(b"%PDF-x", grant)
+
+    def test_masthead_title_falls_back_to_the_complete_title_on_the_front_page(self):
+        identity = {"first": "Journal of Science Innovations\n" + self.TITLE + "\nA. Author, B. Author", "text": "",
+                    "layout_title": "Journal of Science Innovations", "metadata_title": ""}
+        self.assertTrue(self.check(identity, {"title": self.TITLE, "doi": None}))
+        self.assertFalse(self.check(identity, {"title": self.TITLE + " in Rice", "doi": None}))
+        self.assertFalse(self.check(identity, {"title": "AI in Crops", "doi": None}))  # too short to rely on
+
+    def test_printed_doi_conflict_always_rejects(self):
+        identity = {"first": self.TITLE + "\nDOI: 10.1000/v4i1p101", "text": "", "layout_title": self.TITLE, "metadata_title": ""}
+        self.assertFalse(self.check(identity, {"title": self.TITLE, "doi": "10.1000/v4i2p101"}))
+
+    def test_title_label_is_ignored(self):
+        identity = {"first": "TITLE " + self.TITLE, "text": "", "layout_title": "TITLE " + self.TITLE, "metadata_title": ""}
+        self.assertTrue(self.check(identity, {"title": self.TITLE, "doi": None}))

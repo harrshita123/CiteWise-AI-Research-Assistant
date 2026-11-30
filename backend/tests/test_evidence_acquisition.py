@@ -88,8 +88,32 @@ class AcquisitionOrderTests(unittest.TestCase):
         client = SimpleNamespace(crossref_email="r@e.org", json=Mock(return_value={
             "is_oa": False, "best_oa_location": None, "oa_locations": [],
             "esearchresult": {"idlist": []}}))
-        with self.assertRaises(FullTextError):
+        with self.assertRaises(FullTextError), \
+                patch("app.services.evidence_acquisition.landing_pdf_urls", return_value=([], "no_pdf_link")):
             acquire_evidence({"doi": "10.1/x", "title": "T"}, 10, client)
+
+    def test_landing_page_declared_pdf_is_tried_and_identity_checked(self):
+        client = SimpleNamespace(crossref_email="r@e.org", json=Mock(return_value={
+            "is_oa": True, "best_oa_location": {"url_for_landing_page": "https://journal.example/article/7"},
+            "oa_locations": [], "esearchresult": {"idlist": []}}))
+        with patch("app.services.evidence_acquisition.landing_pdf_urls",
+                   return_value=(["https://journal.example/article/7/pdf"], None)) as landing, \
+                patch("app.services.evidence_acquisition.download_open_pdf", return_value=b"%PDF-x") as download, \
+                patch("app.services.evidence_acquisition.matches_publication", return_value=True):
+            evidence = acquire_evidence({"doi": "10.1/x", "title": "T"}, 10, client)
+        self.assertEqual((evidence.provider, evidence.fmt), ("Publisher page", "pdf"))
+        self.assertEqual(landing.call_args_list[0].args[0], "https://journal.example/article/7")
+        download.assert_called_once_with("https://journal.example/article/7/pdf", 10)
+
+    def test_most_informative_failure_is_reported(self):
+        client = SimpleNamespace(crossref_email="r@e.org", json=Mock(return_value={
+            "is_oa": True, "best_oa_location": {"url_for_pdf": "https://a.example/x.pdf"}, "oa_locations": [],
+            "esearchresult": {"idlist": []}}))
+        with patch("app.services.evidence_acquisition.download_open_pdf",
+                   side_effect=[FullTextError("connection_failed"), FullTextError("access_refused")]), \
+                patch("app.services.evidence_acquisition.landing_pdf_urls", return_value=([], "not_found")):
+            with self.assertRaisesRegex(FullTextError, "access_refused"):
+                acquire_evidence({"doi": "10.1/x", "title": "T", "url": "https://b.example/y.pdf"}, 10, client)
 
     def test_extract_dispatches_by_format(self):
         summary, chunks = extract_evidence(AcquiredEvidence("jats", JATS, "PMC", "section", "PMC123456"),

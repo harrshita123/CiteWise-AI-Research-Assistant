@@ -159,7 +159,7 @@ def _destination(url):
         answers = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
         ips = [ipaddress.ip_address(answer[4][0]) for answer in answers]
     except (ValueError, OSError):
-        raise FullTextError("unavailable") from None
+        raise FullTextError("connection_failed") from None  # the host does not resolve
     if not ips or any(not ip.is_global or ip.is_multicast or ip.is_reserved or
                       getattr(ip, "ipv4_mapped", None) is not None or
                       getattr(ip, "sixtofour", None) is not None or getattr(ip, "teredo", None) is not None
@@ -171,14 +171,39 @@ def _destination(url):
     return hostname, str(ips[0]), target
 
 
-def download_open_pdf(url, limit):
-    deadline = monotonic() + 25
-    for _ in range(4):
+HTML_LIMIT = 3_000_000
+_STATUS_REASONS = {401: "access_refused", 403: "access_refused", 404: "not_found", 410: "not_found",
+                   429: "rate_limited"}
+# More informative failures win when several candidate locations fail for one publication.
+FAILURE_PRIORITY = ("publication_identity_mismatch", "access_refused", "not_pdf", "http_only_host", "rate_limited",
+                    "not_found", "server_error", "timeout", "connection_failed", "too_large", "unsafe_url",
+                    "unsafe_address", "invalid_redirect", "too_many_redirects", "unavailable", "no_candidate")
+
+
+def most_informative(reasons):
+    known = [reason for reason in reasons if reason]
+    return min(known, key=lambda reason: FAILURE_PRIORITY.index(reason) if reason in FAILURE_PRIORITY
+               else len(FAILURE_PRIORITY)) if known else "no_candidate"
+
+
+def _fetch(url, limit, accept, media_types, deadline_seconds=25):
+    """GET one public HTTPS resource over a DNS-pinned connection; return (bytes, media type).
+
+    Redirects are re-validated hop by hop. A redirect to plain HTTP is retried once on HTTPS at the same
+    location (many repositories serve both); there is never a plain-HTTP fallback, proxy, cookie or login.
+    """
+    deadline = monotonic() + deadline_seconds
+    upgraded = False
+    for _ in range(5):
+        if url.lower().startswith("http://"):
+            if upgraded:
+                raise FullTextError("http_only_host")
+            url, upgraded = "https://" + url[7:], True
         hostname, ip, target = _destination(url)
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise FullTextError("timeout")
-        connection = http.client.HTTPSConnection(hostname, timeout=min(6, remaining))
+        connection = http.client.HTTPSConnection(hostname, timeout=min(8, remaining))
         # Retain the HTTPS hostname for SNI and certificate validation while connecting
         # to the exact validated address. No proxy, cookies, authorization, or HTTP fallback.
         def connect_pinned(_address, timeout, source_address=None):
@@ -199,7 +224,7 @@ def download_open_pdf(url, limit):
             # behind a JavaScript challenge still refuse us, as they should).
             connection.request("GET", target, headers={
                 "User-Agent": "Mozilla/5.0 (compatible; CiteWise/1.0; open-access full-text harvester)",
-                "Accept": "application/pdf,*/*;q=0.8", "Accept-Encoding": "identity"})
+                "Accept": accept, "Accept-Encoding": "identity"})
             with connection.getresponse() as response:
                 if response.status in {301, 302, 303, 307, 308}:
                     location = response.getheader("Location")
@@ -208,10 +233,10 @@ def download_open_pdf(url, limit):
                     url = urljoin(url, location)
                     continue
                 if response.status != 200:
-                    raise FullTextError("unavailable")
+                    raise FullTextError(_STATUS_REASONS.get(response.status,
+                                                            "server_error" if response.status >= 500 else "unavailable"))
                 media = (response.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
-                if (media not in {"application/pdf", "application/octet-stream"} or
-                        response.getheader("Content-Encoding", "identity").lower() != "identity"):
+                if media not in media_types or response.getheader("Content-Encoding", "identity").lower() != "identity":
                     raise FullTextError("not_pdf")
                 length = response.getheader("Content-Length")
                 if length and (not length.isdecimal() or len(length) > 12 or int(length) > limit):
@@ -226,28 +251,71 @@ def download_open_pdf(url, limit):
                     content.extend(part)
                 if len(content) > limit:
                     raise FullTextError("too_large")
-                if not content.startswith(b"%PDF-"):
-                    raise FullTextError("not_pdf")
-                return bytes(content)
+                return bytes(content), media
+        except socket.timeout:
+            raise FullTextError("timeout") from None
         except (OSError, http.client.HTTPException, UnicodeError):
-            raise FullTextError("unavailable") from None
+            if upgraded and hostname:
+                raise FullTextError("http_only_host") from None
+            raise FullTextError("connection_failed") from None
         finally:
             connection.close()
     raise FullTextError("too_many_redirects")
 
 
-def matches_publication(content, grant):
-    """Require the downloaded document's own bibliographic identity to agree."""
+def download_open_pdf(url, limit):
+    content, _ = _fetch(url, limit, "application/pdf,*/*;q=0.8", {"application/pdf", "application/octet-stream"})
+    if not content.startswith(b"%PDF-"):
+        raise FullTextError("not_pdf")
+    return content
+
+
+_META = re.compile(r"<meta\b[^>]*>", re.I)
+
+
+def landing_pdf_urls(url):
+    """PDF links a publisher landing page declares for indexers (Highwire ``citation_pdf_url`` meta tags).
+
+    Only the page's own declaration is used: no link guessing, scripts or forms. Every returned URL is
+    downloaded and identity-checked like any other candidate.
+    """
     try:
-        extracted = extracted_paper_metadata(extract_identity_input(content)) or {}
+        page, _ = _fetch(url, HTML_LIMIT, "text/html,application/xhtml+xml;q=0.9", {"text/html", "application/xhtml+xml"},
+                         deadline_seconds=15)
+    except FullTextError as error:
+        return [], str(error)
+    found = []
+    for tag in _META.findall(page[:HTML_LIMIT].decode("utf-8", "replace")):
+        if re.search(r"""name\s*=\s*["']citation_pdf_url["']""", tag, re.I):
+            value = re.search(r"""content\s*=\s*["']([^"']{8,2000})["']""", tag, re.I)
+            if value:
+                link = urljoin(url, value.group(1).replace("&amp;", "&").strip())
+                if link not in found:
+                    found.append(link)
+    return found[:3], None if found else "no_pdf_link"
+
+
+def matches_publication(content, grant):
+    """Require the downloaded document's own bibliographic identity to agree.
+
+    A printed DOI that differs from the record always rejects. Otherwise the document must carry the record's
+    title: as its extracted title (a leading "Title" label is ignored), or, when a journal masthead is set larger
+    than the article title, as the complete title (at least six words) near the top of its front page.
+    """
+    try:
+        identity = extract_identity_input(content)
+        extracted = extracted_paper_metadata(identity) or {}
     except (RuntimeError, ValueError):
         return False
     expected_doi, actual_doi = grant.get("doi"), extracted.get("doi")
-    if expected_doi and actual_doi and expected_doi != actual_doi:
+    if expected_doi and actual_doi and expected_doi.casefold() != actual_doi.casefold():
         return False
-    actual_title = normalized_title(extracted.get("title") or "")
+    actual_title = re.sub(r"^title\s+", "", normalized_title(extracted.get("title") or ""))
     expected_title = normalized_title(grant["title"])
     if actual_title and actual_title == expected_title:
+        return True
+    front = normalized_title((identity.get("first") or "")[:2500])
+    if len(expected_title.split()) >= 6 and f" {expected_title} " in f" {front} ":
         return True
     return bool(expected_doi and actual_doi == expected_doi and actual_title and
                 set(actual_title.split()) <= set(expected_title.split()) and len(actual_title.split()) >= 4)
