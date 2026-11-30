@@ -606,3 +606,11 @@ class CopiedLayoutTests(unittest.TestCase):
         for text in ("Convolutional neural networks detected leaf blight with 96 percent accuracy in field images.",
                      "Artificial Intelligence (AI) has emerged as a tool for crop monitoring in several studies."):
             self.assertIsNone(clean_generated_sentence(text)[1], text)
+
+
+class PassageAliasTests(unittest.TestCase):
+    def test_internal_passage_ids_never_reach_the_text(self):
+        from app.services.manuscript_engine import clean_generated_sentence
+        for text in ("About 10% of binaries escape, according to p27.", "Kicks hinder binaries, a concern raised in passage p14."):
+            self.assertEqual(clean_generated_sentence(text)[1], "meta_reference")
+        self.assertIsNone(clean_generated_sentence("Masses near 85 solar masses lie in the pair-instability gap.")[1])

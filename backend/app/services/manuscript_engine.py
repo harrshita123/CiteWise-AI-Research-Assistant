@@ -60,7 +60,8 @@ _PROCESS_PHRASE = re.compile(r",?\s*(?:as (?:noted|stated|mentioned|indicated|de
 # a running head, or a figure caption. Such a "sentence" may match its source exactly and still be unreadable.
 _LAYOUT_DEBRIS = re.compile(r"[a-z]{2}\. [a-z]{3,}|\b[A-Z]{3,}(?:\s+(?:AND\s+|OF\s+)?[A-Z]{3,})+\b|\b(?:Figure|Fig\.|Table)\s*\d+\s*[:.]|"
                             r"(?<=[a-z,]\s)\d+(?:\.\d+)+\s+[A-Z][a-z]+|\b(?:[A-Z][a-z]+ ){3,}[A-Z][a-z]+ [A-Z][a-z]+ (?:are|is|was|were|have|has)\b")
-_META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|"
+_META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|(?i:\b(?:passage|extract|excerpt)s? [a-z]?\d+\b)|"
+                             r"\b(?:according to|in|from|see) [pekc]\d{1,3}\b|"
                              r"\b(?:in|see) (?:Section|Sec\.|Table|Figure|Fig\.|Appendix|Eq\.|Equation) ?[A-Z]?\d|\b(?:[Ss]tudies|[Rr]esearch|[Ww]ork) (?:of|on) X\b|\bX found\b")
 
 
