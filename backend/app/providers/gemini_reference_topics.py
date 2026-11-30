@@ -199,9 +199,10 @@ class GeminiReferenceTopics:
             "Write each topic as a concise title phrase, not a question. "
             "Make each gap a single open research question ending in '?'. Describe planned work, "
             "keep each field to one short sentence, and keep key method names in the title. "
-            "Build each topic on the reference paper's own method, a limitation it states, or a direction its "
-            "passages leave open (passage roles say which); reference_sections lists its structure. A topic must "
-            "propose distinct new work, never restate or paraphrase the reference paper's own title or question."
+            "Each topic connects the two sources: apply or extend the reference paper's method, or address a "
+            "limitation it states (passage roles say which; reference_sections lists its structure), in the setting "
+            "of the related source, and use at least one key term from the related source's title in the topic. "
+            "Propose distinct new work; never restate the reference paper's own title."
             if self.name == "Ollama" else ""
         )
         result = self._generate("TOPIC GENERATION",
