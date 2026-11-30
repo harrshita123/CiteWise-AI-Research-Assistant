@@ -177,7 +177,7 @@ for 22 of them (39,920 tokens). The batched job recorded all 28 calls (46,262 to
 interrupted and its usage is incomplete. These totals do not establish a reduction in calls or tokens.
 
 The compact RAG preparation used 1,239 input and 140 output tokens in 18.57 seconds. The preceding
-configuration used 1,950 input and exhausted its 700-token output allowance after 47.55 seconds. The compact
+configuration used 1,950 input and exhausted its 700-token output allowance twice, after 64.30 and 47.55 seconds. The compact
 request reuses the accepted fields rather than drafting them again.
 
 ### Local outage
@@ -220,8 +220,11 @@ The saved test manuscript was preserved.
 The RAG run populated 14 of 45 non-locator cells across five papers. The social-media browser run populated
 6 of 72 across eight. These are coverage counts, not independent accuracy scores. The newest extraction
 change retains exact, section-matched local candidates for omitted fields when both the deterministic scoring
-and field guard accept them. It adds no model calls. The new mocked regression and explicit missing-state tests
-pass. A new live comparison on the same approved papers is needed to establish completeness and precision gains.
+and field guard accept them. It adds no model calls. The new mocked regression and explicit missing-state tests pass.
+A read-only replay on the same indexes added one RAG contribution and one social-media methodology entry.
+It also surfaced a false match in an Author Contributions section, which is now excluded along with
+other administrative text. One previously selected RAG value was absent from the new candidate set.
+This is a small observed coverage change without independent accuracy scoring.
 
 All 20 saved social-media supporting quotes were found on the reported original PDF pages.
 Three of eight indexed papers had confirmed publication identities, with two conflicting records,
@@ -229,7 +232,20 @@ two unverified records, and one temporarily unavailable. The contents of individ
 require expert review before submission.
 
 The RAG workflow used 28 successful-path dispatches including topic analysis and compact preparation,
-with 49,896 reported tokens. The earlier truncated planning attempt added one dispatch and 2,650 tokens.
+with 49,896 reported tokens. The two earlier truncated planning attempts added two dispatches and 5,300 tokens.
 These counts include the recovery and redraft calls inside the manuscript job. The live source downloads
 used no generative model. The final regression collected 658 backend tests with 652 passed and 6 skipped.
 The frontend passed 55 tests and its production build.
+
+### Retained manuscript export checks
+
+The existing microplastics, public-health and Write Similar astrophysics manuscript snapshots
+were copied to a separate isolated test account for export. All three returned HTTP 200 for DOCX,
+PDF, LaTeX, BibTeX and the source archive. DOCX and ZIP archives passed integrity checks.
+Their PDF title pages rendered and were visually inspected.
+
+The retained astrophysics abstract renders a legacy numerical error. It says `∼103 M⊙`, whereas
+the hash-matched original for DOI 10.3847/2041-8213/ae77f6 on physical page 1 says `∼10³ M⊙`.
+The new PDF matcher accepted the original exponent and rejected the flattened legacy wording on
+that page. Export success describes the generation and bibliography gates. It does not repair
+existing manuscript text. The previous saved astrophysics manuscript is preserved.

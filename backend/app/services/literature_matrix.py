@@ -107,6 +107,8 @@ FIELDS = {
 
 _AFFILIATION = re.compile(r"\b(?:University|Universit[ée]|Institute|Department|Dept\.|Faculty|School of|College|Laboratory|"
                           r"Hospital|Corresponding author|e-?mail|@|ORCID)\b", re.I)
+_ADMINISTRATIVE = re.compile(r"^\s*(?:author(?:ship)? contributions?|acknowledg\w+|funding|competing interests|"
+                             r"conflicts? of interest|declaration of interests|data availability)\b", re.I)
 _NAME_LIST = re.compile(r"(?:\b[A-Z][a-z'\-]+(?:\s[A-Z]\.?){0,2}\s?[A-Z][a-z'\-]+,\s*){2,}")
 _INITIALS = re.compile(r"\b[A-Z]\.\s?(?:[A-Z]\.\s?)?[A-Z][a-z'\-]+")
 _CITATION_TAIL = re.compile(r"\(\s*[A-Z][^()]{0,80}(?:19|20)\d{2}[a-z]?\s*\)|\[\d+(?:[,–-]\s*\d+)*\]")
@@ -165,6 +167,8 @@ _CITED_STUDY = re.compile(r"^(?:A|One|Another|The) (?:study|paper|work|review|su
 
 def rejected(sentence):
     """Reasons a sentence can never be a matrix value."""
+    if _ADMINISTRATIVE.search(sentence):
+        return "administrative_text"
     if not re.match(r"^[A-Z0-9\"“(]", sentence):
         return "fragment"  # Starts mid-sentence at a chunk boundary.
     if _LAYOUT.search(sentence) or re.search(r"[a-z]{2}\. [a-z]{3,}|\b(?:Table|Figure|Fig\.)\s*\d+\s+(?:indicates|shows|presents)\b",
@@ -329,6 +333,8 @@ _GUARDS = {
 
 def guard(field, sentence, section):
     """Deterministic acceptance check for a model-selected (or rule-selected) matrix value."""
+    if section and _ADMINISTRATIVE.search(section):
+        return False
     if reported_absence(field, sentence):
         return not section or re.search(FIELDS[field]["sections"], section, re.I) is not None
     if rejected(sentence) or not re.search(_GUARDS[field], sentence, re.I):
@@ -395,8 +401,9 @@ def assisted_cells(candidates, choices):
     local = []
     for key, extract in candidates.items():
         field = extract.get("field_hint")
-        if field in FIELDS and (reported_absence(field, extract["quote"]) or
-                                accept(field, extract["quote"], extract["section"]) >= 4):
+        section = extract.get("section") or ""
+        if field in FIELDS and re.search(FIELDS[field]["sections"], section, re.I) and (
+                reported_absence(field, extract["quote"]) or accept(field, extract["quote"], section) >= 4):
             local.append({"column": field, "extract_id": key})
     cells, used = {}, {}
     for row in [*choices, *local]:

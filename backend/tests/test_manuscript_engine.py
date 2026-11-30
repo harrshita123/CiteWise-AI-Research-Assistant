@@ -108,10 +108,14 @@ class MatrixFieldPrecisionTests(unittest.TestCase):
                    "quote": "We collected 240 sediment samples from coastal stations during the study."},
             "e2": {**common, "field_hint": "findings", "section": "Background",
                    "quote": "We found that plastic fragments were present in downstream river samples."},
+            "e3": {**common, "field_hint": "contribution", "section": "Author Contributions",
+                   "quote": "The authors contributed equally and approved the final published version."},
         }
         cells = assisted_cells(candidates, [])
         self.assertEqual(list(cells), ["methods"])
         self.assertEqual(cells["methods"]["page"], 2)
+        self.assertEqual(list(assisted_cells(candidates, [{"column": "contribution", "extract_id": "e3"}])),
+                         ["methods"])
 
     def test_explicit_absence_is_distinct_from_missing_retrieval(self):
         passage = SimpleNamespace(text="The sample size was not reported. The evaluation metrics were not applicable to this study.",
