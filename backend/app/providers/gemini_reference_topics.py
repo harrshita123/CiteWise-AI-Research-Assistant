@@ -60,6 +60,9 @@ class LocalTopic(TopicDetails):
 
 
 class LocalTopics(Topics):
+    # The prompt asks for one or two topics to keep the local call inside the Ollama timeout (three took up to
+    # 136 s of the 150 s budget on an M3). The schema still accepts three: Ollama does not reliably enforce
+    # maxItems, and rejecting a third topic would discard the valid ones.
     topics: list[LocalTopic] = Field(max_length=3)
 
 
@@ -194,7 +197,7 @@ class GeminiReferenceTopics:
         passages = {row["id"]: row for row in context["passages"]}
         references = {f"r{i}": item for i, item in enumerate(literature, 1)}
         local_guidance = (
-            " Suggest one to three concise topics whenever both sources support a viable idea. "
+            " Suggest one or two concise topics whenever both sources support a viable idea. "
             "Pick one reference_passage_id from passages and one related_source_id from literature. "
             "Write each topic as a concise title phrase, not a question. "
             "Make each gap a single open research question ending in '?'. Describe planned work, "
