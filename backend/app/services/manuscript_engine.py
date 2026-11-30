@@ -45,7 +45,7 @@ def near_duplicate(text, existing, threshold=.7, contained=.8):
 _COPIED_CITATION = re.compile(r"\s*(?:\[\d+(?:\s*[,–-]\s*\d+)*\](?:\s*,\s*\[\d+(?:\s*[,–-]\s*\d+)*\])*"
                               r"|\((?:[A-Z][\w'’-]+(?: et al\.)?(?:,| and| &)? )+(?:19|20)\d{2}[a-z]?(?:;\s*[^()]{0,60}?(?:19|20)\d{2}[a-z]?)*\))")
 # A source's own authorial voice ("we", "our survey", "this study") must not become this manuscript's voice.
-_SOURCE_VOICE = re.compile(r"(?<![\w-])(?:[Ww]e|[Oo]urs?|us)(?![\w-])|^(?:[Tt]his|[Tt]he present|[Tt]he current) (?:study|paper|survey|review|work|article|research)\b|"
+_SOURCE_VOICE = re.compile(r"(?<![\w-])(?:[Ww]e|[Oo]urs?|us)(?![\w-])|^(?:[Tt]his|[Tt]he present|[Tt]he current) (?:[\w-]+ ){0,2}?(?:study|paper|survey|review|work|article|research|meta-analysis|analysis)\b|"
                            r"\b[Ii]n (?:this|the present|the current) (?:study|paper|survey|review|work|article)\b|"
                            r"\b[Tt]he current (?:study|paper|survey|review|work|article|research)(?:'s|’s)?\b")
 # Writing-process phrases ("as noted in the passage") describe the prompt, not the literature.
@@ -53,6 +53,37 @@ _PROCESS_PHRASE = re.compile(r",?\s*(?:as (?:noted|stated|mentioned|indicated|de
                              r"(?:in|by) the (?:passage|extract|excerpt|source text)s?|according to the (?:passage|extract|excerpt)s?)"
                              r"(?=[\s.,;:!?]|$)", re.I)
 _META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|\b(?:[Ss]tudies|[Rr]esearch|[Ww]ork) (?:of|on) X\b|\bX found\b")
+
+
+# A sentence whose subject is a bare pronoun cannot be attributed once it stands alone or follows a removed one.
+_PRONOUN_SUBJECT = re.compile(r"^(?:It|They|He|She|Its|Their|His|Her)\b")
+# Additive connectives make no sense as the first words of a section.
+_OPENING_CONNECTIVE = re.compile(r"^(?:Additionally|Furthermore|Moreover|In addition|Also|Similarly|Likewise),\s+")
+
+
+def tidy_section_opening(project, section):
+    """Drop an additive connective from a section's first sentence and keep its claim mapping in step.
+
+    Only the connective is removed, so the statement and its verification are unchanged: the claim's text
+    and hash move together, and a claim already checked keeps its checked state.
+    """
+    body = section.get("body", "")
+    match = _OPENING_CONNECTIVE.match(body)
+    if not match:
+        return
+    for claim in project.get("claims", []):
+        if claim.get("sectionId") == section["id"] and claim.get("text") and body.startswith(claim["text"]):
+            rest = claim["text"][match.end():]
+            if not rest:
+                return
+            revised = rest[0].upper() + rest[1:]
+            section["body"] = revised + body[len(claim["text"]):]
+            checked = claim.get("checkedHash") and claim.get("checkedHash") == claim.get("hash")
+            claim["text"] = revised
+            claim["hash"] = claim_hash(revised, claim.get("passageId"))
+            if checked:
+                claim["checkedHash"] = claim["hash"]
+            return
 
 
 def clean_generated_sentence(text):
@@ -64,7 +95,7 @@ def clean_generated_sentence(text):
     text = re.sub(r"\s+([.,;:!?])", r"\1", text)
     if _SOURCE_VOICE.search(text):
         return text, "source_voice"
-    if _META_REFERENCE.search(text):
+    if _META_REFERENCE.search(text) or _PRONOUN_SUBJECT.match(text):
         return text, "meta_reference"
     return text, None
 
@@ -187,7 +218,7 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
     # What the writer reported it could not support: shown to the author instead of being guessed.
     # Short descriptions only: long sentences in "missing" are misplaced section text, not a gap description.
     missing = [text for item in draft.get("missing", []) if (text := " ".join(str(item).split())) and len(text) <= 160
-               and len(text.split()) <= 15 and not re.search(r"\bet al\b", text)][:4]
+               and len(text.split()) <= 15 and not re.search(r"\bet al\b|\b(?:passage|extract|excerpt)s?\b", text, re.I)][:4]
     if summary and kept and not any(row["passageId"] for row in claims):
         # Only framing survived: say so instead of presenting the summary as finished.
         section["generated"]["state"] = "insufficient_evidence"
@@ -195,6 +226,7 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
     if missing:
         section["generated"]["missing"] = missing
     project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id] + claims
+    tidy_section_opening(project, section)
     return {"status": "written" if kept else "insufficient_evidence", "sentences": len(kept),
             "duplicates_removed": duplicates, "fragments_removed": fragments, "source_voice_removed": voice,
             "meta_removed": meta,
@@ -292,6 +324,8 @@ def apply_verification(project, outcomes, run_id):
                 claim["removed"] = True
     project["claims"] = [row for row in project.get("claims", []) if not row.get("removed")]
     for section in project.get("sections", []):
+        if any(row["sectionId"] == section["id"] for row in removed):
+            tidy_section_opening(project, section)
         generated = section.get("generated")
         if generated and generated.get("state") == "pending_verification":
             remaining = [row for row in project["claims"] if row.get("sectionId") == section["id"] and row.get("passageId")]

@@ -482,6 +482,9 @@ class ManuscriptQualityTests(unittest.TestCase):
         self.assertEqual(clean_generated_sentence("Studies of X found that use did not predict symptoms.")[1], "meta_reference")
         self.assertEqual(clean_generated_sentence("The passage states that retrieval helps.")[1], "meta_reference")
         self.assertEqual(clean_generated_sentence("The current review synthesized eleven studies.")[1], "source_voice")
+        self.assertEqual(clean_generated_sentence("This systematic review synthesized empirical research.")[1], "source_voice")
+        self.assertEqual(clean_generated_sentence("This narrative meta-analysis pooled twelve trials.")[1], "source_voice")
+        self.assertIsNone(clean_generated_sentence("This approach reduced sampling time.")[1])
         self.assertEqual(clean_generated_sentence("The design limits causal conclusions, as mentioned in the passage."),
                          ("The design limits causal conclusions.", None))
         self.assertEqual(clean_generated_sentence("One cohort study found X-ray exposure was low.")[1], None)
@@ -519,3 +522,23 @@ class ManuscriptQualityTests(unittest.TestCase):
         self.assertEqual(keywords_text({"topic": "Effects of structured exercise interventions on glycemic control in "
                                                  "adults with type 2 diabetes"}),
                          "Structured exercise interventions; Glycemic control; Type 2 diabetes")
+
+
+class SectionOpeningTests(unittest.TestCase):
+    def test_pronoun_subject_sentences_are_rejected(self):
+        from app.services.manuscript_engine import clean_generated_sentence
+        self.assertEqual(clean_generated_sentence("It highlights that retrieval reduces errors.")[1], "meta_reference")
+        self.assertIsNone(clean_generated_sentence("Items were scored twice.")[1])
+
+    def test_connective_left_at_the_start_of_a_section_is_removed_with_its_mapping(self):
+        project = project_with([("Seedling survival was 80 percent in the shaded plots.", ["p1"]),
+                                ("Additionally, unshaded plots showed survival of 45 percent.", ["p2"])], [SOURCE_A, SOURCE_B])
+        first, second = project["claims"]
+        first.update(status="Unsupported")
+        second.update(status="Supported", checkedHash=second["hash"])
+        apply_verification(project, {first["id"]: {"status": "Unsupported"}}, "run")
+        body = project["sections"][0]["body"]
+        self.assertEqual(body, "Unshaded plots showed survival of 45 percent.")
+        claim, = project["claims"]
+        self.assertEqual(claim["text"], body)
+        self.assertEqual(claim["checkedHash"], claim["hash"])
