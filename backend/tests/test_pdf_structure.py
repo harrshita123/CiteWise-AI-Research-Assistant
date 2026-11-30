@@ -12,7 +12,8 @@ from app.dependencies import get_current_user
 from app.models import UserResponse
 from app.routers.papers import router
 from app.services.pdf_structure import analyze_pdf_structure
-from app.services.pdf_processing import extract_pages
+from app.services.claim_verification import quote_matches_pdf_page
+from app.services.pdf_processing import extract_pages, original_page_texts
 
 from tests.fixture_guard import requires_sample_pdf
 from app.services.demo_research import SAMPLE_PDF as NEVES_PDF
@@ -25,12 +26,19 @@ def add(page, x, y, text, size=10, bold=False):
 class StructureTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CITEWISE_STUDIO_PUBLIC_PDFS"), "public scientific PDF fixture not configured")
     def test_gw190521_preserves_positioned_exponents_and_subscripts(self):
-        _, pages = extract_pages(Path(os.environ["CITEWISE_STUDIO_PUBLIC_PDFS"]) / "physics.pdf", 40, 300_000)
+        pdf = Path(os.environ["CITEWISE_STUDIO_PUBLIC_PDFS"]) / "physics.pdf"
+        _, pages = extract_pages(pdf, 40, 300_000)
         page = {item.page_number: item.text for item in pages}
         self.assertIn("10²", page[1])
         self.assertIn("10⁵", page[1])
         self.assertIn("m₁", page[4])
         self.assertIn("m₂", page[4])
+        originals = original_page_texts(pdf.read_bytes(), {1, 4})
+        words = originals[1].split()
+        index = next(index for index, word in enumerate(words) if "10³" in word or "10²" in word)
+        quote = " ".join(words[index - 4:index + 5])
+        self.assertTrue(quote_matches_pdf_page(quote, originals[1]))
+        self.assertFalse(quote_matches_pdf_page(quote.replace("²", "2").replace("³", "3"), originals[1]))
 
     def test_structured_abstract_and_front_matter_are_not_mistaken_for_body_headings(self):
         with pymupdf.open() as document:

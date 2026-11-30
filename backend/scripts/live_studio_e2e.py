@@ -42,7 +42,8 @@ class Client:
 def blank_project(topic, mode="new"):
     return {"id": str(uuid.uuid4()), "mode": mode, "step": 2, "stage": "Research", "updated": now(), "editor": False,
             "title": topic, "topic": topic, "problem": "", "objectives": "", "assumptions": "", "unknowns": "",
-            "contribution": "", "domain": "", "decisions": "", "comparison": "", "findings": "", "paperType": "Review",
+            "contribution": "", "domain": "", "researchQuestions": "", "direction": "", "decisions": "",
+            "comparison": "", "findings": "", "paperType": "Review",
             "reference": None, "trace": [], "tracePartial": False, "followed": [], "candidates": [], "approved": [],
             "gaps": [], "sections": [], "current": "", "claims": [], "suggestions": [], "versions": [], "feedback": "",
             "ratings": {}}

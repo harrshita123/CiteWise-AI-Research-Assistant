@@ -252,6 +252,7 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
             # Verification reads the original source passages only, never generated text used as writing context.
             "passage": source_text(source)[:1200] if source else "",
             "evidencePassages": [{"id": row["id"], "sourceId": row["source_id"], "locator": locator_of(row),
+                                  "sourceFormat": row.get("source_format"),
                                   "text": source_text(row)[:850]} for row in sources],
             "identity": source.get("identity") if source else None,
             "sourceFormat": source.get("source_format") if source else None, "evidenceVersion": source.get("version") if source else None,
@@ -365,6 +366,12 @@ def apply_verification(project, outcomes, run_id):
                 claim.update(revisedFrom=claim["text"], text=revised)
             else:
                 outcome = {**outcome, "status": outcome.get("originalStatus") or "Unsupported", "reason": "revision_duplicates_text"}
+        replacement = outcome.get("replacementPassage")
+        if replacement and outcome["status"] == "Supported":
+            claim["evidencePassages"] = [replacement]
+            claim["passageIds"] = [replacement["id"]]
+            claim.update(identity=replacement["identity"], sourceFormat=replacement["sourceFormat"],
+                         evidenceVersion=replacement["version"])
         supporting = next((row for row in claim_passages(claim) if row["id"] == outcome.get("passageId")), None)
         if supporting and supporting["id"] != claim.get("passageId"):
             claim.update(passageId=supporting["id"], sourceId=supporting.get("sourceId") or claim.get("sourceId"),
@@ -496,9 +503,6 @@ def frame_summary(project, draft, purpose, review=True):
                                 "full text was accessible and indexed, identified through academic metadata searches."))
             closing.append(framing("Because the literature was not systematically screened and only accessible full texts "
                                    "were used, these findings are indicative rather than exhaustive."))
-    if purpose == "conclusion" and topic and sources:
-        lead.append(framing(f"In summary, the {sources} indexed publication{'s' if sources != 1 else ''} reviewed here inform "
-                            f"{_subject(topic)} in the ways set out above."))
     if purpose == "conclusion":
         question = next((text for gap in project.get("gaps", []) if isinstance(gap, dict)
                          and (text := " ".join(str(gap.get("description") or "").split())).endswith("?")

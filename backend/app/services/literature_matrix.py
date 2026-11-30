@@ -4,7 +4,8 @@ No model call is made. For each field CiteWise retrieves passages with a
 field-specific query, prefers passages from matching paper sections, splits them
 into sentences, and accepts a sentence only when it passes that field's
 validator. Bibliography entries, author lists, affiliations, and titles of cited
-works are rejected. A field with no acceptable sentence is "Not reported".
+works are rejected. A field with no acceptable sentence is marked as absent
+from the retrieved passages.
 Every accepted value is an exact quotation with its page or section locator.
 """
 import re
@@ -15,6 +16,7 @@ NOT_REPORTED = "Not reported"
 # What CiteWise can honestly say when the retrieved passages lack a field: the full paper may still report it.
 NOT_FOUND = "Not found in retrieved passages"
 EMPTY_VALUES = {"", NOT_REPORTED, NOT_FOUND}
+NOT_APPLICABLE = "Not applicable"
 
 FIELDS = {
     "objective": {
@@ -42,6 +44,13 @@ FIELDS = {
         "require": r"\b(?:participants?|patients?|respondents?|students?|adolescents?|adults?|children|subjects?|individuals|"
                    r"cohort|sample of|samples|dataset|data ?set|corpus|benchmarks?|questions|documents|images|records|"
                    r"specimens|species|stations|sites|households|users)\b|\bn\s*=\s*\d",
+    },
+    "sample_size": {
+        "label": "Sample size",
+        "query": "sample size number of participants observations records included enrolled dataset consists of n =",
+        "sections": r"method|material|participant|data|sample|population|experiment|study area|corpus",
+        "require": r"\b(?:n\s*=\s*\d[\d,]*|(?:sample size|enrollment|cohort size)\s*(?:was|of|=|:)\s*\d[\d,]*"
+                   r"|\d[\d,]*\s+(?:participants|patients|respondents|observations|samples|records|studies|documents|sites))\b",
     },
     "metrics": {
         "label": "Evaluation metrics",
@@ -111,14 +120,31 @@ _COUNTED_UNITS = (r"\b\d[\d,]*\s+(?:[\w-]+\s){0,2}(?:questions|documents|images|
                   r"species|households|specimens|individuals|subjects|articles|studies|posts|accounts|schools)\b")
 # Fields that describe outcomes claim their sentences before metrics, so a reported result
 # is not misfiled as an evaluation metric.
-EXTRACTION_ORDER = ("objective", "methods", "population", "findings", "limitations", "contribution", "metrics", "conflict")
+EXTRACTION_ORDER = ("objective", "methods", "population", "sample_size", "findings", "limitations", "contribution", "metrics", "conflict")
+_ABSENCE_FIELDS = {"population": r"study population|cohort|dataset",
+                   "sample_size": r"sample size|enrollment",
+                   "metrics": r"evaluation metrics?|outcome measures?",
+                   "limitations": r"study limitations"}
+
+
+def reported_absence(field, sentence):
+    subject = _ABSENCE_FIELDS.get(field)
+    if not subject or _CITED_STUDY.search(sentence):
+        return None
+    match = re.fullmatch(rf"(?:the |our )?(?:{subject}) (?:is|are|was|were) not (reported|applicable)"
+                         r"(?: (?:in|to) (?:this|the present|our) (?:study|review|analysis|paper|article))?[.!]",
+                         sentence, re.I)
+    if match:
+        return NOT_REPORTED if match[1].casefold() == "reported" else NOT_APPLICABLE
+    return None
 
 
 def sentences(text):
     cleaned = re.sub(r"(?<=\w)-\s+(?=[a-z])", "", " ".join((text or "").split()))
     for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z(\[])", cleaned):
         sentence = sentence.strip()
-        if 40 <= len(sentence) <= 420 and sentence[-1:] in ".!?":
+        if 20 <= len(sentence) <= 420 and sentence[-1:] in ".!?" and (
+                len(sentence) >= 40 or any(reported_absence(field, sentence) for field in _ABSENCE_FIELDS)):
             yield sentence
 
 
@@ -166,6 +192,8 @@ def rejected(sentence):
 
 def accept(field, sentence, section):
     rule = FIELDS[field]
+    if reported_absence(field, sentence):
+        return 1
     if rejected(sentence):
         return 0
     if not re.search(rule["require"], sentence, re.I):
@@ -219,7 +247,9 @@ def extract_paper(ingestion, owner, paper, *, per_field=4):
             if is_bibliography(passage.section, passage.text):
                 continue
             for sentence in sentences(passage.text):
-                if sentence in used:
+                if sentence in used and field != "sample_size":
+                    continue
+                if (field == "sample_size" or reported_absence(field, sentence)) and not guard(field, sentence, passage.section):
                     continue
                 score = accept(field, sentence, passage.section)
                 if score and (best is None or (score, -rank) > best[0]):
@@ -237,8 +267,16 @@ def locator(cell):
     return f"p. {cell['page']}" if cell.get("page") else (cell.get("section") or "")
 
 
+def cell_summary(field, cell):
+    if not cell:
+        return NOT_FOUND
+    state = reported_absence(field, cell["quote"])
+    summary = f"“{cell['quote']}” · {locator(cell)}".rstrip(" ·")
+    return f"{state} · {summary}" if state else summary
+
+
 def matrix_rows(ingestion, owner, papers, source_ids):
-    """Build matrix notes {source_id: {column: text}} for indexed papers; missing fields are "Not reported"."""
+    """Build matrix notes with evidence quotes and explicit missing-value states."""
     notes, details, failures = {}, {}, 0
     for paper_id, paper in papers.items():
         source_id = source_ids.get(paper_id)
@@ -252,7 +290,7 @@ def matrix_rows(ingestion, owner, papers, source_ids):
         row = {}
         for field in FIELDS:
             cell = cells.get(field)
-            row[field] = f"“{cell['quote']}” · {locator(cell)}".rstrip(" ·") if cell else NOT_FOUND
+            row[field] = cell_summary(field, cell)
         row["locator"] = "; ".join(dict.fromkeys(locator(cell) for cell in cells.values() if locator(cell))) or NOT_FOUND
         notes[source_id] = row
         details[source_id] = cells
@@ -265,7 +303,7 @@ def matrix_rows(ingestion, owner, papers, source_ids):
 # Rules gather clean candidate sentences per field; a bounded local-model call only chooses which candidate (if
 # any) answers each field, by ID. Values therefore stay exact quotations with locators. Each choice must still
 # pass a field guard, so a misclassified sentence (an introduction line as a "metric") is dropped.
-ASSISTED_VERSION = "matrix-assisted-v1"
+ASSISTED_VERSION = "matrix-assisted-v2"
 MAX_CANDIDATE_CHARS = 360
 _GUARDS = {
     "objective": r"\b(?:aims?|aimed|objectives?|purpose|goal|this (?:paper|study|review|article|work|survey)|"
@@ -285,11 +323,14 @@ _GUARDS = {
     "contribution": r"\b(?:contribut\w*|novel\w*|we (?:propose|present|introduce|provide)|"
                     r"this (?:paper|study|review|work) (?:provides|offers|presents|proposes|introduces|contributes))\b",
     "conflict": FIELDS["conflict"]["require"],
+    "sample_size": FIELDS["sample_size"]["require"],
 }
 
 
 def guard(field, sentence, section):
     """Deterministic acceptance check for a model-selected (or rule-selected) matrix value."""
+    if reported_absence(field, sentence):
+        return not section or re.search(FIELDS[field]["sections"], section, re.I) is not None
     if rejected(sentence) or not re.search(_GUARDS[field], sentence, re.I):
         return False
     if field in {"objective", "contribution", "methods", "population"} and _CITED_STUDY.search(sentence):
@@ -299,6 +340,9 @@ def guard(field, sentence, section):
         return False  # A metric value or an explicit measurement; a title that names a measure is not one.
     if field in {"objective", "contribution", "findings", "limitations"} and section and \
             re.search(r"related work|literature review", section, re.I):
+        return False
+    if field == "sample_size" and (_CITED_STUDY.search(sentence) or _CITATION_TAIL.search(sentence)
+                                   or section and re.search(r"related work|background", section, re.I)):
         return False
     return True
 
@@ -330,11 +374,14 @@ def candidate_sentences(ingestion, owner, paper, *, per_field=3):
             if is_bibliography(passage.section, passage.text):
                 continue
             for sentence in sentences(passage.text):
-                if sentence in seen or len(sentence) > MAX_CANDIDATE_CHARS or not guard(field, sentence, passage.section):
+                if (sentence in seen and field != "sample_size") or len(sentence) > MAX_CANDIDATE_CHARS or not guard(field, sentence, passage.section):
                     continue
                 section_bonus = 2 if passage.section and re.search(FIELDS[field]["sections"], passage.section, re.I) else 0
                 ranked.append((-(section_bonus + len(re.findall(_GUARDS[field], sentence, re.I))), rank, sentence, passage))
-        for _, _, sentence, passage in sorted(ranked, key=lambda row: row[:2])[:per_field]:
+        unique = {}
+        for _, _, sentence, passage in sorted(ranked, key=lambda row: row[:2]):
+            unique.setdefault(sentence, passage)
+        for sentence, passage in list(unique.items())[:per_field]:
             seen.add(sentence)
             found[f"e{len(found) + 1}"] = {
                 "field_hint": field, "quote": sentence, "page": passage.page_number if passage.page_number > 0 else None,
@@ -345,12 +392,15 @@ def candidate_sentences(ingestion, owner, paper, *, per_field=3):
 
 def assisted_cells(candidates, choices):
     """Turn model choices [{column, extract_id}] into guarded cells; unknown IDs and failed guards are dropped."""
-    cells, used = {}, set()
+    cells, used = {}, {}
     for row in choices:
         field, extract = row.get("column"), candidates.get(str(row.get("extract_id", "")).split(".", 1)[0])
-        if field not in FIELDS or field in cells or not extract or extract["quote"] in used:
+        if field not in FIELDS or field in cells or not extract:
+            continue
+        previous = used.get(extract["quote"])
+        if previous and {previous, field} != {"population", "sample_size"}:
             continue
         if guard(field, extract["quote"], extract["section"]):
-            used.add(extract["quote"])
+            used[extract["quote"]] = field
             cells[field] = {key: extract[key] for key in ("quote", "page", "section", "chunk_index", "evidence_id")}
     return cells

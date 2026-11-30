@@ -70,7 +70,7 @@ PURPOSE = {
     "literature": "Synthesize the prior literature by theme, comparing findings and limitations.",
 }
 
-_LEADING_NUMBER = re.compile(r"^\s*(?:(?:section|chapter|part|theme|heading)\s+(?:\d+|[ivxlc]+)\s*[:.)\u2013-]\s*"
+_LEADING_NUMBER = re.compile(r"^\s*(?:(?:outline\s+)?(?:section|chapter|part|theme|heading)\s+(?:\d+|[ivxlc]+)\s*[:.)\u2013-]\s*"
                              r"|(?:[ivxlc]+[.)]|\d+(?:\.\d+)*[.)]?|[A-Z][.)])\s+)", re.I)
 _EXPERIMENT_HEADINGS = re.compile(r"\b(results?|experiments?|experimental (?:setup|design)|our method|proposed method|"
                                   r"implementation details|ablation|evaluation setup|data collection)\b", re.I)

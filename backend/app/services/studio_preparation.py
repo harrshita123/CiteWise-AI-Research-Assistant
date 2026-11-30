@@ -74,6 +74,13 @@ class LocalProposal(Proposal):
     opportunities: list[Opportunity] = Field(max_length=2)
 
 
+class PreparedOutline(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outline: list[str] = Field(max_length=4)
+    evidence_ids: list[str] = Field(min_length=1, max_length=3)
+    opportunities: list[Opportunity] = Field(max_length=1)
+
+
 def clean_outline(values):
     unique = {}
     for value in values:

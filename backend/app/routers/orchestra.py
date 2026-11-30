@@ -16,7 +16,7 @@ from ..services.orchestra_compiler import compile_pdf, compiler_available
 from ..services.orchestra_docx import manuscript_docx
 from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
-from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, version
+from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, source_versions_match
 from ..services.orchestra_runs import CALL_TOKEN_RESERVATION, new_job, owned_papers
 from ..services.studio_writing import WritingProviderError
 from ..telemetry import event, request_id
@@ -218,7 +218,7 @@ async def review(project_id: UUID, run: str, body: RunReview, request: Request, 
         if body.version != job["project_version"]:
             raise HTTPException(409, "Research context changed. Prepare a new run.")
         papers = await owned_papers(app.paper_repository, user.id, job["snapshot"]["references"])
-        if {key: version(paper) for key, paper in papers.items()} != job["source_versions"]:
+        if not source_versions_match(job["source_versions"], papers):
             raise HTTPException(409, "Indexed evidence changed. Prepare a new run.")
     partial = job["status"] in {"failed", "cancelled"} and job["request"]["task"] == "manuscript" and any(
         row["role"] == "verify" and row["data"].get("claims") and

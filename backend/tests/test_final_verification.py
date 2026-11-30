@@ -2,13 +2,36 @@
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from app.services.manuscript_engine import apply_verification, claim_passages, write_generated_section
-from app.services.orchestra_runs import _evidence_batch, final_verification, summary_evidence
+from app.services.orchestra_runs import (
+    _evidence_batch, check_original_numeric_quotes, final_verification, recover_claim_evidence, summary_evidence,
+)
 
 SOURCE_A = "Seedling survival was 80 percent in the shaded plots after two seasons."
 SOURCE_B = "Unshaded plots showed survival of 45 percent over the same period."
+
+
+class OriginalNumericQuoteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pdf_checks_the_physical_page_and_keeps_xml_on_its_own_path(self):
+        passage = {"id": "indexed", "text": SOURCE_A, "sourceId": "ref", "sourceFormat": "pdf", "locator": "2"}
+        claim = {"id": "claim", "text": SOURCE_A, "evidencePassages": [passage]}
+        outcome = {"claim": {"status": "Supported", "quote": SOURCE_A, "passageId": "indexed"}}
+        job = {"snapshot": {"references": [{"id": "ref", "paperId": "paper"}]}}
+        ingestion = SimpleNamespace(read_original=Mock(return_value=b"original"))
+        app = SimpleNamespace(state=SimpleNamespace(ingestion_service=ingestion))
+        with patch("app.services.orchestra_runs.check_source_versions",
+                   new=AsyncMock(return_value={"paper": {}})), patch(
+                   "app.services.orchestra_runs.original_page_texts", return_value={2: SOURCE_B}) as original:
+            self.assertEqual(await check_original_numeric_quotes(app, job, [claim], outcome),
+                             {"claim": "original_pdf_quote_mismatch"})
+            original.assert_called_once_with(b"original", {2})
+            original.return_value = {2: SOURCE_A}
+            self.assertEqual(await check_original_numeric_quotes(app, job, [claim], outcome), {})
+            passage.update(sourceFormat="xml", locator="Results")
+            self.assertEqual(await check_original_numeric_quotes(app, job, [claim], outcome), {})
+            self.assertEqual(original.call_count, 2)
 
 
 def reply(payload):
@@ -54,6 +77,31 @@ def harness(project, generate):
 
 def payload_of(data):
     return json.loads(data["contents"][0]["parts"][0]["text"])
+
+
+class EvidenceRemappingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_replaces_unrelated_locator_with_independently_verified_same_paper_passage(self):
+        text = "Seedling survival was 80 percent in the shaded plots."
+        project = project_with([(text, ["p1"])], ["Plots were surveyed in early April."])
+        claim = project["claims"][0]
+        app, job, agents, store, _, _ = harness(project, None)
+        app.state.ingestion_service = object()
+        job["snapshot"] = {"references": project["candidates"]}
+        evidence = {"id": "p1:4:new", "source_id": "s1", "paper_id": "p1", "text": SOURCE_A,
+                    "page": 5, "section": "Results", "title": "Seedling survival", "source_format": "pdf",
+                    "identity": "verified_published", "version": ["v"]}
+        review = {"reviews": [{"claim_id": "k1", "status": "supported", "source_id": "e1", "quote": SOURCE_A,
+                               "opposing_source_id": None, "opposing_quote": None}]}
+        with patch("app.services.orchestra_runs.check_source_versions", new=AsyncMock(return_value={"p1": {}, "p2": {}})), \
+                patch("app.services.orchestra_runs.build_context", return_value={"evidence": [evidence]}) as retrieve, \
+                patch("app.services.orchestra_runs.dispatch", new=AsyncMock(return_value=review)) as verify:
+            outcomes, _ = await recover_claim_evidence(app, job, agents, store, [claim],
+                                                       {claim["id"]: {"status": "Unsupported"}}, 1)
+        self.assertEqual(retrieve.call_args.args[3], {"p1": {}})
+        verify.assert_awaited_once()
+        self.assertEqual(outcomes[claim["id"]]["reason"], "evidence_mapping_corrected")
+        apply_verification(project, outcomes, "run")
+        self.assertEqual((claim["passageId"], claim["locator"], claim["text"]), ("p1:4:new", "5", text))
 
 
 class SourceOnlyEvidenceTests(unittest.TestCase):

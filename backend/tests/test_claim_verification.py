@@ -6,6 +6,18 @@ from app.services.claim_verification import Claim, ReviewedClaim, _numbers_suppo
 
 
 class ClaimVerificationTests(unittest.TestCase):
+    def test_scientific_notation_does_not_match_flattened_digits(self):
+        self.sources = [Evidence("c1", "The density reached 2 × 10³ particles per cubic meter.")]
+        supported = self.check("The density reached 2 × 10³ particles per cubic meter [c1].", "supported",
+                               [("c1", self.sources[0].text)])
+        self.assertEqual(supported.status, "supported")
+        flattened = self.check("The density reached 103 particles per cubic meter [c1].", "supported",
+                               [("c1", self.sources[0].text)])
+        self.assertEqual(flattened.reason_code, "numeric_mismatch")
+        fabricated = self.check("The density reached 103 particles per cubic meter [c1].", "supported",
+                                [("c1", "The density reached 103 particles per cubic meter.")])
+        self.assertEqual(fabricated.reason_code, "quote_mismatch")
+
     def setUp(self):
         self.sources = [
             Evidence("c1", "The study included 412 students and did not report a p-value."),

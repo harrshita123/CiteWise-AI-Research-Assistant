@@ -55,9 +55,12 @@ class PaperRepository:
         return counts
 
     async def update(self, owner_id: str, paper_id: str, **fields: Any) -> None:
+        changed = datetime.now(timezone.utc)
+        if {"chunk_count", "embedding_model"} & fields.keys():
+            fields["index_updated_at"] = changed
         await self.collection.update_one(
             {"_id": paper_id, "owner_id": owner_id},
-            {"$set": {**fields, "updated_at": datetime.now(timezone.utc)}},
+            {"$set": {**fields, "updated_at": changed}},
         )
 
     async def remove(self, owner_id: str, paper_id: str) -> None:

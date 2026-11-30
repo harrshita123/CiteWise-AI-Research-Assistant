@@ -294,7 +294,13 @@ def rank_indexed_windows(rows, query, *, focus="", avoid=frozenset(), limit=4):
         seen.add(exact)
         words = list(re.finditer(r"\S+", source))
         offsets = [word.start() for word in words[::8]] or [0]
-        windows = [source[offset:offset + 720].rsplit(" ", 1)[0] for offset in offsets]
+        windows = []
+        for offset in offsets:
+            end = offset + 720
+            window = source[offset:end]
+            if end < len(source) and not source[end].isspace():
+                window = window.rsplit(" ", 1)[0]
+            windows.append(window)
         title = _proposition_terms(row["title"])
 
         def rank(part):

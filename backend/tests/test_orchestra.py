@@ -23,7 +23,7 @@ from app.services.orchestra_agents import OrchestraAgents
 from app.services.orchestra_compiler import compile_pdf
 from app.services.orchestra_docx import WORD, manuscript_docx
 from app.services.orchestra_export import archive, manuscript_files
-from app.services.orchestra_materials import UPSTREAM, build_context, render_figure, snapshot
+from app.services.orchestra_materials import UPSTREAM, build_context, render_figure, snapshot, source_versions_match, version
 from app.services.orchestra_runs import (
     CALL_TOKEN_RESERVATION, _validate_draft, execute_step, new_job, plan_job, verified_artifact,
 )
@@ -47,6 +47,19 @@ EVIDENCE = {"alias": "p1", "id": "paper:0:hash", "text": QUOTE, "paper_id": "pap
 
 def draft(text=CLAIM, citation="p1"):
     return {"segments": [{"text": text, "evidence_ids": [citation], "kind": "published_claim"}], "missing": []}
+
+
+class SourceVersionTests(unittest.TestCase):
+    def test_identity_updates_do_not_invalidate_indexed_evidence(self):
+        starting = {**PAPER, "index_updated_at": "indexed"}
+        expected = {"paper": version(starting)}
+        verified = {**starting, "updated_at": "metadata-only", "publication_identity": {"status": "verified_published"}}
+        self.assertTrue(source_versions_match(expected, {"paper": verified}))
+        self.assertFalse(source_versions_match(expected, {"paper": {**verified, "index_updated_at": "reindexed"}}))
+        self.assertFalse(source_versions_match(expected, {}))
+        legacy = {"paper": ["hash", "version", "", "1"]}
+        self.assertTrue(source_versions_match(legacy, {"paper": starting}))
+        self.assertFalse(source_versions_match(legacy, {"paper": verified}))
 
 
 def replies(payload, finish="STOP"):

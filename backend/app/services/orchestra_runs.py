@@ -14,17 +14,18 @@ from ..providers.answers import ClaimAssessment, ClaimQuote, Evidence as Verific
 from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATION
 from ..repositories.orchestra_runs import now
 from ..telemetry import event, request_id
-from .claim_verification import Claim, has_proposition_overlap, review_claims
+from .claim_verification import Claim, has_proposition_overlap, quote_matches_pdf_page, review_claims
 from .orchestra_agents import OrchestraAgents, _numbered_extracts, candidate_extracts
-from .orchestra_materials import TEMPLATES, UPSTREAM, build_context, render_figure, snapshot, version
-from .literature_matrix import (ASSISTED_VERSION, EMPTY_VALUES, FIELDS as MATRIX_FIELDS, NOT_FOUND, NOT_REPORTED,
-                                assisted_cells, candidate_sentences, extract_paper, guard as matrix_guard,
+from .orchestra_materials import TEMPLATES, UPSTREAM, build_context, render_figure, snapshot, source_versions_match, version
+from .literature_matrix import (ASSISTED_VERSION, EMPTY_VALUES, FIELDS as MATRIX_FIELDS, NOT_FOUND,
+                                assisted_cells, candidate_sentences, cell_summary, extract_paper, guard as matrix_guard,
                                 locator as matrix_locator)
 from .manuscript_engine import (GENERATED, REMOVE_STATUSES, apply_verification, claim_passages, clean_generated_sentence,
                                 complete_sentence, frame_summary, mark_section_insufficient, LIMITATION_CUE,
                                 deterministic_text, pending_claims, persist, verification_summary,
                                 write_generated_section, write_plain_section, write_references)
 from .manuscript_plan import PURPOSE, is_review, section_role
+from .pdf_processing import original_page_texts
 from .studio_writing import WritingProviderError, rank_indexed_windows, section_kind
 from .verification_gates import ready_for_research
 
@@ -396,16 +397,15 @@ async def execute_step(app, job):
                         review["columns"].append({"id": "locator", "label": "Evidence locator"})
                     row = review.setdefault("notes", {}).setdefault(source_id, {})
                     generated = review.setdefault("generated", {}).setdefault(source_id, {})
-                    empty = NOT_FOUND if assisted else NOT_REPORTED
                     for field in [*MATRIX_FIELDS, "locator"]:
                         current = row.get(field) or ""
                         # Only empty cells and cells still holding CiteWise's own earlier value are replaced.
                         if current in EMPTY_VALUES or current == generated.get(field):
                             if field == "locator":
-                                value = "; ".join(dict.fromkeys(matrix_locator(c) for c in found.values() if matrix_locator(c))) or empty
+                                value = "; ".join(dict.fromkeys(matrix_locator(c) for c in found.values() if matrix_locator(c))) or NOT_FOUND
                             else:
                                 cell = found.get(field)
-                                value = f"“{cell['quote']}” · {matrix_locator(cell)}".rstrip(" ·") if cell else empty
+                                value = cell_summary(field, cell)
                             row[field] = generated[field] = value
                     if assisted:
                         review.setdefault("assisted", {})[source_id] = ASSISTED_VERSION
@@ -591,12 +591,23 @@ async def execute_step(app, job):
 
 def summary_evidence(project, limit=8):
     """Evidence for the abstract and conclusion: passages behind statements that already passed verification."""
-    bodies = {row["id"]: row.get("body", "") for row in project.get("sections", [])}
-    rows, seen = [], set()
+    sections = {row["id"]: row for row in project.get("sections", [])
+                if section_role(row["title"]) not in SUMMARY_ROLES}
+    by_section = {}
     for claim in project.get("claims", []):
-        if (claim.get("status") != "Supported" or not claim.get("passageId") or claim["passageId"] in seen
-                or not claim.get("passage")
-                or claim.get("text", "") not in bodies.get(claim.get("sectionId"), "")):
+        section = sections.get(claim.get("sectionId"))
+        if (not section or claim.get("status") != "Supported" or not claim.get("passageId")
+                or not claim.get("passage") or not claim.get("text")
+                or claim["text"] not in section.get("body", "")):
+            continue
+        by_section.setdefault(section["id"], []).append(claim)
+    groups = sorted(by_section.values(), key=lambda claims:
+                    section_role(sections[claims[0]["sectionId"]]["title"]) not in {"discussion", "comparative", "limitations"})
+    ordered = (claims[index] for index in range(max(map(len, groups), default=0))
+               for claims in groups if index < len(claims))
+    rows, seen = [], set()
+    for claim in ordered:
+        if claim["passageId"] in seen:
             continue
         seen.add(claim["passageId"])
         locator = claim.get("locator") or ""
@@ -655,6 +666,64 @@ def _outcome(row, evidence):
     support = (row.get("support") or [{}])[0]
     return {"status": row["status"], "reason": row.get("reason"), "quote": support.get("quote"),
             "passageId": by_alias.get(support.get("alias"))}
+
+
+async def recover_claim_evidence(app, job, agents, store, claims, outcomes, allowance):
+    """Try one independently checked batch of alternative evidence before editing claims."""
+    candidates = [claim for claim in claims
+                  if claim.get("origin") == GENERATED and outcomes.get(claim["id"], {}).get("status") == "Unsupported"][:4]
+    if not candidates or allowance < 1 or not hasattr(app.state, "ingestion_service"):
+        return {}, []
+    papers = await check_source_versions(app, job)
+    group, alternatives = [], {}
+    for claim in candidates:
+        original = claim_passages(claim)
+        # Preserve study attribution. Look for a better passage in the same approved papers.
+        source_ids = {row.get("sourceId") for row in original}
+        if len(source_ids) != 1:
+            continue
+        cited_papers = {ref["paperId"] for ref in job["snapshot"]["references"] if ref["id"] in source_ids}
+        pool = {key: paper for key, paper in papers.items() if key in cited_papers}
+        if not pool:
+            continue
+        context = await run_in_threadpool(build_context, app.state.ingestion_service, job["owner"],
+                                          job["snapshot"], pool, claim["text"], "", per_paper=4)
+        old_ids = {row["id"] for row in original}
+        rows = rank_indexed_windows([row for row in context["evidence"] if row["id"] not in old_ids],
+                                    claim["text"], limit=2)
+        found = [{"id": row["id"], "text": row["text"], "sourceId": row["source_id"],
+                  "locator": str(row["page"] or row["section"]), "version": row["version"],
+                  "sourceFormat": row["source_format"], "identity": row["identity"]}
+                 for row in rows if has_proposition_overlap(claim["text"], [row["text"]])]
+        if found:
+            alternatives[claim["id"]] = found
+            group.append({**claim, "evidencePassages": found})
+    if not group:
+        return {}, []
+    _, evidence, cited = _evidence_batch(group)
+    checks = [{"claim_id": f"k{index}", "text": claim["text"], "passages": cited[claim["id"]],
+               "status": "Not checked", "support": []} for index, claim in enumerate(group, 1)]
+    real_ids = {row["claim_id"]: claim["id"] for row, claim in zip(checks, group)}
+    try:
+        reviewed = await dispatch(store, job, agents, "verify", {
+            "claims": [{key: row[key] for key in ("claim_id", "text", "passages")} for row in checks],
+            "passages": [{"id": row["alias"], "text": row["text"]} for row in evidence]})
+        checked = verified_artifact({"claims": checks, "evidence": evidence}, reviewed,
+                                    guard_relevance=True, tolerant=True)
+        await _save_cache(agents)
+    except WritingProviderError as exc:
+        agents.cache_write = None
+        if exc.category in {"research_context_changed", "run_cancelled", "provider_accounting_unavailable"}:
+            raise
+        return {}, [{**agents.usage, "stage": "evidence_remap", "error": exc.category}]
+    recovered = {}
+    for row in checked["claims"]:
+        if row["status"] == "Supported" and row["support"]:
+            claim_id = real_ids[row["claim_id"]]
+            outcome = _outcome(row, evidence)
+            match = next(item for item in alternatives[claim_id] if item["id"] == outcome["passageId"])
+            recovered[claim_id] = {**outcome, "reason": "evidence_mapping_corrected", "replacementPassage": match}
+    return recovered, [{**agents.usage, "stage": "evidence_remap"}]
 
 
 async def _save_cache(agents):
@@ -812,6 +881,13 @@ async def final_verification(app, job, agents, store):
             groups.append(again)
             batch_count += 1
 
+    recoverable = any(claim.get("origin") == GENERATED and outcomes.get(claim["id"], {}).get("status") == "Unsupported"
+                      for claim in claims)
+    recovered, recovery_usage = await recover_claim_evidence(app, job, agents, store, claims, outcomes,
+                                                            await revision_allowance(store, job) if ollama and recoverable else 0)
+    outcomes.update(recovered)
+    usage += recovery_usage
+
     # The Abstract and Conclusion restate already-verified body text, so an unsupported summary sentence is
     # removed rather than rewritten (measured: no summary rewrite was ever accepted, at two calls per batch).
     roles = {row["id"]: section_role(row["title"]) for row in saved["project"].get("sections", [])}
@@ -825,6 +901,14 @@ async def final_verification(app, job, agents, store):
     for claim_id, outcome in revised.items():
         outcomes[claim_id] = {**outcome, "originalStatus": outcomes[claim_id]["status"]}
 
+    if ollama and hasattr(app.state, "ingestion_service"):
+        rejections = await check_original_numeric_quotes(app, job, claims, outcomes)
+        for claim_id, reason in rejections.items():
+            revised.pop(claim_id, None)
+            recovered.pop(claim_id, None)
+            outcomes[claim_id] = {"status": "Unsupported", "reason": reason, "quote": None, "passageId": None}
+        event("orchestra_pdf_quote_validation", operation_id=job["_id"], rejected_count=len(rejections))
+
     def apply(project):
         removed = apply_verification(project, outcomes, job["_id"])
         summary = verification_summary(project, removed, job["_id"], failed)
@@ -835,7 +919,7 @@ async def final_verification(app, job, agents, store):
     removed, summary = await persist(app, job, apply)
     event("orchestra_claim_validation", component="FINAL VERIFICATION", operation_id=job["_id"], agent="final_verify",
           claim_count=len(claims), batch_count=batch_count, failed_batch_count=failed, removed_count=len(removed),
-          deterministic_count=deterministic,
+          deterministic_count=deterministic, remapped_count=len(recovered),
           revision_attempts=len(removable), revised_count=len(revised),
           supported_count=summary["counts"].get("Supported", 0), dispatch_count=sum(row.get("dispatch_count") or 0 for row in usage))
     totals = {"total_dispatch_count": sum(row.get("dispatch_count") or 0 for row in usage),
@@ -848,9 +932,51 @@ async def final_verification(app, job, agents, store):
             {"batches": usage, **totals})
 
 
+async def check_original_numeric_quotes(app, job, claims, outcomes):
+    checks = {}
+    rejected = {}
+    references = {ref["id"]: ref["paperId"] for ref in job["snapshot"]["references"]}
+    for claim in claims:
+        outcome = outcomes.get(claim["id"], {})
+        quote = outcome.get("quote")
+        if outcome.get("status") not in {"Supported", "Partially supported"} or not quote:
+            continue
+        if not any(char.isdigit() for char in outcome.get("revisedText", claim["text"])):
+            continue
+        passage = outcome.get("replacementPassage") or next(
+            (row for row in claim_passages(claim) if row["id"] == outcome.get("passageId")), {})
+        source_format = passage.get("sourceFormat") or (
+            claim.get("sourceFormat") if passage.get("id") == claim.get("passageId") else None)
+        if source_format in {"jats", "xml"}:
+            continue
+        paper = references.get(passage.get("sourceId"))
+        locator = str(passage.get("locator") or "")
+        if not paper or not re.fullmatch(r"[1-9][0-9]{0,4}", locator):
+            rejected[claim["id"]] = "original_pdf_page_unavailable"
+            continue
+        checks.setdefault(paper, []).append((claim["id"], int(locator), quote))
+    if not checks:
+        return rejected
+    papers = await check_source_versions(app, job)
+    for paper, rows in checks.items():
+        if papers.get(paper, {}).get("source_format") in {"jats", "xml"}:
+            continue
+        try:
+            content = await run_in_threadpool(app.state.ingestion_service.read_original, papers[paper])
+            pages = await run_in_threadpool(original_page_texts, content, {number for _, number, _ in rows})
+        except (OSError, RuntimeError, ValueError, KeyError):
+            pages = {}
+        for claim_id, number, quote in rows:
+            if not pages.get(number):
+                rejected[claim_id] = "original_pdf_page_unavailable"
+            elif not quote_matches_pdf_page(quote, pages[number]):
+                rejected[claim_id] = "original_pdf_quote_mismatch"
+    return rejected
+
+
 async def check_source_versions(app, job):
     papers = await owned_papers(app.state.paper_repository, job["owner"], job["snapshot"]["references"])
-    if {key: version(value) for key, value in papers.items()} != job["source_versions"]:
+    if not source_versions_match(job["source_versions"], papers):
         raise WritingProviderError("research_context_changed")
     return papers
 

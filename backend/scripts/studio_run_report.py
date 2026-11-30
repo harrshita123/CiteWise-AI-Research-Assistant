@@ -53,11 +53,14 @@ def report(database, run_prefix, mongo="mongodb://127.0.0.1:27017"):
     words = sum(len(row["body"].split()) for row in project["sections"])
     generated_words = sum(len(row["body"].split()) for row in model_sections)
     verified = statuses.get("Supported", 0) + statuses.get("Partially supported", 0)
+    supported = statuses.get("Supported", 0)
     tokens = totals["input_tokens"] + totals["output_tokens"]
     return {
         "database": database, "run": run["_id"][:12], "status": run["status"], "reason": run.get("reason"),
         "topic": project["topic"], "admitted_dispatches": run["dispatches"], "expected_dispatches": run["expected_dispatches"],
         "request_limit": run["request_limit"], "retry_count": run.get("retry_count"),
+        "elapsed_seconds": round((run["updated"] - run["created"]).total_seconds(), 1)
+        if run.get("updated") and run.get("created") else None,
         "measured": totals, "stages": stages,
         "manuscript": {"sections": len(project["sections"]), "filled": sum(bool(v.strip()) for v in bodies.values()),
                        "words": words, "model_written_words": generated_words, "claim_statuses": statuses,
@@ -69,6 +72,7 @@ def report(database, run_prefix, mongo="mongodb://127.0.0.1:27017"):
                        "citation_markers_in_text": sum(len(re.findall(r"\[@source-|\[\d+\]|doi\.org|\bdoi:", v)) for k, v in bodies.items()
                                                        if not any(r["id"] == k and r["title"] == "References" for r in project["sections"]))},
         "efficiency": {"tokens_total": tokens,
+                       "tokens_per_supported_claim": round(tokens / supported, 1) if supported else None,
                        "tokens_per_model_written_word": round(tokens / generated_words, 1) if generated_words else None,
                        "tokens_per_verified_claim": round(tokens / verified, 1) if verified else None,
                        "calls_per_verified_claim": round(totals["calls"] / verified, 3) if verified else None},

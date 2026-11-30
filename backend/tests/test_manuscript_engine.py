@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 
 from app.providers.ollama_studio import OllamaRESTTransport, estimate_tokens
-from app.services.literature_matrix import NOT_REPORTED, accept, extract_paper, rejected
+from app.services.literature_matrix import NOT_FOUND, NOT_REPORTED, accept, cell_summary, extract_paper, rejected
 from app.services.manuscript_engine import (apply_verification, build_references, pending_claims, verification_summary,
                                             write_generated_section, write_references)
 from app.services.manuscript_plan import build_outline, clean_heading, search_methods_text, section_role, valid_domain
@@ -98,6 +98,19 @@ class EvidenceFilterTests(unittest.TestCase):
 
 class MatrixFieldPrecisionTests(unittest.TestCase):
     """Cases observed in a live RAG run whose cells were filed under the wrong field."""
+
+    def test_explicit_absence_is_distinct_from_missing_retrieval(self):
+        passage = SimpleNamespace(text="The sample size was not reported. The evaluation metrics were not applicable to this study.",
+                                  section="Methodology", page_number=3, chunk_index=2, content_hash="test")
+        ingestion = SimpleNamespace(embeddings=SimpleNamespace(embed=lambda values: [[0.0]] * len(values)),
+                                    vectors=SimpleNamespace(search=lambda *args, **kwargs: [passage]))
+        cells, failures = extract_paper(ingestion, "owner", {"_id": "paper"})
+        self.assertEqual(failures, 0)
+        self.assertEqual(cell_summary("sample_size", cells["sample_size"]),
+                         "Not reported · “The sample size was not reported.” · p. 3")
+        self.assertEqual(cell_summary("metrics", cells["metrics"]),
+                         "Not applicable · “The evaluation metrics were not applicable to this study.” · p. 3")
+        self.assertEqual(cell_summary("contribution", cells.get("contribution")), NOT_FOUND)
 
     def test_technique_limitations_and_output_inconsistency_are_not_study_fields(self):
         self.assertEqual(accept("limitations", "These errors arise from the limitations of soft attention, where attention becomes "

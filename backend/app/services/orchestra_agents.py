@@ -57,7 +57,7 @@ class GroundedLocalSegment(Segment):
 
 
 class GroundedLocalDraft(DraftResult):
-    segments: list[GroundedLocalSegment] = Field(max_length=7)
+    segments: list[GroundedLocalSegment] = Field(max_length=14)
 
 
 class UnderstandResult(StrictResult):
@@ -133,12 +133,12 @@ class MatrixResult(StrictResult):
 
 
 class LocalMatrixCell(StrictResult):
-    column: Literal["objective", "methods", "population", "metrics", "findings", "limitations", "contribution", "conflict"]
+    column: Literal["objective", "methods", "population", "sample_size", "metrics", "findings", "limitations", "contribution", "conflict"]
     extract_id: str
 
 
 class LocalMatrixResult(StrictResult):
-    cells: list[LocalMatrixCell] = Field(max_length=8)
+    cells: list[LocalMatrixCell] = Field(max_length=9)
 
 
 def candidate_extracts(claim, extracts):
@@ -344,6 +344,10 @@ class OrchestraAgents:
         dispatched = 0
         try:
             response_schema = schema.model_json_schema()
+            if schema is GroundedLocalDraft:
+                sentence_target = values.get("sentence_target", "")
+                maximum = {"seven to ten": 10, "ten to fourteen, in two or three paragraphs": 14}
+                response_schema["properties"]["segments"]["maxItems"] = maximum.get(sentence_target, 7)
             for (definition, field), allowed in (enums or {}).items():
                 # Constrained decoding: the model can only answer about the claims it was given.
                 if allowed:

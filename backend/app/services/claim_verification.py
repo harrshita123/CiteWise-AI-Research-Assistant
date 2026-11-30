@@ -103,12 +103,25 @@ def split_claims(pdf_text: str, external_text: str) -> list[Claim]:
     return claims
 
 
+_SCRIPT = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉₊₋]+")
+_NOTATION = re.compile(
+    r"(?<!\w)(?:[+−-]?\d+(?:\.\d+)?\s*[×x]\s*)?10(?:\s*\^\s*[+−-]?\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)"
+    r"|(?:[^\W⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉₊₋]+[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉₊₋]+)+"
+    r"|(?<!\w)\d+(?:\.\d+)?[eE][+−-]?\d+"
+)
+
+
 def _verbatim(quote: ClaimQuote, evidence: dict[str, Evidence]) -> bool:
     source = evidence.get(quote.source_id)
     if source is None or len(quote.quote.strip()) < 8:
         return False
-    normalize = lambda text: " ".join(re.findall(r"(?<!\w)-?\d[\d,]*(?:\.\d+)?|[^\W\d_]+|[%<>≤≥=±]",
-                                                  unicodedata.normalize("NFKC", text).casefold().replace("−", "-")))
+    def normalize(text):
+        # Compatibility normalization would turn 10³ into 103 and CO₂ into CO2.
+        pieces = re.split(f"({_SCRIPT.pattern})", text)
+        normalized = "".join(piece if index % 2 else unicodedata.normalize("NFKC", piece)
+                             for index, piece in enumerate(pieces))
+        return " ".join(re.findall(rf"{_NOTATION.pattern}|(?<!\w)-?\d[\d,]*(?:\.\d+)?|[^\W\d_]+|[%<>≤≥=±×^]",
+                                   normalized.casefold().replace("−", "-")))
     source_text = f" {normalize(source.text)} "
     if source.provenance and source.provenance.get("origin") == "web":
         # Web snippets can already be truncated. Never let another ellipsis
@@ -127,6 +140,10 @@ def _verbatim(quote: ClaimQuote, evidence: dict[str, Evidence]) -> bool:
     return cursor > 0
 
 
+def quote_matches_pdf_page(quote: str, text: str) -> bool:
+    return _verbatim(ClaimQuote("page", quote), {"page": Evidence("page", text)})
+
+
 def _numbers_supported(claim: str, quotes: list[ClaimQuote]) -> bool:
     """Permit only arithmetic that can be recomputed from quoted operands."""
     def rounded_match(actual: float, stated: float, decimals: int) -> bool:
@@ -135,8 +152,13 @@ def _numbers_supported(claim: str, quotes: list[ClaimQuote]) -> bool:
     numbers = lambda text: [float(value.replace(",", "")) for value in
                             re.findall(r"(?<![\w])-?\d[\d,]*(?:\.\d+)?", text.replace("−", "-"))]
     numeric_claim = _NUMERIC_CITATION.sub("", claim).replace("−", "-")
-    claimed = numbers(numeric_claim)
     cited_text = " ".join(_NUMERIC_CITATION.sub("", item.quote) for item in quotes)
+    notation = lambda text: {re.sub(r"\s+", "", part.replace("−", "-").casefold()) for part in _NOTATION.findall(text)}
+    if not notation(numeric_claim) <= notation(cited_text):
+        return False
+    numeric_claim = _NOTATION.sub(" ", numeric_claim)
+    cited_text = _NOTATION.sub(" ", cited_text)
+    claimed = numbers(numeric_claim)
     cited = numbers(cited_text)
     words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
              "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}

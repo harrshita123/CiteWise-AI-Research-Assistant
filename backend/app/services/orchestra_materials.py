@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pymupdf
 
+from .manuscript_plan import VERIFIED_IDENTITIES
 from .studio_writing import WritingProviderError, retrieve
 
 UPSTREAM = "d9bae997e793a015ed38bb1605be9eb58c00284f"
@@ -32,13 +33,30 @@ def snapshot(project, materials, selected=None):
 
 
 def version(paper):
-    return [str(paper.get(key) or "") for key in ("file_hash", "updated_at", "embedding_model", "chunk_count")]
+    return ["index-v2", *(str(paper.get(key) or "") for key in
+                           ("file_hash", "index_updated_at", "embedding_model", "chunk_count"))]
+
+
+def source_versions_match(expected, papers):
+    if expected.keys() != papers.keys():
+        return False
+    for key, paper in papers.items():
+        current = version(paper)
+        if len(expected[key]) == 4:
+            # Runs created before index versions used the document update time.
+            current = [str(paper.get(field) or "") for field in
+                       ("file_hash", "updated_at", "embedding_model", "chunk_count")]
+        if expected[key] != current:
+            return False
+    return True
 
 
 def build_context(ingestion, owner, snapshot, papers, heading, instructions, *, per_paper=3):
     idea = snapshot["idea"]
     query = " ".join((heading, idea["topic"], idea["researchQuestions"], idea["objectives"], instructions))[:1200]
-    rows, failures, cached = retrieve(ingestion, owner, list(papers.values()), query, per_paper=per_paper)
+    sources = sorted(papers.values(), key=lambda paper:
+                     (paper.get("publication_identity") or {}).get("status") not in VERIFIED_IDENTITIES)
+    rows, failures, cached = retrieve(ingestion, owner, sources, query, per_paper=per_paper)
     approved = {ref["paperId"]: ref for ref in snapshot["references"] if ref["paperId"] in papers}
     bank = {}
     for index, (paper_id, paper) in enumerate(papers.items(), 1):
