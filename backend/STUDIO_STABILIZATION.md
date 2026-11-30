@@ -131,3 +131,105 @@ Sign-in, Dashboard, Library, Research Q&A and the Studio entry render; the Resea
 the editor holds no citation markers (1,130 body words); an author edit survives a reload; the export blocker names
 three unverified references and a marked DOCX draft downloads; light and dark themes render. Not covered in the browser:
 starting a new project through every Research step, and cancel/resume (covered by the API lifecycle run instead).
+
+## Follow-up evidence and verification pass
+
+### Evidence integrity
+
+- CiteWise reconstructs adjacent raised and lowered digits from PDF glyph positions. The GW190521 fixture retains the exponents on physical page 1 and the mass subscripts on page 4. The quote matcher rejects a flattened numeral in place of a printed exponent. Existing indexes keep their prior extraction. For supported local manuscript claims that contain numerals and cite a PDF, final verification also reads the stored original, checks its content hash, and locates the quoted passage on the physical page. This is a textual and layout check. Scanned pages, arbitrary equation layouts, and table cell associations still require human review.
+- A bounded correction batch can search for another passage in the same approved indexed paper before rewriting or removing an unsupported generated claim. Semantic review, an exact supporting quote, local numerical checks, and relevance checks are required before replacing a passage. The replacement keeps the claim text, the source relationship, and the new locator. A cross-paper or multi-paper substitution is excluded because it could change attribution.
+- Writing favors verified source identities and retrieves by section purpose. Abstracts and conclusions draw on verified evidence across body sections. Standard and detailed modes now allow the number of grounded sentences requested by their existing length settings. Length remains evidence-dependent.
+- The matrix searches by field and keeps locators. Sample size has a separate field. Explicit source statements of nonreporting or inapplicability carry the quotation. A retrieval miss is labeled separately. Overlapping retrieved windows are deduplicated before the optional Ollama selection pass.
+- The Research screen offers one automatic acquisition pass per browser session and project, with the author's opt-in and the existing acquisition budget. The manuscript still retries empty sections against different indexed passages up to its existing cap. Open-access source discovery is bounded by count and time. The current automatic trigger uses indexed-source count.
+- Publication identity background checks and evidence indexes now have separate version fences. The social-media browser test stopped at matrix stage 5 after metadata-only timestamps changed for four sources. New runs tolerate metadata-only changes and still reject reindexing, source removal or an author edit. Existing runs retain their original version check.
+
+### Measured local results
+
+| Check | Observed result |
+| --- | --- |
+| RAG plan | The initial request stopped at the 700-token output cap. A plan-preserving request for a small outline and evidence selection completed in one local dispatch on the same saved project. |
+| RAG manuscript | 5 indexed sources, 13 of 14 sections populated, 822 words, 25 supported and 3 partially supported claims, and 29 removed. It completed the 28-stage job in 21 min 22 s. The word count includes deterministic sections and remains below the target. |
+| RAG manuscript inference | 26 Ollama calls, 38,517 input and 9,462 output tokens, or 1,919 tokens per supported claim. Matrix 5 calls, writing 12, verification 6, revision 3. Summed provider time 20 min. Median decoding 11.27 tokens/s, range 6.84–16.05. The planning dispatch is additional. |
+| RAG attribution audit | All 22 saved PDF-backed supporting quotes in the supported and partially supported set were found at their stated original PDF pages. Six statements used XML and were outside the PDF audit. The semantic support labels are automated assessments. Several RAG sources were preprints. |
+| RAG export | DOCX, LaTeX, BibTeX, source archive and compiled PDF returned HTTP 200. The PDF first page was rendered and inspected. The run preceded the final index-version and original-page changes. |
+| Agriculture identity and export | DOI 10.51200/lbibf.v22i2.5800 and DOI 10.66406/gjab01202347 reverified through the identity service. DOI 10.56726/irjmets48111 returned a failed title/byline corroboration on one check and provider unavailability on a later check. The copied test project's final export gate named one source. All five marked draft formats returned HTTP 200. |
+
+The compact planning and final-verification checks run in the existing PaperOrchestra workflow. Previous drafts and
+author content are preserved. There is no model change. The recorded RAG run is not a word-count or speed comparison
+with the agriculture and astrophysics baselines, which used different inputs. Use
+`scripts/compare_engines_e2e.py` to compare the reconstructed per-section verification plan with the batched plan
+with the same sources and prepared outline. `scripts/studio_run_report.py` reports job wall time and separate
+tokens-per-supported-claim and tokens-per-verified-claim ratios.
+
+### Local power and matched benchmark evidence
+
+Both Battery Power and AC Power preferences report `LowPowerMode = 0`. A two-sample local benchmark
+used the installed `deepseek-r1:8b` digest beginning `6995872bfe4c`, an 8,192-token context window
+and a fixed 192-token output budget. It decoded at 16.16 and 16.80 tokens/s. Prompt size was 26 tokens.
+Cold and warm elapsed times were 17.21 s and 11.49 s. Both samples stopped at the intended output cap.
+This measures short-prompt decoding. Manuscript drafting has larger prefill and validation costs.
+
+The stored matched-input RAG comparison used the same topic, three indexed sources and 14-section outline.
+The reconstructed per-section verifier retained 667 words in 12 sections and 30 supported statements.
+The uninterrupted batched run retained 970 words in 13 sections, with 31 supported, 2 partly supported and
+6 unchecked statements. It removed 21 statements. The legacy job admitted 26 calls and retained telemetry
+for 22 of them (39,920 tokens). The batched job recorded all 28 calls (46,262 tokens). The legacy run was
+interrupted and its usage is incomplete. These totals do not establish a reduction in calls or tokens.
+
+The compact RAG preparation used 1,239 input and 140 output tokens in 18.57 seconds. The preceding
+configuration used 1,950 input and exhausted its 700-token output allowance after 47.55 seconds. The compact
+request reuses the accepted fields rather than drafting them again.
+
+### Local outage
+
+Ollama stopped listening during the social-media verification; affected requests returned the safe reason
+`ollama_unreachable`. The macOS process exit cause was not captured. Verification now stops on this
+condition and keeps unchecked claims and previously saved sections available for recovery. It does not try
+later batches against the unavailable daemon. After the outage, Ollama resumed on the same loopback address
+and with the same installed model. No timeout was increased.
+
+The unresolved agriculture DOI has a matching Crossref title and year but returned an empty author list.
+The original PDF has five visible authors. The publisher's issue listing gives a different author list for the
+same DOI. Both facts prevent independent byline corroboration. Final export remains blocked when the manuscript
+cites that work. The two reverified sources can be reviewed as replacement evidence for specific claims without
+changing the author’s existing manuscript. [Original publisher PDF](https://www.irjmets.com/uploadedfiles/paper/issue_1_january_2024/48111/final/fin_irjmets1704713151.pdf) · [Publisher issue listing](https://www.irjmets.com/pastvolumeissue.php?keywor=&p=68&page=10).
+
+### Social-media browser rerun
+
+Chrome created a new project and recommended six sources. The author opted in to evidence recovery.
+The Research screen reached 8 indexed sources out of 10 approvals, up from 5 in the first acquisition,
+and prepared a 12-section outline. Cancel and resume were exercised before and after refresh.
+An author edit survived in the saved project. After Ollama was restored, final verification ran against
+the saved draft, and a fresh browser session displayed 20 supported statements and 17 removed.
+The saved result has 742 words in 8 of 12 sections. Four of the six cited records blocked final export.
+Chrome downloaded a marked DOCX draft and a Markdown copy.
+
+The interrupted manuscript and separate final check dispatched 20 Ollama requests in total. The provider
+reported 23,547 input and 6,379 output tokens for requests with usage, or 1,496.3 known tokens per supported
+statement. Four failed requests reported no token counts. Summed provider duration was 11 min 46 s.
+The completion check took 84 seconds from job creation to persistence, with five measured model calls.
+The draft is promising for workflow validation and still needs evidence for four sections.
+
+During the restored microplastics run, initial acquisition indexed 2 of 5 approved papers and bounded recovery
+increased the indexed count to 4. A compact planning response put evidence aliases in the proposed outline.
+The heading validator now drops those aliases so they cannot become manuscript sections in new plans.
+The saved test manuscript was preserved.
+
+### Matrix quality check
+
+The RAG run populated 14 of 45 non-locator cells across five papers. The social-media browser run populated
+6 of 72 across eight. These are coverage counts, not independent accuracy scores. The newest extraction
+change retains exact, section-matched local candidates for omitted fields when both the deterministic scoring
+and field guard accept them. It adds no model calls. The new mocked regression and explicit missing-state tests
+pass. A new live comparison on the same approved papers is needed to establish completeness and precision gains.
+
+All 20 saved social-media supporting quotes were found on the reported original PDF pages.
+Three of eight indexed papers had confirmed publication identities, with two conflicting records,
+two unverified records, and one temporarily unavailable. The contents of individual studies still
+require expert review before submission.
+
+The RAG workflow used 28 successful-path dispatches including topic analysis and compact preparation,
+with 49,896 reported tokens. The earlier truncated planning attempt added one dispatch and 2,650 tokens.
+These counts include the recovery and redraft calls inside the manuscript job. The live source downloads
+used no generative model. The final regression collected 658 backend tests with 652 passed and 6 skipped.
+The frontend passed 55 tests and its production build.

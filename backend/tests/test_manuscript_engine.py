@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 
 from app.providers.ollama_studio import OllamaRESTTransport, estimate_tokens
-from app.services.literature_matrix import NOT_FOUND, NOT_REPORTED, accept, cell_summary, extract_paper, rejected
+from app.services.literature_matrix import NOT_FOUND, NOT_REPORTED, accept, assisted_cells, cell_summary, extract_paper, rejected
 from app.services.manuscript_engine import (apply_verification, build_references, pending_claims, verification_summary,
                                             write_generated_section, write_references)
 from app.services.manuscript_plan import build_outline, clean_heading, search_methods_text, section_role, valid_domain
@@ -48,6 +48,8 @@ class OutlineTests(unittest.TestCase):
     def test_headings_and_domains_reject_questions_titles_and_long_text(self):
         self.assertEqual(clean_heading("2.1 Sampling methods"), "Sampling methods")
         self.assertEqual(clean_heading("How does social media affect adolescents?"), "")
+        self.assertEqual(clean_heading("P1"), "")
+        self.assertEqual(clean_heading("E2, P3"), "")
         self.assertEqual(clean_heading("This paper examines the role of retrieval in reducing hallucination"), "")
         self.assertEqual(valid_domain("Environmental Science", "Microplastic pollution in oceans"), "Environmental Science")
         self.assertEqual(valid_domain("Microplastic pollution in marine ecosystems", "Microplastic pollution in marine ecosystems"), "")
@@ -98,6 +100,18 @@ class EvidenceFilterTests(unittest.TestCase):
 
 class MatrixFieldPrecisionTests(unittest.TestCase):
     """Cases observed in a live RAG run whose cells were filed under the wrong field."""
+
+    def test_sparse_model_selection_keeps_strong_section_matched_candidates(self):
+        common = {"page": 2, "chunk_index": 1, "evidence_id": "paper:1:hash"}
+        candidates = {
+            "e1": {**common, "field_hint": "methods", "section": "Methods",
+                   "quote": "We collected 240 sediment samples from coastal stations during the study."},
+            "e2": {**common, "field_hint": "findings", "section": "Background",
+                   "quote": "We found that plastic fragments were present in downstream river samples."},
+        }
+        cells = assisted_cells(candidates, [])
+        self.assertEqual(list(cells), ["methods"])
+        self.assertEqual(cells["methods"]["page"], 2)
 
     def test_explicit_absence_is_distinct_from_missing_retrieval(self):
         passage = SimpleNamespace(text="The sample size was not reported. The evaluation metrics were not applicable to this study.",

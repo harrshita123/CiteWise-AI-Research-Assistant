@@ -96,6 +96,8 @@ def clean_heading(value, topic=""):
     value = _LEADING_NUMBER.sub("", " ".join(str(value or "").split())).strip(" -#:.;,")
     if not value or "?" in value or len(value) > 70 or len(value.split()) > 9 or value.endswith((".", "!")):
         return ""
+    if re.fullmatch(r"(?:[ep]\d+\s*[,/&-]?\s*)+", value, re.I):
+        return ""
     if re.search(r"\b(?:this (?:paper|study|review)|we |our )\b", value, re.I):
         return ""
     own, theirs = set(words(value)), set(words(topic))

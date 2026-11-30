@@ -713,7 +713,8 @@ async def recover_claim_evidence(app, job, agents, store, claims, outcomes, allo
         await _save_cache(agents)
     except WritingProviderError as exc:
         agents.cache_write = None
-        if exc.category in {"research_context_changed", "run_cancelled", "provider_accounting_unavailable"}:
+        if exc.category in {"research_context_changed", "run_cancelled", "provider_accounting_unavailable",
+                            "ollama_unreachable"}:
             raise
         return {}, [{**agents.usage, "stage": "evidence_remap", "error": exc.category}]
     recovered = {}
@@ -795,7 +796,7 @@ async def revise_claims(job, agents, store, claims, ollama, max_calls=None):
         except WritingProviderError as exc:
             agents.cache_write = None
             usage.append({**agents.usage, "error": exc.category})
-            if exc.category in {"research_context_changed", "run_cancelled"}:
+            if exc.category in {"research_context_changed", "run_cancelled", "ollama_unreachable"}:
                 raise
             break  # Budget, timeout or invalid output: fall back to removing the claims.
         for row in checked["claims"]:
@@ -860,7 +861,7 @@ async def final_verification(app, job, agents, store):
                 groups.insert(0, group)
                 batch_count += 1
                 continue
-            if exc.category in {"provider_rate_limited", "provider_busy", "ollama_timeout", "ollama_queue_timeout",
+            if exc.category in {"provider_rate_limited", "provider_busy", "ollama_timeout", "ollama_queue_timeout", "ollama_unreachable",
                                 "research_context_changed", "run_cancelled", "budget_exhausted", "provider_accounting_unavailable"}:
                 raise
             failed += 1

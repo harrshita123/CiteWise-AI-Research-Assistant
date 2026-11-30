@@ -8,6 +8,7 @@ from app.services.manuscript_engine import apply_verification, claim_passages, w
 from app.services.orchestra_runs import (
     _evidence_batch, check_original_numeric_quotes, final_verification, recover_claim_evidence, summary_evidence,
 )
+from app.services.studio_writing import WritingProviderError
 
 SOURCE_A = "Seedling survival was 80 percent in the shaded plots after two seasons."
 SOURCE_B = "Unshaded plots showed survival of 45 percent over the same period."
@@ -135,6 +136,18 @@ class SourceOnlyEvidenceTests(unittest.TestCase):
 
 
 class RevisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_outage_stops_verification_without_saving_or_retrying(self):
+        project = project_with([(SOURCE_A, ["p1"]), (SOURCE_B, ["p2"])], [SOURCE_A, SOURCE_B])
+        app, job, agents, store, saved, _ = harness(project, None)
+        unavailable = AsyncMock(side_effect=WritingProviderError("ollama_unreachable"))
+        with patch("app.services.orchestra_runs.dispatch", new=unavailable):
+            with self.assertRaises(WritingProviderError) as caught:
+                await final_verification(app, job, agents, store)
+        self.assertEqual(caught.exception.category, "ollama_unreachable")
+        unavailable.assert_awaited_once()
+        self.assertEqual(saved["version"], 1)
+        self.assertTrue(all(claim["status"] == "Not checked" for claim in saved["project"]["claims"]))
+
     async def test_unsupported_claim_is_revised_from_its_own_evidence_then_reverified(self):
         project = project_with([("Seedling survival was 95 percent in the shaded plots.", ["p1"])], [SOURCE_A])
         calls = []

@@ -303,7 +303,7 @@ def matrix_rows(ingestion, owner, papers, source_ids):
 # Rules gather clean candidate sentences per field; a bounded local-model call only chooses which candidate (if
 # any) answers each field, by ID. Values therefore stay exact quotations with locators. Each choice must still
 # pass a field guard, so a misclassified sentence (an introduction line as a "metric") is dropped.
-ASSISTED_VERSION = "matrix-assisted-v2"
+ASSISTED_VERSION = "matrix-assisted-v3"
 MAX_CANDIDATE_CHARS = 360
 _GUARDS = {
     "objective": r"\b(?:aims?|aimed|objectives?|purpose|goal|this (?:paper|study|review|article|work|survey)|"
@@ -391,9 +391,15 @@ def candidate_sentences(ingestion, owner, paper, *, per_field=3):
 
 
 def assisted_cells(candidates, choices):
-    """Turn model choices [{column, extract_id}] into guarded cells; unknown IDs and failed guards are dropped."""
+    """Accept guarded model choices and retain strong local matches for fields it omitted."""
+    local = []
+    for key, extract in candidates.items():
+        field = extract.get("field_hint")
+        if field in FIELDS and (reported_absence(field, extract["quote"]) or
+                                accept(field, extract["quote"], extract["section"]) >= 4):
+            local.append({"column": field, "extract_id": key})
     cells, used = {}, {}
-    for row in choices:
+    for row in [*choices, *local]:
         field, extract = row.get("column"), candidates.get(str(row.get("extract_id", "")).split(".", 1)[0])
         if field not in FIELDS or field in cells or not extract:
             continue
