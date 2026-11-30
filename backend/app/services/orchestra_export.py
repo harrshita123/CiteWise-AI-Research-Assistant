@@ -19,8 +19,38 @@ _VENUES = {"article": ("article", "", "plain"),
                         "\\usepackage{hyperref}\n\\usepackage{url}\n", "iclr2025_conference")}
 
 
+_GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho varsigma sigma tau upsilon phi chi psi omega".split()
+# Scientific symbols pdfLaTeX cannot typeset from UTF-8 text, as their math-mode equivalents.
+_MATH = {**{chr(0x3B1 + index): name for index, name in enumerate(_GREEK) if name not in {"omicron", "varsigma"}},
+         **{chr(0x391 + index): name.capitalize() for index, name in enumerate(_GREEK)
+            if name.capitalize() in {"Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega"}},
+         "∼": "sim", "≈": "approx", "≃": "simeq", "≤": "leq", "≥": "geq", "≠": "neq", "≪": "ll", "≫": "gg", "∝": "propto",
+         "∞": "infty", "⊙": "odot", "⊕": "oplus", "→": "rightarrow", "←": "leftarrow", "↔": "leftrightarrow", "√": "surd",
+         "∑": "sum", "∫": "int", "∂": "partial", "∇": "nabla", "∈": "in", "·": "cdot", "×": "times", "÷": "div", "±": "pm",
+         "∓": "mp", "′": "prime", "°": "circ", "µ": "mu", "−": "-"}
+_SUPERSCRIPTS = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-"))
+_SUBSCRIPTS = dict(zip("₀₁₂₃₄₅₆₇₈₉", "0123456789"))
+_TEXT_OK = set("–—‘’“”…•€™")
+
+
+def _latex_char(char):
+    if char in _ESCAPES:
+        return _ESCAPES[char]
+    if char in _MATH:
+        symbol = _MATH[char]
+        return f"$^\\circ$" if char == "°" else f"${symbol}$" if symbol == "-" else f"$\\{symbol}$"
+    if char in _SUPERSCRIPTS:
+        return f"\\textsuperscript{{{_SUPERSCRIPTS[char]}}}"
+    if char in _SUBSCRIPTS:
+        return f"$_{{{_SUBSCRIPTS[char]}}}$"
+    code = ord(char)
+    if code < 0x250 or char in _TEXT_OK or 0xE000 <= code <= 0xF8FF:
+        return char
+    return f"[U+{code:04X}]"  # visible marker instead of a failed compile; the source text is unchanged elsewhere
+
+
 def escape(value):
-    return "".join(_ESCAPES.get(char, char) for char in str(value) if ord(char) >= 32 or char in "\n\t")
+    return "".join(_latex_char(char) for char in str(value) if ord(char) >= 32 or char in "\n\t")
 
 
 CITING_STATUSES = {"Supported", "Partially supported", "Not checked"}

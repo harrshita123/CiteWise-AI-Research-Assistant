@@ -111,3 +111,13 @@ class AuthorFieldTests(unittest.TestCase):
         self.assertNotIn("Department", entry)
         self.assertEqual(entry.count("note ="), 1)
         self.assertIn("note = {Publication metadata not yet verified. \\url{https://doi.org/10.1000/x}}", entry)
+
+
+class UnicodeEscapeTests(unittest.TestCase):
+    def test_scientific_symbols_become_latex_math_and_unknown_characters_stay_visible(self):
+        from app.services.orchestra_export import escape
+        self.assertEqual(escape("∼10 M⊙"), "$\\sim$10 M$\\odot$")
+        self.assertEqual(escape("α ≤ 0.5"), "$\\alpha$ $\\leq$ 0.5")
+        self.assertEqual(escape("CO₂ m²"), "CO$_{2}$ m\\textsuperscript{2}")
+        self.assertEqual(escape("Lazić — “ok”"), "Lazić — “ok”")
+        self.assertEqual(escape("漢"), "[U+6F22]")
