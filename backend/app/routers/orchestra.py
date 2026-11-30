@@ -261,7 +261,8 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
             if lock.locked():
                 raise HTTPException(429, "A PDF is already compiling.")
             async with lock:
-                content = await run_in_threadpool(compile_pdf, files, get_settings().orchestra_latex_image)
+                content = await run_in_threadpool(compile_pdf, files, get_settings().orchestra_latex_image,
+                                                  get_settings().orchestra_latex_workdir or None)
             media, filename = "application/pdf", "manuscript.pdf"
         elif body.format == "archive":
             content, media, filename = archive(files), "application/zip", "manuscript-source.zip"

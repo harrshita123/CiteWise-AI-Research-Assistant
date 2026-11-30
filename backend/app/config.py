@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(default="", min_length=32, validate_default=False)
     citewise_demo_mode: bool = False
     orchestra_latex_image: str = ""
+    # Optional parent folder for sandbox build directories. It must be shared with the container runtime
+    # (Colima and Docker Desktop on macOS share only $HOME by default, not the system temp folder).
+    orchestra_latex_workdir: str = ""
     studio_ollama_enabled: bool = False
     studio_ollama_context_tokens: int = Field(default=8192, ge=4096, le=8192)
     studio_ollama_output_tokens: int = Field(default=1100, ge=256, le=1800)

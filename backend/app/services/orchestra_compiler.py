@@ -15,12 +15,14 @@ def compiler_available(image):
                 and shutil.which("docker"))
 
 
-def compile_pdf(files, image):
+def compile_pdf(files, image, workdir=None):
     if not compiler_available(image):
         raise WritingProviderError("latex_sandbox_unavailable")
     docker = shutil.which("docker")
     name = "citewise-latex-" + uuid4().hex
-    with TemporaryDirectory(prefix="citewise-latex-") as folder:
+    if workdir:
+        Path(workdir).mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="citewise-latex-", dir=workdir or None) as folder:
         root = Path(folder)
         incoming, outgoing = root / "in", root / "out"
         incoming.mkdir(mode=0o755)
