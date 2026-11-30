@@ -35,6 +35,18 @@ def strict_schema(schema):
     return close(structured_schema(schema))
 
 
+def shorten(value, limit):
+    """Shorten at a line, sentence or word boundary: a model echoes a cut-off word back as if it were text."""
+    if len(value) <= limit:
+        return value
+    head = value[:limit]
+    for boundary in ("\n", ". ", "? ", " "):
+        cut = head.rfind(boundary)
+        if cut >= limit // 2:
+            return head[:cut + (1 if boundary in {". ", "? "} else 0)].rstrip()
+    return head
+
+
 def compact(data):
     """Keep evidence identifiers and shorten context in generation-only payloads."""
     if not isinstance(data, dict) or "claims" in data or "evidence" in data and "question" in data:
@@ -53,7 +65,7 @@ def compact(data):
     for key in ("idea", "materials", "requirements", "idea.md", "experimental_log.md"):
         values = result.get(key)
         if isinstance(values, dict):
-            result[key] = {label: value[:160] if isinstance(value, str) else value
+            result[key] = {label: shorten(value, 420) if isinstance(value, str) else value
                            for label, value in values.items() if value}
     for key in ("template", "guidelines", "template.tex", "conference_guidelines.md", "draft", "draft_excerpt",
                 "abstract", "instructions", "verified_literature"):

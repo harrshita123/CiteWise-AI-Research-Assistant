@@ -17,6 +17,33 @@ _FUTURE = re.compile(r"\b(?:future (?:work|studies|research) should|further stud
 _cache = ReferenceCache()
 
 PLAN_FIELDS = ("domain", "problem", "objectives", "researchQuestions", "direction", "assumptions", "unknowns", "contribution")
+# Text about the prompt or the model itself is never a research plan value.
+_META_PLAN = re.compile(r"(?i)\b(?:the user'?s?|user requirements?|indexed passages?|supplied passages?|provided passages?|"
+                        r"I (?:must|will|need|should)|as an AI|propose a plan|the domain is|the problem is|this plan)\b")
+
+
+def clean_plan(plan, inputs):
+    """Repair and screen model plan fields. Returns (plan, cleared_field_names).
+
+    A field the model copied from the author's (shortened) requirement keeps the author's full text; meta-talk
+    and a direction that only repeats the domain are cleared so they stay editable instead of looking final.
+    """
+    cleared = []
+    for field in PLAN_FIELDS:
+        value = " ".join(str(plan.get(field) or "").split()) if field != "researchQuestions" else str(plan.get(field) or "").strip()
+        original = str(inputs.get(field) or "").strip()
+        compact_value = " ".join(value.split())
+        if original and compact_value and len(compact_value) < len(" ".join(original.split())) and \
+                " ".join(original.split()).startswith(compact_value.rstrip(".…")):
+            value = original
+        if field != "domain" and value and _META_PLAN.search(value):
+            value = ""
+        if field == "direction" and value and value.casefold() == str(plan.get("domain") or "").strip().casefold():
+            value = ""
+        if not value and plan.get(field):
+            cleared.append(field)
+        plan[field] = value
+    return plan, cleared
 
 
 class Opportunity(BaseModel):
@@ -138,6 +165,9 @@ def prepare(ingestion, owner, project, owned, provider, operation):
                     log("RESEARCH GAP VALIDATION", operation, started, "some_rejected", rejected_count=rejected)
                     cached["opportunities"] = valid_opportunities
                 cached["domain"] = valid_domain(cached["domain"], topic)
+                cached, cleared = clean_plan(cached, inputs)
+                if cleared:
+                    log("RESEARCH PLAN VALIDATION", operation, started, "some_cleared", cleared_fields=cleared)
                 cached["outline"] = build_outline(cached["paperType"], topic, clean_outline(cached["outline"]),
                     has_author_results=bool((project.get("orchestraMaterials") or {}).get("results")),
                     source_count=len(owned))

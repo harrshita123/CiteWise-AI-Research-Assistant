@@ -386,3 +386,28 @@ class PublicationMatchTests(unittest.TestCase):
     def test_title_label_is_ignored(self):
         identity = {"first": "TITLE " + self.TITLE, "text": "", "layout_title": "TITLE " + self.TITLE, "metadata_title": ""}
         self.assertTrue(self.check(identity, {"title": self.TITLE, "doi": None}))
+
+
+class PlanCleaningTests(unittest.TestCase):
+    def test_truncated_echo_keeps_the_authors_text_and_meta_talk_is_cleared(self):
+        from app.services.studio_preparation import clean_plan
+        questions = "How effective are AI algorithms in detecting crop diseases?\nWhich models predict crop yields best?"
+        plan = {"domain": "Agricultural Science", "problem": "Crop disease detection with AI.",
+                "objectives": "To analyze AI for crop disease detection and yield", "researchQuestions": questions[:70],
+                "direction": "Agricultural Science", "assumptions": "The user's requirements are provided and I must use them.",
+                "unknowns": "", "contribution": "A synthesis of AI methods for crop monitoring."}
+        inputs = {"objectives": "To analyze AI for crop disease detection and yield prediction in precision agriculture.",
+                  "researchQuestions": questions}
+        cleaned, cleared = clean_plan(dict(plan), inputs)
+        self.assertEqual(cleaned["objectives"], inputs["objectives"])
+        self.assertEqual(cleaned["researchQuestions"], questions)
+        self.assertEqual((cleaned["direction"], cleaned["assumptions"]), ("", ""))
+        self.assertEqual(sorted(cleared), ["assumptions", "direction"])
+        self.assertEqual(cleaned["contribution"], plan["contribution"])
+
+    def test_compact_context_shortens_on_a_boundary(self):
+        from app.providers.groq_studio import shorten
+        text = "How effective are AI algorithms in detecting crop diseases? " * 10
+        short = shorten(text, 160)
+        self.assertTrue(short.endswith("?"))
+        self.assertLessEqual(len(short), 160)
