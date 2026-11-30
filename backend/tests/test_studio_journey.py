@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import tempfile
 from time import monotonic, sleep
 import unittest
@@ -360,25 +361,30 @@ class StagingJourney(unittest.TestCase):
                   "dispatches": detail["dispatches"], "artifacts": [{"role": artifact["role"], "section": artifact["section"],
                   "usage": artifact["usage"], "claims": [claim["status"] for claim in artifact["data"].get("claims", [])]}
                   for artifact in detail["artifacts"]]}), flush=True)
-            self.assertEqual(detail["status"], "awaiting_review", detail["reason"])
+            # Unified engine: the run saves each step into the project and finishes "completed" after one
+            # batched final verification; nothing is inserted by hand.
+            self.assertEqual(detail["status"], "completed", detail["reason"])
             self.assertEqual(detail["stages"][:2], ["matrix", "matrix"])
+            self.assertIn("final_verify", detail["stages"])
+            self.assertEqual(detail["stages"][-1], "references")
             self.assertTrue(any(row["data"]["cells"] for row in detail["artifacts"] if row["role"] == "matrix"))
-            verified = [item for item in detail["artifacts"] if item["role"] == "verify"]
-            self.assertEqual([item["section"] for item in verified], ["methods", "lit", "abstract"])
-            self.assertTrue(all(item["data"]["claims"] and all(claim["status"] == "Supported" for claim in item["data"]["claims"])
-                                for item in verified))
-            self.assertEqual(len({item["data"]["text"] for item in verified}), len(verified))
-            self.assertEqual(client.post(f"{detail_url}/review", json={"version": 1, "decision": "accepted"}).status_code, 200)
-            for artifact in verified:
-                data = artifact["data"]
-                evidence = {passage["alias"]: passage for passage in data["evidence"]}
-                target = next(row for row in draft["sections"] if row["id"] == artifact["section"])
-                target["body"] = "\n\n".join(claim["text"] + " [@source-" +
-                    evidence[claim["support"][0]["alias"]]["source_id"] + "]" for claim in data["claims"])
-            self.assertEqual(client.post(f"{url}/save", json={"version": 1, "project": draft}).json()["version"], 2)
-            reopened = next(item["project"] for item in client.get("/api/v1/studio/projects").json() if item["project"]["id"] == draft["id"])
-            self.assertEqual(reopened["sections"], draft["sections"])
-            blocked = client.post(f"{url}/orchestra/export", json={"version": 2, "format": "docx"})
+            saved = client.get(url).json()
+            project_data, version = saved["project"], saved["version"]
+            bodies = {row["id"]: row["body"] for row in project_data["sections"]}
+            self.assertTrue(all(bodies[key].strip() for key in ("methods", "lit", "abstract")), bodies)
+            self.assertFalse(any("[@source-" in body or re.search(r"\[\d+\]", body) for key, body in bodies.items()
+                                 if key != "references"))
+            live = [claim for claim in project_data["claims"] if claim["text"] in bodies.get(claim["sectionId"], "")]
+            sourced = [claim for claim in live if claim.get("passageId")]
+            self.assertTrue(sourced)
+            self.assertTrue(all(claim["sourceId"] in project_data["approved"] and claim["status"] in {"Supported", "Partially supported"}
+                                for claim in sourced), [(claim["status"], claim["text"]) for claim in sourced])
+            self.assertTrue(all(claim["status"] == "Framing" for claim in live if not claim.get("passageId")))
+            self.assertEqual(project_data["verification"]["status"], "complete")
+            reopened = next(item for item in client.get("/api/v1/studio/projects").json() if item["project"]["id"] == draft["id"])
+            self.assertEqual(reopened["project"]["sections"], project_data["sections"])
+            draft["sections"] = project_data["sections"]
+            blocked = client.post(f"{url}/orchestra/export", json={"version": version, "format": "docx"})
             self.assertEqual((blocked.status_code, blocked.json()["detail"]), (422, "unverified_export_reference"))
             # Populate this isolated fixture with publisher/registry metadata after
             # proving that the export does not accept unchecked Library identities.
@@ -392,7 +398,7 @@ class StagingJourney(unittest.TestCase):
             for source, identity in zip(draft["candidates"], identities):
                 self.mongo[self.db]["papers"].update_one({"_id": source["paperId"]},
                     {"$set": {"publication_identity": {"title": source["title"], **identity}}})
-            exported = client.post(f"{url}/orchestra/export", json={"version": 2, "format": "docx"})
+            exported = client.post(f"{url}/orchestra/export", json={"version": version, "format": "docx"})
             self.assertEqual(exported.status_code, 200, exported.headers.get("content-type"))
             self.assertTrue(exported.content.startswith(b"PK"))
 
