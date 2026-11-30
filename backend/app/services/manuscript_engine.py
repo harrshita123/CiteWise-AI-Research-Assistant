@@ -27,11 +27,46 @@ def _tokens(text):
     return {word for word in re.findall(r"[^\W_]{3,}", text.casefold())}
 
 
-def near_duplicate(text, existing, threshold=.7):
+def near_duplicate(text, existing, threshold=.7, contained=.8):
+    """True when a sentence repeats another: high overall overlap, or most of the shorter one is contained."""
     own = _tokens(text)
     if not own:
         return False
-    return any(len(own & other) / len(own | other) >= threshold for other in existing if other)
+    for other in existing:
+        if not other:
+            continue
+        shared = len(own & other)
+        if shared / len(own | other) >= threshold or (min(len(own), len(other)) >= 6 and shared / min(len(own), len(other)) >= contained):
+            return True
+    return False
+
+
+# Citation markers copied from a source passage point into that paper's bibliography, not this manuscript's.
+_COPIED_CITATION = re.compile(r"\s*(?:\[\d+(?:\s*[,–-]\s*\d+)*\](?:\s*,\s*\[\d+(?:\s*[,–-]\s*\d+)*\])*"
+                              r"|\((?:[A-Z][\w'’-]+(?: et al\.)?(?:,| and| &)? )+(?:19|20)\d{2}[a-z]?(?:;\s*[^()]{0,60}?(?:19|20)\d{2}[a-z]?)*\))")
+# A source's own authorial voice ("we", "our survey", "this study") must not become this manuscript's voice.
+_SOURCE_VOICE = re.compile(r"(?<![\w-])(?:[Ww]e|[Oo]urs?|us)(?![\w-])|^(?:[Tt]his|[Tt]he present|[Tt]he current) (?:study|paper|survey|review|work|article|research)\b|"
+                           r"\b[Ii]n (?:this|the present|the current) (?:study|paper|survey|review|work|article)\b|"
+                           r"\b[Tt]he current (?:study|paper|survey|review|work|article|research)(?:'s|’s)?\b")
+# Writing-process phrases ("as noted in the passage") describe the prompt, not the literature.
+_PROCESS_PHRASE = re.compile(r",?\s*(?:as (?:noted|stated|mentioned|indicated|described|reported|shown|outlined|discussed) "
+                             r"(?:in|by) the (?:passage|extract|excerpt|source text)s?|according to the (?:passage|extract|excerpt)s?)"
+                             r"(?=[\s.,;:!?]|$)", re.I)
+_META_REFERENCE = re.compile(r"(?i:\bthe (?:passage|extract|excerpt)s?\b)|\b(?:[Ss]tudies|[Rr]esearch|[Ww]ork) (?:of|on) X\b|\bX found\b")
+
+
+def clean_generated_sentence(text):
+    """Remove copied citation markers and writing-process phrases. Returns (text, problem) where problem names a
+    rejected sentence: one in a source's own voice, or one that still talks about the prompt (a placeholder such
+    as "Studies of X" copied from an instruction, or "the passage")."""
+    text = " ".join(_COPIED_CITATION.sub("", text).split())
+    text = _PROCESS_PHRASE.sub("", text)
+    text = re.sub(r"\s+([.,;:!?])", r"\1", text)
+    if _SOURCE_VOICE.search(text):
+        return text, "source_voice"
+    if _META_REFERENCE.search(text):
+        return text, "meta_reference"
+    return text, None
 
 
 def existing_sentence_tokens(project, exclude_section=None):
@@ -45,8 +80,24 @@ def existing_sentence_tokens(project, exclude_section=None):
     return rows
 
 
-def paragraphs(sentences, size=4):
-    groups = [sentences[index:index + size] for index in range(0, len(sentences), size)]
+def paragraphs(sentences, sources=None, size=4, longest=6):
+    """Group sentences into paragraphs. With sources, a paragraph closes where the discussion moves to a
+    different source after at least three sentences, so related statements stay together."""
+    if not sources:
+        groups = [sentences[index:index + size] for index in range(0, len(sentences), size)]
+        return "\n\n".join(" ".join(group) for group in groups)
+    groups, current, previous = [], [], None
+    for sentence, source in zip(sentences, sources):
+        if current and (len(current) >= longest or (len(current) >= 3 and source != previous)):
+            groups.append(current)
+            current = []
+        current.append(sentence)
+        previous = source
+    if current:
+        if groups and len(current) == 1:
+            groups[-1].append(current[0])
+        else:
+            groups.append(current)
     return "\n\n".join(" ".join(group) for group in groups)
 
 
@@ -62,6 +113,10 @@ async def persist(app, job, mutate):
         raise WritingProviderError("research_context_changed")
     project = deepcopy(record["project"])
     outcome = mutate(project)
+    # Confirm the run is still active immediately before writing. A cancelled run must not save a
+    # section it finished after the cancel, or the project would move past the version the run can resume from.
+    if not await app.state.orchestra_runs.advance_version(job, record["version"]):
+        raise WritingProviderError("run_cancelled")
     try:
         version = await repository.save(job["owner"], job["project"], record["version"], project)
     except (ProjectConflict, ProjectDeleted):
@@ -72,7 +127,7 @@ async def persist(app, job, mutate):
     return outcome
 
 
-def write_generated_section(project, section_id, draft, run_id, *, kind="draft"):
+def write_generated_section(project, section_id, draft, run_id, *, kind="draft", summary=False):
     """Insert a generated draft into an empty section and record its claim mappings.
 
     Returns a summary. Never overwrites author-written text.
@@ -83,16 +138,27 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft")
     if section.get("body", "").strip():
         return {"status": "author_content_preserved", "sentences": 0}
     evidence = {row["alias"]: row for row in draft.get("evidence", [])}
+    # An abstract or conclusion restates the body by design: only near-verbatim copies of it are rejected.
     existing = existing_sentence_tokens(project, section_id)
-    kept, duplicates, claims, fragments = [], 0, [], 0
+    elsewhere = existing if summary else []
+    existing = [] if summary else existing
+    kept, duplicates, claims, fragments, voice, meta = [], 0, [], 0, 0, 0
     for claim in draft.get("claims", []):
-        text = " ".join(claim["text"].split())
+        text, problem = clean_generated_sentence(claim["text"])
+        if claim.get("deterministic") and claim.get("kind") == "framing":
+            text, problem = " ".join(claim["text"].split()), None  # CiteWise's own framing of this manuscript
         if not text:
             continue
-        if not re.match(r"^[A-Z0-9\"“(]", text) or not re.search(r"[.!?][\"”)]?$", text):
+        if problem == "source_voice":
+            voice += 1  # The writer adopted the source's first-person voice; the sentence would misattribute it.
+            continue
+        if problem:
+            meta += 1  # The sentence talks about the prompt ("the passage", a copied placeholder), not the literature.
+            continue
+        if not complete_sentence(text):
             fragments += 1  # Incomplete sentences copied from a passage window are never saved.
             continue
-        if near_duplicate(text, existing):
+        if near_duplicate(text, existing) or (elsewhere and near_duplicate(text, elsewhere, .85, .95)):
             duplicates += 1
             continue
         existing.append(_tokens(text))
@@ -104,20 +170,56 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft")
             "status": "Not checked" if source else ("Insufficient evidence" if claim.get("kind") == "published_claim" else "Framing"),
             "sourceId": source["source_id"] if source else "", "passageId": source["id"] if source else None,
             "passageIds": [row["id"] for row in sources], "locator": str(source.get("page") or source.get("section") or "") if source else "",
-            "passage": source["text"][:1200] if source else "", "identity": source.get("identity") if source else None,
+            # Verification reads the original source passages only, never generated text used as writing context.
+            "passage": source_text(source)[:1200] if source else "",
+            "evidencePassages": [{"id": row["id"], "sourceId": row["source_id"], "locator": locator_of(row),
+                                  "text": source_text(row)[:850]} for row in sources],
+            "identity": source.get("identity") if source else None,
             "sourceFormat": source.get("source_format") if source else None, "evidenceVersion": source.get("version") if source else None,
             "hash": claim_hash(text, source["id"] if source else None),
         })
     if kind == "draft":
         claims = [row for row in claims if row["status"] != "Insufficient evidence"]
         kept = [row["text"] for row in claims]
-    section["body"] = paragraphs(kept)
+    section["body"] = paragraphs(kept, [row["sourceId"] for row in claims] if len(claims) == len(kept) else None)
     section["generated"] = {"runId": run_id, "state": "pending_verification" if any(
         row["status"] == "Not checked" for row in claims) else "draft"}
+    # What the writer reported it could not support: shown to the author instead of being guessed.
+    # Short descriptions only: long sentences in "missing" are misplaced section text, not a gap description.
+    missing = [text for item in draft.get("missing", []) if (text := " ".join(str(item).split())) and len(text) <= 160
+               and len(text.split()) <= 15 and not re.search(r"\bet al\b", text)][:4]
+    if summary and kept and not any(row["passageId"] for row in claims):
+        # Only framing survived: say so instead of presenting the summary as finished.
+        section["generated"]["state"] = "insufficient_evidence"
+        missing = ["An evidence-backed synthesis of the main findings", *missing][:4]
+    if missing:
+        section["generated"]["missing"] = missing
     project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id] + claims
     return {"status": "written" if kept else "insufficient_evidence", "sentences": len(kept),
-            "duplicates_removed": duplicates, "fragments_removed": fragments,
+            "duplicates_removed": duplicates, "fragments_removed": fragments, "source_voice_removed": voice,
+            "meta_removed": meta,
             "rejected_segments": draft.get("rejected_segments", 0)}
+
+
+def source_text(row):
+    return row.get("passage") or row["text"]
+
+
+def locator_of(row):
+    return str(row.get("page") or row.get("section") or "")
+
+
+def claim_passages(claim):
+    """Every source passage a claim cites. Older claims carry only their primary passage."""
+    rows = [row for row in claim.get("evidencePassages") or [] if isinstance(row, dict) and row.get("id") and row.get("text")]
+    if not rows and claim.get("passageId") and claim.get("passage"):
+        rows = [{"id": claim["passageId"], "sourceId": claim.get("sourceId"), "locator": claim.get("locator") or "",
+                 "text": claim["passage"]}]
+    return rows
+
+
+def complete_sentence(text):
+    return bool(re.match(r"^[A-Z0-9\"“(]", text) and re.search(r"[.!?][\"”)]?$", text))
 
 
 def write_plain_section(project, section_id, text, run_id, state):
@@ -161,7 +263,22 @@ def apply_verification(project, outcomes, run_id):
         claim = by_id.get(claim_id)
         if not claim:
             continue
-        claim.update(status=outcome["status"], reason=outcome.get("reason"), checkedHash=claim.get("hash"),
+        section = next((row for row in project["sections"] if row["id"] == claim.get("sectionId")), None)
+        revised = outcome.get("revisedText")
+        if revised and section and claim["text"] in section["body"] and claim.get("origin") == GENERATED:
+            others = existing_sentence_tokens({"sections": [{**section, "body": section["body"].replace(claim["text"], "", 1)},
+                                                            *[row for row in project["sections"] if row is not section]]})
+            if not near_duplicate(revised, others):
+                section["body"] = section["body"].replace(claim["text"], revised, 1)
+                claim.update(revisedFrom=claim["text"], text=revised)
+            else:
+                outcome = {**outcome, "status": outcome.get("originalStatus") or "Unsupported", "reason": "revision_duplicates_text"}
+        supporting = next((row for row in claim_passages(claim) if row["id"] == outcome.get("passageId")), None)
+        if supporting and supporting["id"] != claim.get("passageId"):
+            claim.update(passageId=supporting["id"], sourceId=supporting.get("sourceId") or claim.get("sourceId"),
+                         locator=supporting.get("locator") or claim.get("locator"))
+        claim["hash"] = claim_hash(claim["text"], claim.get("passageId"))
+        claim.update(status=outcome["status"], reason=outcome.get("reason"), checkedHash=claim["hash"],
                      supportingQuote=outcome.get("quote"), verifiedBy=run_id)
         if outcome.get("quote"):
             claim["passage"] = outcome["quote"]
@@ -239,3 +356,50 @@ def write_references(project, papers, run_id):
         section["generated"] = {"runId": run_id, "state": "references"}
         return {"status": "written", "count": len(entries), "unverified": unverified}
     return {"status": "no_references_section", "count": len(entries), "unverified": unverified}
+
+
+def _subject(topic):
+    topic = " ".join((topic or "").split()).rstrip(".")
+    if topic[:1].isupper() and topic[1:2].islower():
+        topic = topic[0].lower() + topic[1:]
+    return topic
+
+
+def cited_source_count(project):
+    """Distinct approved sources behind statements that remain in the body and passed verification."""
+    bodies = {row["id"]: row.get("body", "") for row in project.get("sections", [])}
+    return len({claim["sourceId"] for claim in project.get("claims", []) if claim.get("status") in KEEP_STATUSES
+                and claim.get("sourceId") and claim.get("text") and claim["text"] in bodies.get(claim.get("sectionId"), "")})
+
+
+def frame_summary(project, draft, purpose, review=True):
+    """Add the deterministic framing an abstract or conclusion needs around the model's evidence synthesis.
+
+    The added sentences state only recorded facts about this manuscript (its topic, how many cited sources
+    remain after verification, that a narrative review was not systematically screened) or label a recorded
+    open question as a potential direction. They carry no source, are stored as ``Framing``, and are never
+    counted as verified findings.
+    """
+    framing = lambda text: {"claim_id": f"frame-{uuid4().hex[:8]}", "kind": "framing", "text": text, "passages": [],
+                            "deterministic": True}
+    topic = " ".join((project.get("topic") or project.get("title") or "").split())
+    sources = cited_source_count(project)
+    lead, closing = [], []
+    if purpose == "abstract" and topic:
+        kind = "review" if review else "paper"
+        if topic.endswith("?"):
+            lead.append(framing(f"This {kind} examines the published evidence on the question: {topic}"))
+        else:
+            lead.append(framing(f"This {kind} examines published evidence on {_subject(topic)}."))
+        if review and sources:
+            lead.append(framing(f"It synthesizes statements from {sources} publication{'s' if sources != 1 else ''} whose "
+                                "full text was accessible and indexed, identified through academic metadata searches."))
+            closing.append(framing("Because the literature was not systematically screened and only accessible full texts "
+                                   "were used, these findings are indicative rather than exhaustive."))
+    if purpose == "conclusion":
+        question = next((text for gap in project.get("gaps", []) if isinstance(gap, dict)
+                         and (text := " ".join(str(gap.get("description") or "").split())).endswith("?")
+                         and 20 <= len(text) <= 220), None)
+        if question:
+            closing.append(framing(f"A potential direction for further research is the open question: {question}"))
+    return {**draft, "claims": lead + list(draft.get("claims", [])) + closing}

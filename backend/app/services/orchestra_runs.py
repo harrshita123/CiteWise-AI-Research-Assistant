@@ -15,10 +15,12 @@ from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATIO
 from ..repositories.orchestra_runs import now
 from ..telemetry import event, request_id
 from .claim_verification import Claim, has_proposition_overlap, review_claims
-from .orchestra_agents import OrchestraAgents
+from .orchestra_agents import OrchestraAgents, _numbered_extracts, candidate_extracts
 from .orchestra_materials import TEMPLATES, UPSTREAM, build_context, render_figure, snapshot, version
 from .literature_matrix import FIELDS as MATRIX_FIELDS, NOT_REPORTED, extract_paper, locator as matrix_locator
-from .manuscript_engine import (apply_verification, deterministic_text, pending_claims, persist, verification_summary,
+from .manuscript_engine import (GENERATED, REMOVE_STATUSES, apply_verification, claim_passages, clean_generated_sentence,
+                                complete_sentence, frame_summary,
+                                deterministic_text, pending_claims, persist, verification_summary,
                                 write_generated_section, write_plain_section, write_references)
 from .manuscript_plan import PURPOSE, is_review, section_role
 from .studio_writing import WritingProviderError, rank_indexed_windows, section_kind
@@ -26,12 +28,18 @@ from .verification_gates import ready_for_research
 
 # UTF-8 bytes conservatively bound input tokens for the fixed prompt and bounded payload.
 CALL_TOKEN_RESERVATION = 70_000 + OUTPUT_RESERVATION
-ORCHESTRA_VERSION = "orchestra-v4"
+ORCHESTRA_VERSION = "orchestra-v6"  # v6: summary synthesis prompts, no summary revision, missing evidence
 NO_MODEL = {"results", "references", "figure", "keywords", "search_methods", "author_methods", "matrix"}
 # Claims are verified in bounded batches after all sections are written.
-VERIFY_BATCH_CLAIMS = 8
-VERIFY_BATCH_CHARS = 6000
+VERIFY_BATCH_CLAIMS = 10
+VERIFY_BATCH_CHARS = 7000
 ESTIMATED_CLAIMS_PER_SECTION = 6
+# Unsupported generated claims get one bounded, evidence-only revision attempt before removal.
+REVISE_BATCH_CLAIMS = 4
+REVISE_MAX_CLAIMS = 8
+# Revision uses a rewrite and a re-verification call per batch of REVISE_BATCH_CLAIMS claims.
+ESTIMATED_REVISION_CALLS = 2 * -(-REVISE_MAX_CLAIMS // REVISE_BATCH_CLAIMS)
+SUMMARY_ROLES = {"abstract", "conclusion"}
 MAX_SECTIONS = 16  # Matches the outline limit accepted by the project validator.
 
 
@@ -69,7 +77,8 @@ def manuscript_stages(sections, paper_type="Review"):
     main_drafts = sum(row["role"] not in NO_MODEL for row in main)
     stages = main
     if main_drafts:
-        stages.append({"role": "final_verify", "estimated_batches": max(1, -(-main_drafts * ESTIMATED_CLAIMS_PER_SECTION // VERIFY_BATCH_CLAIMS))})
+        stages.append({"role": "final_verify", "estimated_batches": ESTIMATED_REVISION_CALLS + max(
+            1, -(-main_drafts * ESTIMATED_CLAIMS_PER_SECTION // VERIFY_BATCH_CLAIMS))})
     if summaries:
         stages += summaries + [{"role": "final_verify", "estimated_batches": 1, "summary": True}]
     if any(section_role(row["title"]) == "references" for row in sections):
@@ -99,25 +108,13 @@ def plan_job(kind, sections, selected, assisted_figure=False, paper_type="Review
     if kind == "verify":
         return [{"role": "verify", "section": selected, "author_draft": True}]
     if kind == "literature":
-        return [{"role": "literature"}]
-    tasks = []
-    if kind == "manuscript" and not sections:
-        raise WritingProviderError("approved_outline_required")
-    summary_order = {"conclusion": 1, "conclusions": 1, "abstract": 2, "references": 3, "bibliography": 3}
-    targets = sorted(sections, key=lambda row: summary_order.get(row["title"].strip().casefold(), 0)) if kind == "manuscript" else [
-        next(row for row in sections if row["id"] == selected)]
-    for row in targets:
-        if kind == "manuscript" and row["body"].strip():
-            continue
-        flavor = section_kind(row["title"])[0]
-        role = flavor if flavor in {"results", "references"} else kind if kind == "refine" else "section"
-        if kind == "manuscript" and flavor == "review":
-            role = "literature"
-        cursor = len(tasks)
-        tasks.append({"role": role, "section": row["id"]})
-    if not tasks:
-        raise WritingProviderError("manuscript_has_no_empty_sections")
-    return tasks
+        return [{"role": "literature"}, {"role": "verify", "draft_cursor": 0}]
+    row = next(row for row in sections if row["id"] == selected)
+    flavor = section_kind(row["title"])[0]
+    if flavor in {"results", "references"}:
+        return [{"role": flavor, "section": selected}]
+    return [{"role": kind, "section": selected},
+            {"role": "verify", "section": selected, "draft_cursor": 0}]
 
 
 async def owned_papers(repository, owner, references):
@@ -155,6 +152,8 @@ def new_job(owner, project, record, requested, papers, provider=None):
     calls = sum(task.get("estimated_batches", 1) for task in stages if task["role"] not in NO_MODEL)
     versions = {key: version(value) for key, value in papers.items()}
     scope = [UPSTREAM, owner, project, record["version"], inputs, versions, ORCHESTRA_VERSION, provider]
+    if inputs["task"] in {"section", "refine", "literature"}:
+        scope.append(stages)
     stamp = now()
     return {"_id": stable_hash(scope), "owner": owner, "project": project, "project_version": record["version"],
             "status": "pending", "created": stamp, "updated": stamp, "stages": stages,
@@ -198,21 +197,38 @@ def _validate_draft(data, evidence, section):
             "evidence": list(known.values()), "verification": "not_run", "rejected_segments": rejected}
 
 
-def verified_artifact(draft, data, *, guard_relevance=False):
+UNREVIEWED_REASONS = {"missing_claim_assessment", "duplicate_claim_assessment"}
+
+
+def verified_artifact(draft, data, *, guard_relevance=False, tolerant=False):
+    """Apply a verifier response deterministically.
+
+    ``tolerant`` (final verification) discards a review that names a claim outside the batch and treats
+    duplicated reviews as missing, instead of failing the whole batch: such claims come back with a
+    reason in ``UNREVIEWED_REASONS`` so the caller can check them again rather than trusting either answer.
+    """
     aliases = {row["alias"]: f"c{index}" for index, row in enumerate(draft["evidence"], 1)}
     reverse = {value: key for key, value in aliases.items()}
     evidence = [VerificationEvidence(aliases[row["alias"]], row["text"]) for row in draft["evidence"]]
     allowed = {row["claim_id"]: set(row["passages"]) for row in draft["claims"]}
-    assessments = []
+    assessments, deterministic, discarded = [], {}, 0
     for row in data["reviews"]:
         claim_id = row["claim_id"]
         if claim_id not in allowed:
+            if tolerant:
+                discarded += 1
+                continue
             raise WritingProviderError("unknown_claim")
+        if row.get("deterministic"):
+            deterministic[claim_id] = row["deterministic"]
         support = [ClaimQuote(aliases[row["source_id"]], row["quote"])] if row["source_id"] in allowed[claim_id] and row["quote"] else []
         opposing = [ClaimQuote(aliases[row["opposing_source_id"]], row["opposing_quote"])] if row["opposing_source_id"] in allowed[claim_id] and row["opposing_quote"] else []
         assessments.append(ClaimAssessment(claim_id, row["status"], support, opposing))
-    if len({row.claim_id for row in assessments}) != len(assessments):
+    if len({row.claim_id for row in assessments}) != len(assessments) and not tolerant:
         raise WritingProviderError("duplicate_claim_review")
+    if discarded:
+        event("orchestra_claim_validation", component="CLAIM VERIFICATION", outcome="rejected",
+              reason="unknown_claim_review", rejected_count=discarded)
     checks = [Claim(row["claim_id"], row["text"], "pdf", [aliases[alias] for alias in row["passages"]])
               for row in draft["claims"] if row["passages"]]
     reviews = {row.claim.id: row for row in review_claims(checks, assessments, evidence)}
@@ -222,7 +238,8 @@ def verified_artifact(draft, data, *, guard_relevance=False):
     for row in draft["claims"]:
         if row["claim_id"] in reviews:
             match = reviews[row["claim_id"]]
-            row = {**row, "status": mapped[match.status], "reason": match.reason_code,
+            reason = deterministic.get(row["claim_id"]) if match.reason_code == "accepted" else None
+            row = {**row, "status": mapped[match.status], "reason": reason or match.reason_code,
                    "support": [{"alias": reverse[quote.source_id], "quote": quote.quote} for quote in match.supporting
                                if quote.source_id in reverse]}
             if match.opposing:
@@ -395,7 +412,10 @@ async def execute_step(app, job):
                            and section_role(row["title"]) not in {"keywords", "references", "search_methods"}]
                 payload["written_sections"] = [{"heading": row["title"], "summary": row["body"][:240]} for row in written][-5:]
                 if purpose in {"abstract", "conclusion"}:
-                    payload["prior_sections"] = [f"{row['title']}: {row['body'][:420]}" for row in written][:8]
+                    # The summary is written from the source passages behind verified statements. The body text
+                    # itself is not sent: the local model copied it verbatim, and copies are rejected as duplicates.
+                    payload["written_sections"] = [{"heading": row["title"]} for row in written][-8:]
+                    payload["prior_sections"] = [row["title"] for row in written][:12]
                     verified = summary_evidence(saved_project)
                     if verified:
                         context["evidence"] = verified
@@ -443,8 +463,11 @@ async def execute_step(app, job):
                 if role == "assist":
                     data["kind"] = "assist"
                 if progressive and role in {"section", "literature"}:
+                    summary = purpose in SUMMARY_ROLES
+                    review = is_review(source["idea"].get("paperType") or "Review")
                     data["written"] = await persist(app, job, lambda project: write_generated_section(
-                        project, step["section"], data, job["_id"]))
+                        project, step["section"], frame_summary(project, data, purpose, review) if summary else data,
+                        job["_id"], summary=summary))
             artifact_usage = agents.usage
         if role == "verify":
             claims = data.get("claims", [])
@@ -473,7 +496,7 @@ async def execute_step(app, job):
         if agents.budget and exc.category in {"provider_rate_limited", "provider_busy"}:
             await store.defer(job, exc.category, provider_retry_at(agents, job), provider_retry=True)
         elif getattr(agents.transport, "name", None) == "Ollama" and exc.category in {
-            "ollama_timeout", "ollama_queue_timeout", "ollama_empty_output",
+            "ollama_queue_timeout", "ollama_empty_output",
         }:
             await store.defer(job, exc.category, now() + timedelta(seconds=2), provider_retry=True)
         elif exc.category != "run_cancelled":
@@ -496,6 +519,7 @@ def summary_evidence(project, limit=8):
     rows, seen = [], set()
     for claim in project.get("claims", []):
         if (claim.get("status") != "Supported" or not claim.get("passageId") or claim["passageId"] in seen
+                or not claim.get("passage")
                 or claim.get("text", "") not in bodies.get(claim.get("sectionId"), "")):
             continue
         seen.add(claim["passageId"])
@@ -505,52 +529,178 @@ def summary_evidence(project, limit=8):
                      "title": "", "page": int(locator) if locator.isdigit() else None,
                      "section": None if locator.isdigit() else locator or None,
                      "source_format": claim.get("sourceFormat") or "pdf", "version": claim.get("evidenceVersion"),
-                     "text": f"{claim['text']} Source passage: {claim.get('passage') or ''}"[:850]})
+                     # Only source text: the writer summarizes the evidence instead of copying body sentences,
+                     # and verification later reads ``passage``, never a generated sentence.
+                     "text": (claim.get("passage") or "")[:850],
+                     "passage": claim.get("passage") or ""})
         if len(rows) == limit:
             break
     return rows
 
 
+def pack_batches(claims, max_claims=VERIFY_BATCH_CLAIMS, max_chars=VERIFY_BATCH_CHARS):
+    """Group claims into bounded verification batches.
+
+    A batch's size is what its prompt actually carries: each claim's text plus every distinct cited passage
+    once (``_evidence_batch`` aliases a shared passage a single time). Claims keep manuscript order.
+    """
+    groups, batch, seen, size = [], [], set(), 0
+    for claim in claims:
+        rows = claim_passages(claim)
+        weight = len(claim["text"]) + sum(len(row["text"][:850]) for row in rows if row["id"] not in seen)
+        if batch and (len(batch) >= max_claims or size + weight > max_chars):
+            groups.append(batch)
+            batch, seen, size = [], set(), 0
+            weight = len(claim["text"]) + sum(len(row["text"][:850]) for row in rows)
+        batch.append(claim)
+        seen.update(row["id"] for row in rows)
+        size += weight
+    if batch:
+        groups.append(batch)
+    return groups
+
+
+def _evidence_batch(claims):
+    """Alias every cited source passage of a batch once. Returns (aliases, evidence rows, claim alias lists)."""
+    aliases, evidence, cited = {}, [], {}
+    for claim in claims:
+        ids = []
+        for row in claim_passages(claim):
+            if row["id"] not in aliases:
+                aliases[row["id"]] = f"e{len(aliases) + 1}"
+                evidence.append({"alias": aliases[row["id"]], "id": row["id"], "text": row["text"][:850]})
+            ids.append(aliases[row["id"]])
+        cited[claim["id"]] = list(dict.fromkeys(ids))
+    return aliases, evidence, cited
+
+
+def _outcome(row, evidence):
+    by_alias = {item["alias"]: item["id"] for item in evidence}
+    support = (row.get("support") or [{}])[0]
+    return {"status": row["status"], "reason": row.get("reason"), "quote": support.get("quote"),
+            "passageId": by_alias.get(support.get("alias"))}
+
+
+async def _save_cache(agents):
+    if agents.cache and agents.cache_write:
+        try:
+            await agents.cache.save(*agents.cache_write)
+        except Exception:
+            pass
+    agents.cache_write = None
+
+
+async def revision_allowance(store, job):
+    """Model calls revision may use without starving later stages (summary sections and their check)."""
+    later = job.get("stages", [])[job.get("cursor", 0) + 1:]
+    reserve = sum(2 if stage["role"] == "final_verify" else 1 for stage in later if stage["role"] not in NO_MODEL)
+    current = job.get("dispatches", 0)
+    finder = getattr(store, "find", None)
+    if finder:
+        try:
+            current = ((await finder(job["owner"], job["project"], job["_id"])) or {}).get("dispatches", current)
+        except Exception:
+            pass
+    return max(0, job["request_limit"] - current - reserve)
+
+
+async def revise_claims(job, agents, store, claims, ollama, max_calls=None):
+    """One bounded revision attempt for unsupported generated claims, re-verified against the same passages.
+
+    A revision is accepted only when the verifier and the deterministic checks find it Supported by a
+    quotation from the claim's own source passages. Nothing outside those passages can enter the text.
+    """
+    revised, usage, spent = {}, [], 0
+    for start in range(0, len(claims), REVISE_BATCH_CLAIMS):
+        if max_calls is not None and spent + 2 > max_calls:
+            usage.append({"stage": "revise", "skipped": "revision_budget_reserved", "claims": len(claims) - start})
+            break
+        spent += 2
+        group = claims[start:start + REVISE_BATCH_CLAIMS]
+        _, evidence, cited = _evidence_batch(group)
+        alias_of = {claim["id"]: f"k{index}" for index, claim in enumerate(group, 1)}
+        real_id = {alias: claim_id for claim_id, alias in alias_of.items()}
+        try:
+            proposal = await dispatch(store, job, agents, "revise", {
+                "claims": [{"claim_id": alias_of[claim["id"]], "text": claim["text"], "passages": cited[claim["id"]]} for claim in group],
+                "passages": [{"id": row["alias"], "text": row["text"]} for row in evidence]})
+            await _save_cache(agents)
+            usage.append({**agents.usage, "stage": "revise"})
+            by_id = {claim["id"]: claim for claim in group}
+            candidates = []
+            for row in proposal["revisions"]:
+                claim = by_id.get(real_id.get(row["claim_id"]))
+                text, problem = clean_generated_sentence(row.get("text") or "")
+                if problem:
+                    continue  # A revision may not adopt a source's first-person voice either.
+                ids = [alias for alias in row.get("evidence_ids") or [] if claim and alias in cited[claim["id"]]]
+                if (not claim or not ids or not complete_sentence(text) or len(text) > 600
+                        or text.casefold() == claim["text"].casefold() or any(item["claim_id"] == alias_of[claim["id"]] for item in candidates)):
+                    continue
+                candidates.append({"claim_id": alias_of[claim["id"]], "text": text, "passages": ids, "status": "Not checked", "support": []})
+            if not candidates:
+                continue
+            reviewed = await dispatch(store, job, agents, "verify", {
+                "claims": [{"claim_id": row["claim_id"], "text": row["text"], "passages": row["passages"]} for row in candidates],
+                "passages": [{"id": row["alias"], "text": row["text"]} for row in evidence]})
+            usage.append({**agents.usage, "stage": "revise_verify"})
+            checked = verified_artifact({"evidence": evidence, "claims": candidates}, reviewed, guard_relevance=ollama,
+                                        tolerant=True)
+            await _save_cache(agents)
+        except WritingProviderError as exc:
+            agents.cache_write = None
+            usage.append({**agents.usage, "error": exc.category})
+            if exc.category in {"research_context_changed", "run_cancelled"}:
+                raise
+            break  # Budget, timeout or invalid output: fall back to removing the claims.
+        for row in checked["claims"]:
+            if row["status"] == "Supported" and row.get("support"):
+                revised[real_id[row["claim_id"]]] = {**_outcome(row, evidence), "revisedText": row["text"],
+                                            "reason": "revised_from_evidence"}
+    return revised, usage
+
+
 async def final_verification(app, job, agents, store):
-    """Verify all pending generated claims in bounded batches, then apply the outcome to the project."""
+    """Verify all pending generated claims in bounded batches, revise unsupported ones once, then apply."""
     saved = await app.state.studio_repository.find(job["owner"], job["project"])
     if not saved or saved["version"] != job["project_version"]:
         raise WritingProviderError("research_context_changed")
     claims = pending_claims(saved["project"])
     ollama = getattr(agents.transport, "name", None) == "Ollama"
-    groups, batch, size = [], [], 0
-    for claim in claims:
-        weight = len(claim["text"]) + len(claim.get("passage") or "")
-        if batch and (len(batch) >= VERIFY_BATCH_CLAIMS or size + weight > VERIFY_BATCH_CHARS):
-            groups.append(batch)
-            batch, size = [], 0
-        batch.append(claim)
-        size += weight
-    if batch:
-        groups.append(batch)
-    batch_count = len(groups)
     outcomes, usage, failed = {}, [], 0
+    checkable = claims
+    if ollama:
+        # The local verifier may only quote a candidate extract that shares proposition terms with the claim.
+        # A claim without one cannot be supported, so it is decided deterministically, without a model call.
+        checkable = []
+        for claim in claims:
+            _, evidence, cited = _evidence_batch([claim])
+            extracts = _numbered_extracts([{"id": row["alias"], "text": row["text"]} for row in evidence], 480)
+            if candidate_extracts({"text": claim["text"], "passages": cited[claim["id"]]}, extracts):
+                checkable.append(claim)
+            else:
+                outcomes[claim["id"]] = {"status": "Unsupported", "reason": "no_overlapping_extract",
+                                         "quote": None, "passageId": None}
+    groups = pack_batches(checkable)
+    batch_count = len(groups)
+    deterministic = len(outcomes)
+    retried, requeued = set(), set()
     while groups:
         group = groups.pop(0)
-        aliases, evidence = {}, []
-        for claim in group:
-            if claim["passageId"] not in aliases:
-                aliases[claim["passageId"]] = f"e{len(aliases) + 1}"
-                evidence.append({"alias": aliases[claim["passageId"]], "text": (claim.get("passage") or "")[:850]})
-        pseudo = {"evidence": evidence, "claims": [{"claim_id": claim["id"], "text": claim["text"], "status": "Not checked",
-                                                    "passages": [aliases[claim["passageId"]]], "support": []} for claim in group]}
+        _, evidence, cited = _evidence_batch(group)
+        # Short claim aliases keep prompts and structured output small; they map back after the check.
+        alias_of = {claim["id"]: f"k{index}" for index, claim in enumerate(group, 1)}
+        pseudo = {"evidence": evidence, "claims": [{"claim_id": alias_of[claim["id"]], "text": claim["text"], "status": "Not checked",
+                                                    "passages": cited[claim["id"]], "support": []} for claim in group]}
         try:
             reviewed = await dispatch(store, job, agents, "verify", {
                 "claims": [{"claim_id": row["claim_id"], "text": row["text"], "passages": row["passages"]} for row in pseudo["claims"]],
                 "passages": [{"id": row["alias"], "text": row["text"]} for row in evidence]})
-            if agents.cache and agents.cache_write:
-                try:
-                    await agents.cache.save(*agents.cache_write)
-                except Exception:
-                    pass
-                agents.cache_write = None
-            checked = verified_artifact(pseudo, reviewed, guard_relevance=ollama)
+            checked = verified_artifact(pseudo, reviewed, guard_relevance=ollama, tolerant=True)
+            # Cache only a response that passed validation, so a retry never replays a rejected answer.
+            await _save_cache(agents)
         except WritingProviderError as exc:
+            agents.cache_write = None
             if exc.category == "model_context_too_large" and len(group) > 1:
                 # Split an oversized batch instead of sending the whole manuscript at once.
                 middle = len(group) // 2
@@ -558,30 +708,67 @@ async def final_verification(app, job, agents, store):
                 batch_count += 1
                 continue
             usage.append({**agents.usage, "error": exc.category})
+            key = tuple(claim["id"] for claim in group)
+            if exc.category in {"unknown_claim", "duplicate_claim_review", "invalid_agent_output", "truncated"} and key not in retried:
+                # One bounded retry for malformed structured output; the checks themselves are unchanged.
+                retried.add(key)
+                groups.insert(0, group)
+                batch_count += 1
+                continue
             if exc.category in {"provider_rate_limited", "provider_busy", "ollama_timeout", "ollama_queue_timeout",
                                 "research_context_changed", "run_cancelled", "budget_exhausted", "provider_accounting_unavailable"}:
                 raise
             failed += 1
             continue
         usage.append(agents.usage)
+        real_id = {alias: claim_id for claim_id, alias in alias_of.items()}
+        unreviewed = []
         for row in checked["claims"]:
-            if row["status"] != "Not checked":
-                outcomes[row["claim_id"]] = {"status": row["status"], "reason": row.get("reason"),
-                                             "quote": (row.get("support") or [{}])[0].get("quote")}
+            if row.get("reason") in UNREVIEWED_REASONS:
+                unreviewed.append(real_id[row["claim_id"]])
+            elif row["status"] != "Not checked":
+                outcomes[real_id[row["claim_id"]]] = _outcome(row, evidence)
+        # Claims the verifier skipped or answered twice are checked once more on their own batch;
+        # if they are still unanswered they stay "Not checked" and the manuscript reports verification incomplete.
+        again = [claim for claim in group if claim["id"] in unreviewed and claim["id"] not in requeued]
+        if again:
+            requeued.update(claim["id"] for claim in again)
+            groups.append(again)
+            batch_count += 1
+
+    # The Abstract and Conclusion restate already-verified body text, so an unsupported summary sentence is
+    # removed rather than rewritten (measured: no summary rewrite was ever accepted, at two calls per batch).
+    roles = {row["id"]: section_role(row["title"]) for row in saved["project"].get("sections", [])}
+    removable = [claim for claim in claims if claim.get("origin") == GENERATED
+                 and roles.get(claim.get("sectionId")) not in SUMMARY_ROLES
+                 and outcomes.get(claim["id"], {}).get("status") in REMOVE_STATUSES][:REVISE_MAX_CLAIMS]
+    allowance = await revision_allowance(store, job) if removable else 0
+    revised, revision_usage = (await revise_claims(job, agents, store, removable, ollama, allowance)
+                               if removable else ({}, []))
+    usage += revision_usage
+    for claim_id, outcome in revised.items():
+        outcomes[claim_id] = {**outcome, "originalStatus": outcomes[claim_id]["status"]}
 
     def apply(project):
         removed = apply_verification(project, outcomes, job["_id"])
-        return removed, verification_summary(project, removed, job["_id"], failed)
+        summary = verification_summary(project, removed, job["_id"], failed)
+        summary["revised"] = (summary.get("revised") or [])[-40:] + [
+            {"claimId": claim_id, "text": outcome["revisedText"]} for claim_id, outcome in revised.items()]
+        return removed, summary
 
     removed, summary = await persist(app, job, apply)
     event("orchestra_claim_validation", component="FINAL VERIFICATION", operation_id=job["_id"], agent="final_verify",
           claim_count=len(claims), batch_count=batch_count, failed_batch_count=failed, removed_count=len(removed),
+          deterministic_count=deterministic,
+          revision_attempts=len(removable), revised_count=len(revised),
           supported_count=summary["counts"].get("Supported", 0), dispatch_count=sum(row.get("dispatch_count") or 0 for row in usage))
     totals = {"total_dispatch_count": sum(row.get("dispatch_count") or 0 for row in usage),
               "total_input_tokens": sum(row.get("input_tokens") or 0 for row in usage),
               "total_output_tokens": sum(row.get("output_tokens") or 0 for row in usage)}
     return ({"kind": "final_verification", "claim_count": len(claims), "batch_count": batch_count, "failed_batches": failed,
-             "outcomes": len(outcomes), "removed": removed, "summary": summary},
+             "deterministic": deterministic,
+             "outcomes": len(outcomes), "removed": removed, "revision_attempts": len(removable), "revised": len(revised),
+             "summary": summary},
             {"batches": usage, **totals})
 
 

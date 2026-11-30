@@ -64,13 +64,14 @@ PURPOSE = {
     "discussion": "Interpret what the combined evidence means, including agreements, disagreements and their possible explanations.",
     "limitations": "Describe limitations reported by the studies and the limits of this paper's evidence base.",
     "gaps": "Describe potential research gaps and future directions that follow from the evidence. Present them as opportunities, not established facts.",
-    "conclusion": "Summarize the verified statements in prior_sections. Restate them closely, cite the passage behind each, and do not generalize beyond them or add new claims.",
-    "abstract": "Summarize the paper's purpose and the verified statements in prior_sections in one paragraph. Restate findings closely, cite the passage behind each, and do not generalize beyond them.",
+    "conclusion": "Write the conclusion of the manuscript whose sections are listed in prior_sections: three to five sentences that draw together what the passages (the evidence behind its verified statements) report across those sections. Each sentence should combine what two or more passages report, condensed in your own words, citing every passage it uses and adding nothing they do not state. Do not restate any single passage sentence on its own.",
+    "abstract": "Write the findings part of an abstract for the manuscript whose sections are listed in prior_sections: three or four sentences stating the main findings that the passages (the evidence behind its verified statements) report. Each sentence should combine what two or more passages report, condensed in your own words, citing every passage it uses and adding nothing they do not state. CiteWise adds the purpose, scope and limitation sentences itself, so do not write them, and do not restate any single passage sentence on its own.",
     "methods": "Describe only the methodology the author supplied. Do not invent procedures, data or results.",
     "literature": "Synthesize the prior literature by theme, comparing findings and limitations.",
 }
 
-_LEADING_NUMBER = re.compile(r"^\s*(?:[ivxlc]+[.)]|\d+(?:\.\d+)*[.)]?|[A-Z][.)])\s+", re.I)
+_LEADING_NUMBER = re.compile(r"^\s*(?:(?:section|chapter|part|theme|heading)\s+(?:\d+|[ivxlc]+)\s*[:.)\u2013-]\s*"
+                             r"|(?:[ivxlc]+[.)]|\d+(?:\.\d+)*[.)]?|[A-Z][.)])\s+)", re.I)
 _EXPERIMENT_HEADINGS = re.compile(r"\b(results?|experiments?|experimental (?:setup|design)|our method|proposed method|"
                                   r"implementation details|ablation|evaluation setup|data collection)\b", re.I)
 _STOP = set("a an and are as at be by for from how in into is of on or the their this to with within what which why "
@@ -120,13 +121,18 @@ def theme_headings(candidates, topic, paper_type, limit=3):
     return themes
 
 
-def build_outline(paper_type, topic, candidates=(), *, has_author_results=False):
-    """Paper-type template with validated topic-specific themes. Never repeats a heading."""
+def build_outline(paper_type, topic, candidates=(), *, has_author_results=False, source_count=None):
+    """Paper-type template with validated topic-specific themes. Never repeats a heading.
+
+    With few indexed sources, fewer theme sections are planned: each theme needs its own evidence, and
+    more themes than sources produced repeated statements across sections.
+    """
     key = "review" if is_review(paper_type) else paper_type if paper_type in TEMPLATES else "Other"
+    limit = 3 if source_count is None else max(1, min(3, source_count))
     outline = []
     for title in TEMPLATES[key]:
         if title == "*themes":
-            outline.extend(theme_headings(candidates, topic, paper_type))
+            outline.extend(theme_headings(candidates, topic, paper_type, limit))
         elif title == "Results" and not has_author_results:
             outline.append(title)  # Kept so the author can add measured results; never model-written.
         else:
@@ -161,14 +167,40 @@ def clean_keywords(values, limit=8):
     return result
 
 
+# Words that join the parts of a topic title; the runs of words between them are its keyword phrases.
+_TOPIC_JOINS = set("""and or of in on for between among across with within by via including versus vs the a an to from its
+their how does do did is are was were what which why when where whether compare compared comparing like other than
+effects effect impact impacts role roles association associations relationship differences difference using based
+toward towards into over under review""".split())
+
+
+def topic_phrases(topic, limit=6):
+    """Keyword phrases taken from the author's own topic wording (no model), e.g. 'adolescent depressive symptoms'."""
+    phrases, current = [], []
+    for token in re.findall(r"[^\W_][\w'’-]*|[,;:()?!.]", topic or ""):
+        if token.casefold() in _TOPIC_JOINS or not re.match(r"[^\W_]", token):
+            if current:
+                phrases.append(current)
+            current = []
+        else:
+            current.append(token)
+    if current:
+        phrases.append(current)
+    result, seen = [], set()
+    for run in phrases:
+        if len(run) > 4 or (len(run) == 1 and len(run[0]) < 6):
+            continue
+        text = " ".join(run)
+        key = text.casefold()
+        if key not in seen:
+            seen.add(key)
+            result.append(text[0].upper() + text[1:])
+    multi = [row for row in result if " " in row]
+    return (multi if len(multi) >= 3 else result)[:limit]
+
+
 def keywords_text(project):
-    keywords = clean_keywords(project.get("keywords") or [])
-    if not keywords:
-        counts = {}
-        for word in words(project.get("topic", "")):
-            if len(word) > 3:
-                counts[word] = counts.get(word, 0) + 1
-        keywords = list(counts)[:6]
+    keywords = clean_keywords(project.get("keywords") or []) or topic_phrases(project.get("topic", ""))
     return "; ".join(keywords)
 
 
@@ -203,18 +235,29 @@ VERIFIED_IDENTITIES = {"verified_published", "verified_preprint", "corroborated_
 
 
 def reference_entry(identity, source=None):
-    """Author (Year). Title. Venue. https://doi.org/... — from validated metadata only."""
+    """Author (Year). Title. Venue. Link — from validated metadata only, describing the version actually read.
+
+    Registry fields from the approved source fill gaps only when they describe the same version: never for a
+    verified preprint (the discovery record may be the later journal version) and never across differing DOIs.
+    """
     source = source or {}
     authors = identity.get("authors") if isinstance(identity.get("authors"), list) else None
     if not authors and source.get("authors"):
         authors = [name.strip() for name in str(source["authors"]).split(",") if name.strip()]
     authors = [str(name) for name in (authors or [])][:20]
     author_text = (", ".join(authors[:6]) + (", et al." if len(authors) > 6 else "")) if authors else ""
-    year = identity.get("year") or (str(source.get("date") or "")[:4] or None)
+    own_doi = str(identity.get("doi") or "")
+    same_version = not preprint(identity) and (not own_doi or own_doi.casefold() == str(source.get("doi") or "").casefold())
+    borrowed = source if same_version else {}
+    year = identity.get("year") or (str(borrowed.get("date") or "")[:4] or None)
     title = identity.get("title") or source.get("title") or ""
-    venue = identity.get("venue") or source.get("venue") or ""
-    doi = identity.get("doi") or source.get("doi") or ""
-    link = f"https://doi.org/{doi}" if doi else (source.get("url") or "")
+    arxiv = str(identity.get("arxiv_id") or "") if preprint(identity) else ""
+    venue = identity.get("venue") or borrowed.get("venue") or ""
+    if arxiv and (not venue or venue.casefold() == "arxiv"):
+        venue = f"arXiv preprint arXiv:{arxiv}"
+    doi = own_doi or borrowed.get("doi") or ""
+    link = (f"https://doi.org/{doi}" if doi else f"https://arxiv.org/abs/{arxiv}" if arxiv
+            else borrowed.get("url") or "")
     head = f"{author_text} ({year})." if author_text and year else f"{author_text}." if author_text else f"({year})." if year else ""
     parts = [head, f"{title.rstrip('.')}.", f"{venue}." if venue else "", link]
     return " ".join(part for part in parts if part).strip()

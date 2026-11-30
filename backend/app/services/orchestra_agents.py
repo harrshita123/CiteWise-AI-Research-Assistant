@@ -95,6 +95,16 @@ class LocalVerificationResult(StrictResult):
     reviews: list[LocalVerificationRow] = Field(max_length=96)
 
 
+class RevisionRow(StrictResult):
+    claim_id: str
+    text: str = Field(max_length=600)
+    extract_ids: list[str] = Field(max_length=2)
+
+
+class RevisionResult(StrictResult):
+    revisions: list[RevisionRow] = Field(max_length=8)
+
+
 class FigurePlan(StrictResult):
     title: str = Field(min_length=1, max_length=100)
     caption: str = Field(min_length=1, max_length=360)
@@ -131,6 +141,12 @@ class LocalMatrixResult(StrictResult):
     cells: list[LocalMatrixCell] = Field(max_length=8)
 
 
+def candidate_extracts(claim, extracts):
+    """Extract IDs from a claim's own passages that share enough proposition terms to possibly support it."""
+    return [extract_id for extract_id, (passage_id, quote) in extracts.items()
+            if passage_id in claim["passages"] and has_proposition_overlap(claim["text"], [quote])]
+
+
 def _numbered_extracts(passages, max_chars):
     extracts = {}
     for passage in passages:
@@ -156,10 +172,11 @@ INPUT_BYTES_LIMIT = 48_000
 MODELS = GeminiStudioModels()
 LOCAL_BRIEFS = {
     "outline": "Propose three to five manuscript sections from the research idea and approved evidence. Use supplied passage IDs only. List missing evidence rather than inventing it.",
-    "literature": "Write at most three short literature-review sentences, one per segment. Each sentence must paraphrase a single exact passage from the same work. Never transfer examples or findings across works. Reference only the passage that directly states every factual detail. Omit details that need another passage. Follow the instructions in the input.",
-    "section": "Write the section named in the input for an academic manuscript, following section_purpose. Write four to seven complete academic sentences, one per segment, forming a coherent paragraph. Each sentence must paraphrase only what its cited passage states and cite that passage ID. Use written_sections only to avoid repeating points already covered elsewhere. Do not mention 'the passage' or 'the study' vaguely; name what was studied. Report missing evidence separately and omit unsupported prose.",
-    "refine": "Revise the supplied section and follow the author's instructions (improve, expand or rewrite). Preserve scope and qualifications. Return up to seven complete factual sentences, each citing the supplied passage ID that states it. Omit unsupported prose.",
+    "literature": "Write at most three short literature-review sentences, one per segment. Each sentence must paraphrase a single exact passage from the same work. Never transfer examples or findings across works. Reference only the passage that directly states every factual detail. Omit details that need another passage. Follow the instructions in the input. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
+    "section": "Write the section named in the input for an academic manuscript, following section_purpose. Write four to seven complete academic sentences, one per segment, in a logical order that forms a coherent paragraph: open with the section's main point, then develop and compare it. Each sentence must paraphrase only what its cited passage states, cite that passage ID, and keep the passage's key terms (named methods, materials, measures, populations, numbers) so it can be checked. Never write about this manuscript, its research problem or its aims, never call something essential, crucial or comprehensive unless the passage does, and never refer to 'the same review' or 'the above study'. Use written_sections only to avoid repeating points already covered elsewhere. Do not mention 'the passage' or 'the study' vaguely; name what was studied. Omit unsupported prose. In missing, list only short phrases (under fifteen words) naming evidence the section needed but the passages lack; never put section sentences there. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
+    "refine": "Revise the supplied section and follow the author's instructions (improve, expand or rewrite). Preserve scope and qualifications. Return up to seven complete factual sentences, each citing the supplied passage ID that states it. Omit unsupported prose. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
     "assist": "Answer the author's request about the selected text or section using only the supplied passages. Write up to five clear sentences, each citing the passage ID that supports it. If the passages do not answer the request, say what evidence is missing instead.",
+    "revise": "Each claim below was not supported by its source extracts. Rewrite each claim as one complete academic sentence that states only what its listed extract_ids say, and return the extract IDs you used. Keep the claim's topic, but correct or narrow facts, numbers, scope and direction to match the extracts. Never add information that the extracts do not state. Return empty text and no extract IDs when the extracts do not support any version of the claim.",
     "verify": "Evaluate each claim against the numbered extracts from its listed passages. Select support_id or opposition_id from the supplied extracts, using an empty string when none applies. Mark claims unsupported when scope, facts or numbers do not match. A topic match alone is insufficient. Return one judgment per claim.",
 }
 
@@ -250,21 +267,50 @@ class OrchestraAgents:
                 "Use only the supplied indexed passages and their exact IDs. Omit categories without a directly relevant "
                 "quotation. Never paraphrase, splice quotations, supply page numbers or infer a limitation.",
                 context, MatrixResult, operation)
+        if role == "revise":
+            extracts = _numbered_extracts(context["passages"], 480)
+            claims = [{"claim_id": claim["claim_id"], "text": claim["text"],
+                       "extract_ids": [key for key, (passage_id, _) in extracts.items() if passage_id in claim["passages"]][:12]}
+                      for claim in context["claims"]]
+            used = {key for claim in claims for key in claim["extract_ids"]}
+            if not used:
+                return {"revisions": []}
+            result = self._call(role, LOCAL_BRIEFS[role], {"claims": claims,
+                                "extracts": {key: extracts[key][1] for key in extracts if key in used}},
+                                RevisionResult, operation,
+                                enums={("RevisionRow", "claim_id"): [claim["claim_id"] for claim in claims]})
+            allowed = {claim["claim_id"]: set(claim["extract_ids"]) for claim in claims}
+            revisions = []
+            for row in result["revisions"]:
+                chosen = [key for key in row["extract_ids"] if key in allowed.get(row["claim_id"], set())]
+                revisions.append({"claim_id": row["claim_id"], "text": row["text"],
+                                  "evidence_ids": list(dict.fromkeys(extracts[key][0] for key in chosen))})
+            return {"revisions": revisions}
         if role != "verify":
             raise WritingProviderError("unknown_agent")
         if getattr(self.transport, "name", None) == "Ollama":
             extracts = _numbered_extracts(context["passages"], 480)
-            claims = []
+            claims, unanswerable = [], []
             for claim in context["claims"]:
-                candidates = [extract_id for extract_id, (passage_id, quote) in extracts.items()
-                              if passage_id in claim["passages"] and has_proposition_overlap(claim["text"], [quote])]
-                claims.append({**claim, "candidate_extract_ids": candidates})
+                candidates = candidate_extracts(claim, extracts)
+                (claims if candidates else unanswerable).append({**claim, "candidate_extract_ids": candidates})
+            # A claim with no candidate extract can only be judged unsupported (support and opposition must
+            # quote a candidate), so it is decided here without spending a model call on it.
+            reviews = [{"claim_id": claim["claim_id"], "status": "unsupported", "source_id": None, "quote": None,
+                        "opposing_source_id": None, "opposing_quote": None, "deterministic": "no_overlapping_extract"}
+                       for claim in unanswerable]
+            if not claims:
+                self.usage = {"model": self.model(role), "provider": "Ollama", "dispatch_count": 0,
+                              "deterministic_claims": len(unanswerable)}
+                return {"reviews": reviews}
             selected = {extract_id for claim in claims for extract_id in claim["candidate_extract_ids"]}
             result = self._call(role, LOCAL_BRIEFS[role] + " Select only from each claim's candidate_extract_ids.",
                                 {"claims": claims, "extracts": {key: value for key, value in extracts.items() if key in selected}},
-                                LocalVerificationResult, operation)
+                                LocalVerificationResult, operation,
+                                enums={("LocalVerificationRow", "claim_id"): [claim["claim_id"] for claim in claims]})
+            if unanswerable:
+                self.usage["deterministic_claims"] = len(unanswerable)
             by_claim = {row["claim_id"]: set(row["candidate_extract_ids"]) for row in claims}
-            reviews = []
             for row in result["reviews"]:
                 eligible = by_claim.get(row["claim_id"], set())
                 source, quote = extracts[row["support_id"]] if row["support_id"] in eligible else (None, None)
@@ -276,7 +322,7 @@ class OrchestraAgents:
                           "or opposing quotation and ID. Reject mismatched numbers, populations, direction and scope.",
                           context, VerificationResult, operation)
 
-    def _call(self, role, prompt, values, schema, operation, *, extract_ids=()):
+    def _call(self, role, prompt, values, schema, operation, *, extract_ids=(), enums=None):
         content = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
         if len(content.encode()) > INPUT_BYTES_LIMIT or len((POLICY + prompt).encode()) > 18_000:
             raise WritingProviderError("model_context_too_large")
@@ -298,6 +344,10 @@ class OrchestraAgents:
         dispatched = 0
         try:
             response_schema = schema.model_json_schema()
+            for (definition, field), allowed in (enums or {}).items():
+                # Constrained decoding: the model can only answer about the claims it was given.
+                if allowed:
+                    response_schema["$defs"][definition]["properties"][field]["enum"] = list(dict.fromkeys(allowed))
             if extract_ids:
                 response_schema["$defs"]["LocalMatrixCell"]["properties"]["extract_id"]["enum"] = list(extract_ids)
             if provider == "Ollama" and schema in {GroundedLocalDraft, OutlineResult}:
@@ -316,6 +366,8 @@ class OrchestraAgents:
             dispatched = 1
             response = self.transport.generate_content(model, payload)
             http_status = 200
+            if provider == "Ollama" and (timings := response.get("ollamaTimings")):
+                usage.update(timings)
             for key, field in (("input_tokens", "promptTokenCount"), ("output_tokens", "candidatesTokenCount"),
                                ("reasoning_tokens", "thoughtsTokenCount"), ("total_tokens", "totalTokenCount")):
                 value = response.get("usageMetadata", {}).get(field)

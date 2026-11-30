@@ -96,6 +96,34 @@ class EvidenceFilterTests(unittest.TestCase):
         self.assertEqual(NOT_REPORTED, "Not reported")
 
 
+class MatrixFieldPrecisionTests(unittest.TestCase):
+    """Cases observed in a live RAG run whose cells were filed under the wrong field."""
+
+    def test_technique_limitations_and_output_inconsistency_are_not_study_fields(self):
+        self.assertEqual(accept("limitations", "These errors arise from the limitations of soft attention, where attention becomes "
+                                "diluted across positions as sequence length increases.", "Causes"), 0)
+        self.assertEqual(accept("conflict", "These inconsistencies can lead to outputs that reflect conflicting viewpoints "
+                                "or factual errors in the generated text.", "Background"), 0)
+        self.assertEqual(accept("population", "Benchmarks such as PopQA and Head-to-Tail are constructed based on entity "
+                                "popularity derived directly from Wikipedia.", "Benchmarks"), 0)
+        self.assertEqual(accept("findings", "Therefore, subtle factual drifts are not distinguished, which limits diagnostic "
+                                "granularity and reduces the benchmark value.", "Evaluation"), 0)
+
+    def test_genuine_study_fields_are_still_accepted(self):
+        self.assertGreater(accept("limitations", "A key limitation of this study is the small sample drawn from two "
+                                  "universities in a single region.", "Limitations"), 0)
+        self.assertGreater(accept("conflict", "In contrast to previous studies, the association between screen time and "
+                                  "anxiety was not significant in older adolescents.", "Discussion"), 0)
+        self.assertGreater(accept("findings", "Our results show that daily social media use above three hours was associated "
+                                  "with higher depressive symptoms.", "Results"), 0)
+        self.assertGreater(accept("population", "The sample of 1,204 adolescents was recruited from twelve public schools "
+                                  "across the region.", "Methods"), 0)
+
+    def test_chunk_boundary_fragments_are_rejected(self):
+        self.assertEqual(rejected("both long-range and short-range dependencies, which potentially arise from the limitations "
+                                  "of soft attention."), "fragment")
+
+
 class MappingAndVerificationTests(unittest.TestCase):
     def project(self):
         return {"approved": ["s1"], "candidates": [{"id": "s1", "paperId": "p1", "title": "RAG study", "authors": "A. Author",

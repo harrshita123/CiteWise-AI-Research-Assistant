@@ -142,6 +142,10 @@ class OllamaRESTTransport:
                 return body, incoming, output
         raise OllamaStudioError("model_context_too_large")
 
+    def busy(self):
+        """True while another Studio generation (for example a manuscript run) holds the local model."""
+        return self._generation.locked()
+
     def generate_prepared(self, body):
         if not self.ready:
             raise OllamaStudioError("ollama_preflight_required")
@@ -149,6 +153,8 @@ class OllamaRESTTransport:
         if not self._generation.acquire(timeout=self.timeout):
             raise OllamaStudioError("ollama_queue_timeout")
         try:
+            if monotonic() >= deadline:
+                raise OllamaStudioError("ollama_queue_timeout")
             reply = self._request("POST", "api/generate" if body.get("raw") else "api/chat", body=body, deadline=deadline)
         finally:
             self._generation.release()
@@ -168,8 +174,16 @@ class OllamaRESTTransport:
             prompt, output = reply.get("prompt_eval_count"), reply.get("eval_count")
             usage = {"promptTokenCount": prompt, "candidatesTokenCount": output,
                      "totalTokenCount": prompt + output if type(prompt) is int and type(output) is int else None}
+            timings = {
+                name: round(value / 1_000_000, 2)
+                for name, key in (("load_ms", "load_duration"), ("prefill_ms", "prompt_eval_duration"),
+                                  ("decode_ms", "eval_duration"), ("daemon_ms", "total_duration"))
+                if type(value := reply.get(key)) is int and value >= 0
+            }
+            if timings.get("decode_ms") and type(output) is int and output >= 0:
+                timings["decode_tokens_per_second"] = round(output * 1000 / timings["decode_ms"], 2)
             return {"candidates": [{"finishReason": finish, "content": {"parts": [{"text": content}]}}],
-                    "usageMetadata": usage}
+                    "usageMetadata": usage, "ollamaTimings": timings}
         except (KeyError, TypeError, ValueError):
             raise OllamaStudioError("ollama_invalid_response", 200, dispatched=True) from None
 

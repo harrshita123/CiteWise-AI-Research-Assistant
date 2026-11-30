@@ -3,6 +3,7 @@ from io import BytesIO
 import re
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from .manuscript_plan import preprint
 from .orchestra_materials import TEMPLATES
 from .studio_writing import WritingProviderError
 
@@ -85,21 +86,58 @@ def reference_records(project, paper_meta):
             verified_fulltext = identity.get("status") == "verified_fulltext" and identity.get("doi")
             if not identity.get("title") or not (verified or verified_fulltext):
                 raise WritingProviderError("unverified_export_reference")
-            records[source_id] = (len(records) + 1, identity)
+            records[source_id] = (len(records) + 1, with_registry_metadata(identity, source or {}))
     return records
+
+
+_DOI = re.compile(r"10\.\d{4,9}/[^\s{}\\%#]+")
+
+
+def bib_entry(number, identity):
+    """One BibTeX entry from validated metadata only. Journal articles use @article so standard styles print
+    the venue; the DOI link goes in ``note`` because ``plain``-family styles ignore ``doi`` and ``url``."""
+    authors = identity.get("authors") or []
+    doi = str(identity.get("doi") or "").strip()
+    arxiv = str(identity.get("arxiv_id") or "") if preprint(identity) else ""
+    arxiv = arxiv if re.fullmatch(r"(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?", arxiv) else ""
+    link = f"https://doi.org/{doi}" if _DOI.fullmatch(doi) else f"https://arxiv.org/abs/{arxiv}" if arxiv else ""
+    venue = identity.get("venue")
+    if arxiv and (not venue or str(venue).casefold() == "arxiv"):
+        venue = None
+        identity = {**identity, "howpublished": f"arXiv preprint arXiv:{arxiv}"}
+    fields = {"author": " and ".join(authors) if isinstance(authors, list) else "", "title": identity["title"],
+              "journal" if venue else "howpublished": venue or identity.get("howpublished"), "year": identity.get("year"),
+              "doi": doi if _DOI.fullmatch(doi) else ""}
+    lines = [f"  {name} = {{{escape(value)}}}" for name, value in fields.items() if value]
+    if link:
+        lines += ["  url = {" + link + "}", "  note = {\\url{" + link + "}}"]
+    return f"@{'article' if venue else 'misc'}{{ref{number},\n" + ",\n".join(lines) + "\n}"
+
+
+def with_registry_metadata(identity, source):
+    """Fill missing bibliographic fields from the approved source's registry record (Crossref/OpenAlex).
+
+    Only when that record carries the same DOI as the validated identity, so the fields describe the same
+    publication. Values that the identity already has are never replaced, and nothing is generated.
+    """
+    doi = str(identity.get("doi") or "").casefold()
+    if not doi or str(source.get("doi") or "").casefold() != doi:
+        return identity
+    filled = dict(identity)
+    if not filled.get("authors") and source.get("authors"):
+        filled["authors"] = [name.strip() for name in str(source["authors"]).split(",") if name.strip()][:20]
+    if not filled.get("year") and re.match(r"(?:19|20)\d{2}$", str(source.get("date") or "")[:4]):
+        filled["year"] = int(str(source["date"])[:4])
+    if not filled.get("venue") and source.get("venue"):
+        filled["venue"] = str(source["venue"])[:300]
+    return filled
 
 
 def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", citation_style="numeric"):
     notice = draft_notice(project)
     project = with_claim_citations(project)
     records = reference_records(project, paper_meta)
-    bib = []
-    for number, identity in records.values():
-        authors = identity.get("authors") or []
-        fields = {"title": identity["title"], "author": " and ".join(authors) if isinstance(authors, list) else "",
-                  "year": identity.get("year"), "howpublished": identity.get("venue"), "doi": identity.get("doi")}
-        bib.append(f"@misc{{ref{number},\n" + ",\n".join(
-            f"  {name} = {{{escape(value)}}}" for name, value in fields.items() if value) + "\n}")
+    bib = [bib_entry(number, identity) for number, identity in records.values()]
 
     def text_with_cites(body):
         parts, cursor = [], 0
@@ -113,7 +151,8 @@ def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", cita
     docclass, packages, bibstyle = _VENUES[venue]
     docclass = docclass if docclass.startswith("[") else "{" + docclass + "}"
     title = escape(project.get("title") or project["topic"])
-    tex = ["\\documentclass" + docclass, packages, "\\usepackage{graphicx}", "\\title{" + title + "}",
+    tex = ["\\documentclass" + docclass, packages, "\\usepackage{graphicx}",
+           "" if "{url}" in packages or "hyperref" in packages else "\\usepackage{url}", "\\title{" + title + "}",
            "\\author{}", "\\begin{document}", "\\maketitle"]
     if notice:
         tex.append("\\noindent\\textbf{" + escape(notice) + "}")

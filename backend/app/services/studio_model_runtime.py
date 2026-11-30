@@ -31,6 +31,7 @@ class AccountedStudioTransport:
         if model != self.model:
             raise WritingProviderError("provider_model_unavailable")
         attempt, usage, cooldown, dispatched = None, {}, None, False
+        timings = {}
         started, outcome, reason = monotonic(), "failed", None
         try:
             wire, incoming, outgoing = self.transport.prepare(payload)
@@ -38,6 +39,8 @@ class AccountedStudioTransport:
                 attempt = from_thread.run(self.ledger.admit, model, incoming, outgoing)
             response = self.transport.generate_prepared(wire)
             dispatched = True
+            if self.name == "Ollama":
+                timings = response.get("ollamaTimings") or {}
             source = response["usageMetadata"]
             usage = {"input_tokens": source.get("promptTokenCount"), "output_tokens": source.get("candidatesTokenCount"),
                      "reasoning_tokens": source.get("thoughtsTokenCount"), "total_tokens": source.get("totalTokenCount"),
@@ -70,7 +73,7 @@ class AccountedStudioTransport:
                     raise WritingProviderError("provider_accounting_unavailable") from None
             event("studio_provider_attempt", operation_id=self.operation, provider=self.name, model=model,
                   dispatch_count=int(dispatched), outcome=outcome, reason=reason,
-                  duration_ms=round((monotonic() - started) * 1000, 2), **usage)
+                  duration_ms=round((monotonic() - started) * 1000, 2), **usage, **timings)
 
 
 class StudioSemanticVerifier:

@@ -4,9 +4,11 @@ from threading import Event
 import unittest
 from unittest.mock import patch
 
+from app.providers.gemini_reference_topics import GeminiReferenceTopics
 from app.providers.ollama_studio import MODEL, OllamaRESTTransport, OllamaStudioError
 from app.services.orchestra_agents import OrchestraAgents
 from app.services.orchestra_runs import reviewable_draft, verified_artifact
+from app.services.studio_model_runtime import StudioModelRuntime
 from app.services.studio_writing import WritingProviderError, rank_indexed_windows
 
 
@@ -17,6 +19,40 @@ def reply(content, reason="stop"):
 
 
 class OllamaStudioTests(unittest.TestCase):
+    def test_local_plan_bounds_generation_and_preserves_evidence_ids(self):
+        adapter = OllamaRESTTransport()
+        adapter.ready = True
+        plan = dict.fromkeys(("domain", "problem", "objectives", "researchQuestions", "direction",
+                              "assumptions", "unknowns", "contribution"), "")
+        plan.update(paperType="Review", outline=["Sensor Calibration"], evidence_ids=["p1"], opportunities=[])
+        with patch.object(adapter, "_request", return_value=reply(json.dumps(plan))) as request:
+            result = GeminiReferenceTopics(StudioModelRuntime(adapter, None).scoped("operation")).prepare_plan(
+                {"topic": "Sensor calibration", "passages": [{"id": "p1", "text": "The sensors were calibrated daily."}]},
+                "operation")
+        body = request.call_args.kwargs["body"]
+        self.assertEqual(result["evidence_ids"], ["p1"])
+        self.assertEqual(body["options"]["num_predict"], 700)
+        self.assertEqual(body["format"]["properties"]["opportunities"]["maxItems"], 2)
+        self.assertEqual(body["format"]["properties"]["evidence_ids"]["items"]["enum"], ["p1"])
+
+    def test_busy_reports_a_generation_in_progress(self):
+        adapter = OllamaRESTTransport()
+        self.assertFalse(adapter.busy())
+        with adapter._generation:
+            self.assertTrue(adapter.busy())
+        self.assertFalse(adapter.busy())
+
+    def test_expired_queue_deadline_does_not_dispatch(self):
+        adapter = OllamaRESTTransport()
+        adapter.ready = True
+        with patch("app.providers.ollama_studio.monotonic", side_effect=[0, adapter.timeout]), \
+                patch.object(adapter, "_request") as request:
+            with self.assertRaisesRegex(OllamaStudioError, "ollama_queue_timeout") as error:
+                adapter.generate_prepared({})
+        request.assert_not_called()
+        self.assertFalse(error.exception.dispatched)
+        self.assertFalse(adapter._generation.locked())
+
     def test_draft_schema_lists_only_passage_ids_in_the_local_prompt(self):
         adapter = OllamaRESTTransport()
         adapter.ready = True
@@ -84,11 +120,13 @@ class OllamaStudioTests(unittest.TestCase):
         with patch.object(adapter, "_request", side_effect=[
             {"models": [{"name": MODEL, "digest": "a" * 64}]},
             {"template": "different template"},
-            reply('<think>Discard legacy inline thinking too.</think>{"reviews":[]}'),
+            {**reply('<think>Discard legacy inline thinking too.</think>{"reviews":[]}'),
+             "load_duration": 10_000_000, "prompt_eval_duration": 90_000_000,
+             "eval_duration": 4_000_000_000, "total_duration": 4_100_000_000},
         ]) as request:
             adapter.preflight()
             agents = OrchestraAgents(adapter)
-            self.assertEqual(agents.run("verify", {"claims": [], "passages": []}, "operation"), {"reviews": []})
+            self.assertEqual(agents.run("verify", {"claims": [{"claim_id": "claim-1", "text": "The sensors were calibrated daily.", "passages": ["p1"]}], "passages": [{"id": "p1", "text": "The sensors were calibrated daily before each run."}]}, "operation"), {"reviews": []})
         self.assertEqual(request.call_args_list[0].args, ("GET", "api/tags"))
         self.assertEqual(request.call_args_list[2].args, ("POST", "api/chat"))
         body = request.call_args_list[2].kwargs["body"]
@@ -98,6 +136,11 @@ class OllamaStudioTests(unittest.TestCase):
         self.assertFalse(body["think"])
         self.assertEqual(agents.usage["provider"], "Ollama")
         self.assertEqual(agents.usage["total_tokens"], 288)
+        self.assertEqual(agents.usage["load_ms"], 10)
+        self.assertEqual(agents.usage["prefill_ms"], 90)
+        self.assertEqual(agents.usage["decode_ms"], 4000)
+        self.assertEqual(agents.usage["daemon_ms"], 4100)
+        self.assertEqual(agents.usage["decode_tokens_per_second"], 12)
         self.assertNotIn("thinking", json.dumps(agents.usage))
 
     def test_verified_deepseek_template_uses_final_prefill_without_untrusted_delimiters(self):
@@ -144,7 +187,7 @@ class OllamaStudioTests(unittest.TestCase):
         adapter.ready = True
         with patch.object(adapter, "_request", return_value=reply('{"reviews":[]}', "length")):
             with self.assertRaisesRegex(WritingProviderError, "truncated"):
-                OrchestraAgents(adapter).run("verify", {"claims": [], "passages": []}, "operation")
+                OrchestraAgents(adapter).run("verify", {"claims": [{"claim_id": "claim-1", "text": "The sensors were calibrated daily.", "passages": ["p1"]}], "passages": [{"id": "p1", "text": "The sensors were calibrated daily before each run."}]}, "operation")
 
     def test_one_local_transport_serializes_generation(self):
         adapter = OllamaRESTTransport()

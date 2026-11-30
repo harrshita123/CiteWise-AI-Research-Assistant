@@ -572,10 +572,13 @@ class StagingJourney(unittest.TestCase):
                 response = client.post("/api/v1/discovery/studio", json=discovery_body)
                 self.assertEqual(response.status_code, 200)
                 payload = response.json()
-                self.assertEqual(payload["dispatch_count"], 2)
+                # Crossref, OpenAlex relevance search, and the OpenAlex open-access query that supplies
+                # accessible alternatives when full text is unavailable.
+                self.assertEqual(payload["dispatch_count"], 3)
                 self.assertTrue(any(row["sources"] == ["Crossref", "OpenAlex"] for row in payload["results"]))
                 self.assertEqual(client.post("/api/v1/discovery/studio", json=discovery_body).json()["dispatch_count"], 0)
-                self.assertEqual(transport.call_count, 2)
+                self.assertEqual(transport.call_count, 3)
+                self.assertIn("open_access.is_oa:true", str(transport.call_args_list))
             response = client.post(f"{url}/write", json={"version": 1, "section_id": "s", "task": "Draft section"})
             self.assertEqual(response.status_code, 200)
             preview = response.json()

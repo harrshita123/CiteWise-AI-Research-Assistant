@@ -41,6 +41,12 @@ class Proposal(BaseModel):
     opportunities: list[Opportunity] = Field(max_length=5)
 
 
+class LocalProposal(Proposal):
+    outline: list[str] = Field(max_length=5)
+    evidence_ids: list[str] = Field(min_length=1, max_length=4)
+    opportunities: list[Opportunity] = Field(max_length=2)
+
+
 def clean_outline(values):
     unique = {}
     for value in values:
@@ -77,7 +83,8 @@ def _evidence_outline(topic, project, evidence, observations):
         return []
     materials = project.get("orchestraMaterials") or {}
     return build_outline(project.get("paperType") or "Review", topic,
-                         has_author_results=bool(materials.get("results")))
+                         has_author_results=bool(materials.get("results")),
+                         source_count=len({row["paperId"] for row in evidence}))
 
 
 def prepare(ingestion, owner, project, owned, provider, operation):
@@ -132,7 +139,8 @@ def prepare(ingestion, owner, project, owned, provider, operation):
                     cached["opportunities"] = valid_opportunities
                 cached["domain"] = valid_domain(cached["domain"], topic)
                 cached["outline"] = build_outline(cached["paperType"], topic, clean_outline(cached["outline"]),
-                    has_author_results=bool((project.get("orchestraMaterials") or {}).get("results")))
+                    has_author_results=bool((project.get("orchestraMaterials") or {}).get("results")),
+                    source_count=len(owned))
                 if not cached["outline"] or not any(cached[field].strip() for field in PLAN_FIELDS):
                     raise WritingProviderError("empty_plan")
                 _cache.put(key, cached)

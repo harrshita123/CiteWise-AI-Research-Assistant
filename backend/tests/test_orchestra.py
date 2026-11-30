@@ -168,7 +168,13 @@ class AgentTests(unittest.TestCase):
         self.assertEqual([stage["role"] for stage in stages], ["section", "results", "final_verify", "section", "final_verify"])
         self.assertEqual(stages[-2]["section"], "abstract")
         self.assertNotIn("verify", [stage["role"] for stage in stages])
-        self.assertEqual([row["role"] for row in plan_job("refine", PROJECT["sections"], "intro")], ["refine"])
+
+    def test_standalone_drafts_verify_before_review(self):
+        for role, section in (("section", "intro"), ("refine", "intro"), ("literature", None)):
+            with self.subTest(role=role):
+                stages = plan_job(role, PROJECT["sections"], section)
+                self.assertEqual([stage["role"] for stage in stages], [role, "verify"])
+                self.assertEqual(stages[1]["draft_cursor"], 0)
 
     def test_manuscript_orders_conclusions_and_abstract_after_main_sections(self):
         sections = [
@@ -320,6 +326,31 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         store.fail.assert_awaited_once_with(job, "budget_exhausted")
         store.finish_step.assert_not_awaited()
         transport.generate_content.assert_not_called()
+
+    async def test_dispatched_ollama_timeout_pauses_at_current_checkpoint(self):
+        from app.providers.ollama_studio import MODEL, OllamaStudioError
+
+        record = {"version": 1, "project": PROJECT}
+        request = StartRun(task="outline", version=1, materials=Materials())
+        job = new_job("owner", "project", record, request, {"paper": PAPER})
+        store = SimpleNamespace(reserve=AsyncMock(return_value=True), fail=AsyncMock(),
+                                defer=AsyncMock(), finish_step=AsyncMock())
+        transport = Mock()
+        transport.name = "Ollama"
+        transport.model = MODEL
+        transport.generate_content.side_effect = OllamaStudioError("ollama_timeout", dispatched=True)
+        state = SimpleNamespace(orchestra_runs=store, orchestra_transport=transport, ingestion_service=None,
+                                studio_repository=SimpleNamespace(find=AsyncMock(return_value=record)),
+                                paper_repository=SimpleNamespace(find=AsyncMock(return_value=PAPER)))
+        with patch("app.services.orchestra_runs.build_context", return_value={
+            "evidence": [EVIDENCE], "citation_bank": {}, "cache_hit": True, "failed_sources": 0,
+        }), patch("app.services.orchestra_runs.rank_indexed_windows", return_value=[EVIDENCE]):
+            await execute_step(SimpleNamespace(state=state), job)
+        transport.generate_content.assert_called_once()
+        store.fail.assert_awaited_once_with(job, "ollama_timeout")
+        store.defer.assert_not_awaited()
+        store.finish_step.assert_not_awaited()
+        self.assertEqual(job["cursor"], 0)
 
 
 class EndpointTests(unittest.TestCase):

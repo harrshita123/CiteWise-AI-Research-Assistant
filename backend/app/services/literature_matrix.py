@@ -53,17 +53,24 @@ FIELDS = {
         "label": "Findings",
         "query": "results show found significant improvement increase decrease associated our findings indicate",
         "sections": r"result|finding|discussion|conclusion|abstract|evaluation",
-        "require": r"\b(?:found|find|show(?:s|ed|n)?|demonstrat\w+|reveal\w*|indicat\w+|suggest\w*|observ\w+|"
-                   r"associated with|significant(?:ly)?|improv\w+|reduc\w+|increas\w+|decreas\w+|outperform\w*|"
-                   r"higher|lower|correlated)\b",
+        # A reported result: a results/own-work subject with a reporting verb, a statistic, or an explicit
+        # effectiveness judgement. Comparative words alone ("higher", "lower") do not make a finding.
+        "require": r"\b(?:(?:we|this (?:study|review|survey|analysis|paper|work)|our (?:results|findings|analysis|experiments)|"
+                   r"(?:the )?(?:results|findings|analys[ie]s|evidence|experiments)) (?:\w+ ){0,3}?(?:show|shows|showed|shown|found|find|finds|"
+                   r"indicat\w+|reveal\w*|demonstrat\w+|suggest\w*|confirm\w*)|(?:was|were|is|are) (?:significantly |positively |negatively )?"
+                   r"associated with|significantly|outperform\w*|(?:improv|reduc|increas|decreas)\w* (?:\w+ ){0,4}by \d|"
+                   r"\d+(?:\.\d+)?\s?%|\bp\s?[<=]\s?0?\.\d|(?:is|are|was|were|represents?|remains?) (?:a |an |the )?(?:\w+ ){0,2}?"
+                   r"(?:effective|ineffective|promising|superior|inferior)\b)",
     },
     "limitations": {
         "label": "Limitations",
         "query": "limitations of this study however cannot future work small sample bias constrained",
         "sections": r"limitation|discussion|conclusion|future|threat",
-        "require": r"\b(?:limitations?|limited (?:by|to|in)|small sample|caution|shortcomings?|"
-                   r"(?:could|did|was|were) not (?:be )?(?:include|includ\w+|assess\w*|measur\w+|generali[sz]\w*|control\w*|account\w*)|"
-                   r"future (?:work|research|studies) (?:should|could|is needed|are needed))\b",
+        # Limitations of the paper's own work, not the word "limitation" about a technique it describes.
+        "require": r"\b(?:limitations? of (?:this|our|the present|the current) (?:study|review|survey|work|analysis|paper|research)|"
+                   r"(?:this|our|the present) (?:study|review|survey|work|analysis|paper|research) (?:\w+ ){0,2}(?:has|had|have|is|was|were|are) "
+                   r"(?:\w+ ){0,2}(?:limit\w*|constrain\w*|restricted)|(?:a|one|another|the main|a key|an important|a major) limitation|"
+                   r"small sample|(?:we|this study|this review) (?:did|could) not|future (?:work|research|studies) (?:should|could|is needed|are needed|will))\b",
     },
     "contribution": {
         "label": "Contribution",
@@ -77,8 +84,12 @@ FIELDS = {
         "label": "Conflicting evidence",
         "query": "in contrast to previous studies inconsistent conflicting mixed results contrary to prior findings",
         "sections": r"discussion|result|related|background|introduction",
-        "require": r"\b(?:in contrast(?: to)?|contrary to|inconsisten\w+|conflicting|contradict\w+|mixed (?:results|findings|evidence)|"
-                   r"did not replicate|unlike (?:previous|prior|earlier))\b",
+        # Disagreement between bodies of evidence, not inconsistency inside a model's output.
+        "require": r"\b(?:in contrast(?: to)? (?:\w+ ){0,3}?(?:previous|prior|earlier|other|existing|these) (?:studies|findings|results|work|reports)|"
+                   r"in contrast, (?:\w+ ){0,4}?(?:studies|findings|results|trials|reports)|contrary to (?:\w+ ){0,3}?(?:previous|prior|earlier|other|existing|these)|"
+                   r"(?:inconsistent|conflicting|contradictory|mixed) (?:results|findings|evidence)|"
+                   r"(?:results|findings|evidence) (?:\w+ ){0,2}(?:are|were|remain) (?:inconsistent|conflicting|contradictory|mixed)|"
+                   r"did not replicate|unlike (?:previous|prior|earlier) (?:studies|findings|work))\b",
     },
 }
 
@@ -92,7 +103,7 @@ _VERB = re.compile(r"\b(?:is|are|was|were|has|have|had|be|been|show\w*|found|fin
                    r"measur\w*|analy[sz]\w*|improv\w*|reduc\w*|increas\w*|decreas\w*|can|may|could|did|do|does|"
                    r"will|would|should|remains?|\w{3,}ed)\b", re.I)
 _STRONG_POPULATION = (r"\b(?:participants?|patients?|respondents?|students?|adolescents?|adults?|children|cohort|"
-                      r"dataset|data ?set|corpus|benchmarks?|sample of)\b|\bn\s*=\s*\d")
+                      r"sample of)\b|\bn\s*=\s*\d|\b(?:our|this|the present|a new|the collected) (?:dataset|data ?set|corpus|benchmark)\b")
 _COUNTED_UNITS = (r"\b\d[\d,]*\s+(?:[\w-]+\s){0,2}(?:questions|documents|images|records|samples|users|sites|stations|"
                   r"species|households|specimens|individuals|subjects|articles|studies|posts|accounts|schools)\b")
 # Fields that describe outcomes claim their sentences before metrics, so a reported result
@@ -117,6 +128,8 @@ OWN_WORK_FIELDS = {"objective", "findings", "contribution", "limitations", "metr
 
 def rejected(sentence):
     """Reasons a sentence can never be a matrix value."""
+    if not re.match(r"^[A-Z0-9\"“(]", sentence):
+        return "fragment"  # Starts mid-sentence at a chunk boundary.
     if is_bibliography(None, sentence) or re.search(r"\bdoi\b|doi\.org|https?://|\bet al\.\s*\(?(?:19|20)\d{2}", sentence, re.I):
         return "bibliography"
     if _AFFILIATION.search(sentence):
@@ -175,8 +188,17 @@ def extract_paper(ingestion, owner, paper, *, per_field=4):
         except Exception:
             failures += 1
             continue
+        if field in {"objective", "contribution"}:
+            # Aims and contributions are stated in the abstract and introduction: always consider the opening chunks.
+            preview = getattr(ingestion.vectors, "preview", None)
+            try:
+                opening = preview(owner, paper["_id"], 0, 4) if preview else []
+            except Exception:
+                opening = []
+            seen = {passage.chunk_index for passage in passages}
+            passages = list(passages[:per_field * 2]) + [row for row in opening if row.chunk_index not in seen]
         best = None
-        for rank, passage in enumerate(passages[:per_field * 2]):
+        for rank, passage in enumerate(passages[:per_field * 2 + 4]):
             if is_bibliography(passage.section, passage.text):
                 continue
             for sentence in sentences(passage.text):

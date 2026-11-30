@@ -1,6 +1,7 @@
 """Package an editable Word manuscript using the approved citation records."""
 from xml.sax.saxutils import escape
 
+from .manuscript_plan import reference_entry
 from .orchestra_export import _CITATION, archive, draft_notice, reference_records, with_claim_citations
 
 
@@ -57,10 +58,7 @@ def manuscript_docx(project, paper_meta, figures=(), disclosure="", citation_sty
     if records:
         body.append(paragraph("References", 1))
         for number, identity in records.values():
-            authors = identity.get("authors")
-            parts = [", ".join(authors) if isinstance(authors, list) else "", identity.get("year"),
-                     identity["title"], identity.get("venue"), identity.get("doi")]
-            body.append(paragraph(f"[{number}] " + ". ".join(str(value) for value in parts if value)))
+            body.append(paragraph(f"[{number}] " + reference_entry(identity)))
     return archive({
         "[Content_Types].xml": (f'<Types xmlns="{TYPES}">'
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
