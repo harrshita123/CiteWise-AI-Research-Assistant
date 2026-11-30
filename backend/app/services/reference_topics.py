@@ -224,13 +224,17 @@ def recommend_reference(service, context, library, paper, operation, *, embeddin
     log("DOMAIN IDENTIFICATION", operation, started, "local_context",
         objective_count=sum(row["role"] == "objective" for row in rows), source_count=len(rows))
     analysis, dispatches, model_error = None, 0, None
+    indexed = any(row.get("page") or (row.get("section") and row["section"] != "Abstract (metadata)") for row in rows)
+    single_pass = bool(provider and getattr(provider, "name", None) == "Ollama" and indexed)
     if provider and rows and embeddings:
         log("MODEL ROUTING", operation, monotonic(), provider=getattr(provider, "name", "Gemini"), model=provider.model)
         config = (provider.model, getattr(provider, "cache_version", "v1"))
         analysis_key = ("paper_analysis", scope, config, fingerprint(context))
         analysis = cache.get(analysis_key) if cache and scope else None
         log("REFERENCE ANALYSIS CACHE", operation, monotonic(), "hit" if analysis is not None else "miss")
-        if analysis is None:
+        if single_pass:
+            log("PAPER ANALYSIS", operation, monotonic(), "local_context", passage_count=len(rows))
+        elif analysis is None:
             try:
                 dispatches += 1
                 analysis = provider.analyze(context, operation)
@@ -273,7 +277,7 @@ def recommend_reference(service, context, library, paper, operation, *, embeddin
     log("CONTEXT BUILDING", operation, started, reference_passages=len(rows), source_count=len(literature))
     directions = []
     origin = "literature_only"
-    if analysis and analysis.get("signals") and literature:
+    if literature and (single_pass or (analysis and analysis.get("signals"))):
         try:
             enriched = {**context, "analysis": analysis, "requirements": requirements}
             direction_key = ("recommendations", scope, config, fingerprint([enriched, literature]))

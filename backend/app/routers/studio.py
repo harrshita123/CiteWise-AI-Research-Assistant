@@ -157,6 +157,12 @@ async def reference_topics(paper_id: str, request: Request, user: UserResponse =
     provider = getattr(request.app.state, "studio_topic_provider", None)
     runtime = getattr(request.app.state, "studio_model_runtime", None)
     accounted = runtime.scoped(operation) if runtime and ready_for_research(paper) else None
+    if accounted and getattr(runtime.transport, "busy", lambda: False)():
+        # The local model runs one generation at a time. Waiting behind a manuscript run made this
+        # request time out; answer at once and let the author retry when the model is free.
+        log("TOPIC GENERATION", operation, started, "deferred", reason="local_model_busy")
+        raise HTTPException(503, "Local AI is busy writing a manuscript. Try topic suggestions again when it finishes.",
+                            headers={"Retry-After": "30"})
     if accounted:
         provider = GeminiReferenceTopics(accounted)
     result = await run_in_threadpool(recommend_reference, request.app.state.discovery_service, context,

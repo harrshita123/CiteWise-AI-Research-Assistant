@@ -187,6 +187,22 @@ class ReferenceTopicsTests(unittest.TestCase):
         self.assertEqual(result["dispatch_count"], 0)
         self.assertEqual(result["ranking"], "no_candidates")
 
+    def test_ollama_topics_use_indexed_context_in_one_model_call(self):
+        context = gather_context(COAST_TITLE, "", COAST)
+        provider = Mock(name="local topic generator")
+        provider.name = "Ollama"
+        provider.suggest.return_value = [{"topic": "Seasonal marsh restoration and downstream flood peaks"}]
+        with patch("app.services.reference_topics.recommend", return_value={
+            "provider_errors": {}, "dispatch_count": 2, "results": [COAST_SOURCE],
+        }), patch("app.services.reference_topics.screen_literature", return_value=([COAST_SOURCE], "ranked")), \
+                patch("app.services.reference_topics.screen_directions", side_effect=lambda items, *_: items):
+            result = recommend_reference(object(), context, [], PAPER, "operation", provider=provider, embeddings=Mock())
+        provider.analyze.assert_not_called()
+        provider.suggest.assert_called_once()
+        self.assertEqual(provider.suggest.call_args.args[0]["passages"], context["passages"])
+        self.assertEqual(result["model_dispatch_count"], 1)
+        self.assertEqual(result["origin"], "ai")
+
     def test_known_citation_ids_do_not_override_semantic_mismatch(self):
         embeddings = Mock()
         embeddings.embed.return_value = [[1, 0], [1, 0], [0, 1]]
@@ -256,3 +272,18 @@ class ReferenceTopicsTests(unittest.TestCase):
             self.assertEqual(run("a", 2)["model_dispatch_count"], 2)
             self.assertEqual(run("b", 1)["model_dispatch_count"], 2)
         self.assertEqual(transport.generate_content.call_count, 7)
+
+
+class SimilarPaperGroundingTests(unittest.TestCase):
+    def test_local_topic_context_keeps_aim_method_and_limitation_and_the_paper_structure(self):
+        from app.providers.gemini_reference_topics import indexed_topic_passages, reference_structure
+        rows = [{"id": f"p{index}", "role": role, "section": section, "page": index, "text": f"{role} passage " * 10}
+                for index, (role, section) in enumerate([
+                    ("background", "1 Introduction"), ("subject", "2 Related Work"), ("findings", "5 Results"),
+                    ("abstract", "Abstract"), ("methods", "3 Method"), ("findings", "6 Discussion"),
+                    ("limitations", "7 Limitations"), ("objective", "1 Introduction")], 1)]
+        context = {"title": "Reference", "passages": rows}
+        roles = [row["role"] for row in indexed_topic_passages(context)]
+        self.assertEqual(roles, ["objective", "methods", "limitations", "findings", "background"])
+        self.assertEqual(reference_structure(context), ["1 Introduction", "2 Related Work", "5 Results", "Abstract",
+                                                        "3 Method", "6 Discussion", "7 Limitations"])
