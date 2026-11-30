@@ -55,3 +55,79 @@ The stabilized suite discovers 535 tests. A full isolated run passed 534 with th
 DOCX package checks validated citation text, relationships and embedded figure bytes. A separate generated DOCX was readable with the macOS document importer. General article, CVPR 2025 and ICLR 2025 output compiled with BibTeX, an embedded figure and its caption in a network-denied local macOS sandbox. The real compile revealed the missing upstream CVPR hyperlink package, which the exporter now includes. The application's pinned Docker execution path still needs a container-host smoke test.
 
 The Mac backend audit also caught a native ONNX telemetry shutdown failure. CiteWise disables that uploader before initializing local embedding sessions. The successful regression run completed with a clean process exit.
+
+## Evidence acquisition, recovery and manuscript quality (2026-11-30)
+
+Measured on isolated `citewise_e2e_*` databases with local Ollama `deepseek-r1:8b`; no paid providers.
+
+### Full-text acquisition (`studio_full_text.py`, `evidence_acquisition.py`, `publication_identity.py`)
+
+Reproducing the reported precision-agriculture case (9 approved papers) indexed 1. Probing each candidate showed:
+correct PDFs rejected by the identity check (image-only or issue cover page, journal masthead larger than the title,
+a typeset "TITLE" label, `DOI: https://doi.org/...` not parsed), a DOI redirect to an `http://` PDF rejected, and
+open-access records whose only location was a landing page. All other failures were reported as `unavailable`.
+
+Changes: identity reads the article page behind a near-empty cover (keeping a DOI printed on it), merges tightly set
+title lines, and accepts the complete title (six or more words) near the top of the front page; a printed DOI that
+conflicts with the record always rejects. Redirects to `http://` are retried over HTTPS only. Landing pages are read
+only for the publisher's own `citation_pdf_url` declaration. Failures are named (`access_refused`, `not_found`,
+`connection_failed`, `http_only_host`, `rate_limited`, `server_error`, ...), the most informative one is kept and the
+UI shows it per source. Paywalls, WAFs and bot checks are never bypassed (MDPI, AJOL and others return 403).
+
+Same topics, same "approve the top 9" rule (`scripts/acquisition_audit.py`, topic-only discovery):
+
+| Domain | Indexed before | Indexed after | After bounded recovery (target 8) |
+| --- | --- | --- | --- |
+| AI in precision agriculture | 0 / 9 | 2 / 9 | 8 (98 s, 7 attempts) |
+| RAG hallucination mitigation | 1 / 8 | 3 / 8 | 8 (108 s, 5 attempts) |
+| Microplastics in marine ecosystems | 2 / 9 | 3 / 9 | 8 (134 s, 8 attempts) |
+| Social media and adolescent mental health | 5 / 9 | 5 / 9 | 8 (44 s, 3 attempts) |
+| Exercise and glycemic control (T2D) | 2 / 9 | 3 / 9 | 8 (73 s, 9 attempts) |
+| Perovskite solar cell stability | 2 / 9 | 2 / 9 | 5 (89 s, 12 attempts; target not met) |
+
+### Evidence recovery and coverage (`evidence_recovery.py`, `POST /studio/projects/{id}/recover-evidence`)
+
+Widens discovery (result pages 2-3 and one query per research question), keeps relevant records with a possible
+open-access location, and acquires them one at a time until the target (8 for reviews, 5 otherwise), 12 attempts or
+4 minutes. Coverage per research question is scored with the local embedding model (no LLM). It describes the evidence
+CiteWise holds, not the literature. Recovered sources are added only when the author chooses "Find more accessible
+sources". Discovery labels say "Possible open-access PDF" until full text is indexed.
+
+### Planning and literature matrix
+
+The shared compact context cut every requirement to 160 characters mid-word and the local model echoed it into the
+plan; requirements are now shortened on a boundary, copied truncations keep the author's text, and prompt meta-talk is
+cleared. The matrix stage of a manuscript run now uses one local-model call per paper that only chooses among rule-
+gathered candidate sentences by ID (exact quotes, locators kept) and every choice must pass a field guard. Manual check,
+8 agriculture papers: rule-based 20 cells (about 6 correct), assisted 15 cells (about 10 correct), 8 calls, 5,393
+tokens. Coverage stays thin (1-3 fields per paper); missing fields read "Not found in retrieved passages". Cells are
+replaced only while they still equal CiteWise's own earlier value, so author edits are kept.
+
+### Manuscript generation
+
+Limitations and Research Gaps rank limitation-reporting passages first; Limitations sentences must state a limitation;
+Comparative Analysis needs two or more sources; a section emptied by verification gets one redraft from unused passages
+(at most three per run); length targets (concise/standard/detailed) set passages and sentences per section, never
+padding. Copied PDF layout debris, glued headings and another review's own voice are rejected.
+
+Precision agriculture, Start New Research, standard length (before: reported run; after: 28 calls, 37,718 input and
+9,755 output tokens, 27.5 min including 7 matrix calls): indexed sources 1 -> 8; words about 494 -> 1,261 (884 written
+by the model); sections with text 9/11 -> 12/14; "Write remaining sections" (6 stages, 7 calls) then filled Limitations on its
+retry (verified) and gave the Conclusion only CiteWise's framing, marked as needing evidence (14/14 with text, 1,378
+words); supported/partly supported statements 9/3 -> 35/1; removed 38 -> 36; verification complete.
+
+### Figures, tables and export
+
+`GET /studio/projects/{id}/visual-suggestions` returns a literature comparison table (matrix quotes, two or more
+studies) and a source-selection diagram with the project's real counts; nothing is inserted without the author.
+Accepted tables export to LaTeX (longtable, or table* in two-column venues), DOCX and Markdown. A final export with
+unverified publication metadata is refused with the affected references named; an explicitly requested draft marks them
+in the bibliography and the draft notice. Affiliations that registry records list as authors are dropped (they broke
+BibTeX and PDF compilation). The disclosure states author review only after the author confirms it.
+
+### Browser walkthrough (`frontend/scripts/browser_studio_e2e.mjs`, real Chrome, isolated API)
+
+Sign-in, Dashboard, Library, Research Q&A and the Studio entry render; the Research stage shows the Evidence panel;
+the editor holds no citation markers (1,130 body words); an author edit survives a reload; the export blocker names
+three unverified references and a marked DOCX draft downloads; light and dark themes render. Not covered in the browser:
+starting a new project through every Research step, and cancel/resume (covered by the API lifecycle run instead).
