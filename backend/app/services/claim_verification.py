@@ -400,6 +400,17 @@ def has_proposition_overlap(claim: str, quotes: list[str]) -> bool:
     return len(terms & _proposition_terms(normalized)) >= max(1, (len(terms) + 2) // 3)
 
 
+def quoted_terms_supported(claim: str, quotes: list[str]) -> bool:
+    """A verbatim phrase or quoted attribution in the claim must appear in its support."""
+    def normalized(text):
+        return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+    source = normalized(" ".join(quotes))
+    quoted = re.findall(r'"([^"\n]{3,})"|“([^”\n]{3,})”', claim)
+    return all(re.search(rf"(?<!\w){re.escape(normalized(ascii_quote or curly_quote))}(?!\w)", source)
+               for ascii_quote, curly_quote in quoted)
+
+
 def review_claims(claims: list[Claim], proposed: list[ClaimAssessment],
                   evidence: list[Evidence], verified_dates: dict[str, date] | None = None,
                   today: date | None = None) -> list[ReviewedClaim]:

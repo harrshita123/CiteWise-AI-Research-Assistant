@@ -234,7 +234,7 @@ require expert review before submission.
 The RAG workflow used 28 successful-path dispatches including topic analysis and compact preparation,
 with 49,896 reported tokens. The two earlier truncated planning attempts added two dispatches and 5,300 tokens.
 These counts include the recovery and redraft calls inside the manuscript job. The live source downloads
-used no generative model. The final regression collected 658 backend tests with 652 passed and 6 skipped.
+used no generative model. The final regression collected 659 backend tests with 653 passed and 6 skipped.
 The frontend passed 55 tests and its production build.
 
 ### Retained manuscript export checks
@@ -249,3 +249,22 @@ the hash-matched original for DOI 10.3847/2041-8213/ae77f6 on physical page 1 sa
 The new PDF matcher accepted the original exponent and rejected the flattened legacy wording on
 that page. Export success describes the generation and bibliography gates. It does not repair
 existing manuscript text. The previous saved astrophysics manuscript is preserved.
+
+### Fresh microplastics run and figure export
+
+Bounded recovery brought the microplastics project from 2 indexed sources to 4. All four research
+questions reached the local coverage threshold. The 29-stage job finished with 1,284 words, 14 sections
+with text, 43 model-supported statements, 1 partly supported and 21 removed. It used 28 manuscript
+calls, 40,877 input and 10,283 output tokens, and 20 min 20 s of job wall time. End-to-end time was
+22 min 12 s including discovery, acquisition and planning. Manuscript decoding averaged 11.06 tokens/s.
+DOCX returned HTTP 200.
+
+Both saved PDF quotes matched their original pages. The other 42 supported or partly supported claims
+used XML. A manual review found that one PDF quotation mentioned freshwater lake studies yet omitted
+the organization named in its claim. The new verification guard rejects quoted names and phrases
+absent from supporting excerpts. A replay of this claim exercised that check. The measured run
+preceded the final quote and outline guards.
+
+A deterministic study-selection figure for the RAG trial used zero model dispatches. After the test
+reviewer accepted the figure, PDF, DOCX and source archive exported successfully. The figure appeared
+on PDF page 4 and was embedded in the DOCX and source archive.

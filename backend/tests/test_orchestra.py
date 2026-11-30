@@ -156,6 +156,20 @@ class AgentTests(unittest.TestCase):
         data["reviews"][0]["quote"] = "A fabricated quotation."
         self.assertEqual(verified_artifact(cited, data)["claims"][0]["status"], "Unsupported")
 
+    def test_relevant_excerpt_does_not_support_an_unquoted_organization(self):
+        exact = "Volunteers sampled sediment near freshwater rivers throughout the monitoring study."
+        evidence = {**EVIDENCE, "text": exact}
+        claim = 'Volunteers from “River Trust” sampled sediment near freshwater rivers throughout the monitoring study.'
+        cited = _validate_draft(draft(claim), [evidence], "intro")
+        data = {"reviews": [{"claim_id": "claim-1", "status": "supported", "source_id": "p1",
+                            "quote": exact, "opposing_source_id": None, "opposing_quote": None}]}
+        result = verified_artifact(cited, data, guard_relevance=True)["claims"][0]
+        self.assertEqual((result["status"], result["reason"]), ("Unsupported", "quoted_term_missing"))
+        direct = claim.replace("“River Trust”", "River Trust")
+        data["reviews"][0]["quote"] = direct
+        cited = _validate_draft(draft(claim), [{**evidence, "text": direct}], "intro")
+        self.assertEqual(verified_artifact(cited, data, guard_relevance=True)["claims"][0]["status"], "Supported")
+
     def test_xml_keeps_section_locator_and_no_page_zero(self):
         chunk = SimpleNamespace(page_number=0, section="Results, paragraph 2", chunk_index=0,
                                 content_hash=sha256(QUOTE.encode()).hexdigest(), text=QUOTE)

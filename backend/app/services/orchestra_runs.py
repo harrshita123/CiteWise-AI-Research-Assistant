@@ -14,7 +14,7 @@ from ..providers.answers import ClaimAssessment, ClaimQuote, Evidence as Verific
 from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATION
 from ..repositories.orchestra_runs import now
 from ..telemetry import event, request_id
-from .claim_verification import Claim, has_proposition_overlap, quote_matches_pdf_page, review_claims
+from .claim_verification import Claim, has_proposition_overlap, quote_matches_pdf_page, quoted_terms_supported, review_claims
 from .orchestra_agents import OrchestraAgents, _numbered_extracts, candidate_extracts
 from .orchestra_materials import TEMPLATES, UPSTREAM, build_context, render_figure, snapshot, source_versions_match, version
 from .literature_matrix import (ASSISTED_VERSION, EMPTY_VALUES, FIELDS as MATRIX_FIELDS, NOT_FOUND,
@@ -263,10 +263,12 @@ def verified_artifact(draft, data, *, guard_relevance=False, tolerant=False):
             if match.opposing:
                 row["opposition"] = [{"alias": reverse[quote.source_id], "quote": quote.quote}
                                      for quote in match.opposing if quote.source_id in reverse]
-            if guard_relevance and row["status"] == "Supported" and not has_proposition_overlap(
-                row["text"], [item["quote"] for item in row["support"]]
-            ):
-                row.update(status="Unsupported", reason="irrelevant_supporting_quote", support=[])
+            if guard_relevance and row["status"] == "Supported":
+                excerpt = [item["quote"] for item in row["support"]]
+                if not has_proposition_overlap(row["text"], excerpt):
+                    row.update(status="Unsupported", reason="irrelevant_supporting_quote", support=[])
+                elif not quoted_terms_supported(row["text"], excerpt):
+                    row.update(status="Unsupported", reason="quoted_term_missing", support=[])
         final.append(row)
     return {**draft, "claims": final, "verification": "completed"}
 
