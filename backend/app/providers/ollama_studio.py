@@ -180,6 +180,9 @@ class OllamaRESTTransport:
                                   ("decode_ms", "eval_duration"), ("daemon_ms", "total_duration"))
                 if type(value := reply.get(key)) is int and value >= 0
             }
+            # A component longer than the daemon's entire request is not a usable speed sample.
+            if total := timings.get("daemon_ms"):
+                timings = {name: value for name, value in timings.items() if value <= total}
             if timings.get("decode_ms") and type(output) is int and output >= 0:
                 timings["decode_tokens_per_second"] = round(output * 1000 / timings["decode_ms"], 2)
             return {"candidates": [{"finishReason": finish, "content": {"parts": [{"text": content}]}}],

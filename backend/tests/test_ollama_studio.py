@@ -19,6 +19,16 @@ def reply(content, reason="stop"):
 
 
 class OllamaStudioTests(unittest.TestCase):
+    def test_ignores_inconsistent_daemon_timing_without_discarding_usage(self):
+        adapter = OllamaRESTTransport()
+        adapter.ready = True
+        result = reply("{}") | {"eval_duration": 2_100_000_000_000, "total_duration": 21_000_000_000,
+                                "load_duration": 1_000_000}
+        with patch.object(adapter, "_request", return_value=result):
+            response = adapter.generate_prepared({})
+        self.assertEqual(response["ollamaTimings"], {"load_ms": 1.0, "daemon_ms": 21_000.0})
+        self.assertEqual(response["usageMetadata"]["candidatesTokenCount"], 48)
+
     def test_local_plan_bounds_generation_and_preserves_evidence_ids(self):
         adapter = OllamaRESTTransport()
         adapter.ready = True

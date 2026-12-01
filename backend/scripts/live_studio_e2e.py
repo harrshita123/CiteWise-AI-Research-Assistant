@@ -17,6 +17,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import requests
 
@@ -29,14 +30,31 @@ class Client:
     def __init__(self, api):
         self.api = api.rstrip("/")
         self.session = requests.Session()
+        self.credentials = None
         self.session.trust_env = False
         self.session.headers["Origin"] = os.environ.get("CITEWISE_E2E_ORIGIN", "http://localhost:5180")
 
     def call(self, method, path, body=None, expect=(200, 201, 202), timeout=900):
-        response = self.session.request(method, self.api + path, json=body, timeout=timeout)
+        response = self.session.request(method, self.api + path, json=body, timeout=timeout, allow_redirects=False)
+        if response.status_code == 401 and self.credentials and path.startswith("/api/v1/studio/"):
+            self.call("POST", "/api/v1/auth/login", self.credentials, timeout=30)
+            response = self.session.request(method, self.api + path, json=body, timeout=timeout, allow_redirects=False)
         if response.status_code not in expect:
             raise RuntimeError(f"{method} {path} -> {response.status_code}: {response.text[:400]}")
         return response
+
+    def authenticate(self, email, *, signup=False):
+        endpoint = urlsplit(self.api)
+        if (endpoint.scheme not in {"http", "https"} or endpoint.hostname not in {"localhost", "127.0.0.1"}
+                or endpoint.username or endpoint.password or not email.endswith("@example.com")):
+            raise ValueError("The live test requires loopback and an example.com test account.")
+        self.credentials = {"email": email, "password": "local-e2e-password"}
+        if signup:
+            reply = self.call("POST", "/api/v1/auth/signup", {"name": "E2E Researcher", **self.credentials},
+                              expect=(201, 409))
+            if reply.status_code == 201:
+                return
+        self.call("POST", "/api/v1/auth/login", self.credentials)
 
 
 def blank_project(topic, mode="new"):
@@ -102,10 +120,7 @@ def main():
 
     client = Client(args.api)
     email = args.email or f"e2e-{uuid.uuid4().hex[:10]}@example.com"
-    client.call("POST", "/api/v1/auth/signup", {"name": "E2E Researcher", "email": email, "password": "local-e2e-password"},
-                expect=(201, 409))
-    if client.session.cookies.get_dict() == {}:
-        client.call("POST", "/api/v1/auth/login", {"email": email, "password": "local-e2e-password"})
+    client.authenticate(email, signup=True)
     reference_sources = []
     if args.reference_pdf:
         # Write Similar Research Paper: upload the reference, then let CiteWise suggest original topics from it.

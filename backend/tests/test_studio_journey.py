@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -35,14 +36,56 @@ from app.routers.discovery import router as discovery
 from app.routers.studio import router as studio
 from app.routers.orchestra import router as orchestra
 from app.services.orchestra_runs import execute_step
+from app.services.evidence_recovery import coverage_recovery_target, recovery_queries
 from app.services.studio_model_runtime import StudioModelRuntime
 from app.services.paper_discovery import AcademicClient, PaperDiscoveryService
 from app.services.pdf_processing import create_chunks, extract_pages
 from app.telemetry import RequestTelemetry
+from scripts.compare_engines_e2e import legacy_stages
+from scripts.live_studio_e2e import Client
+from test_groq_studio import groq_reply
 from test_studio_discovery import crossref, openalex, provider_responses
 from test_studio_writing import TestIngestion, project
 from test_papers import test_tokenizer
-from test_groq_studio import groq_reply
+
+
+class LocalJourneySessionTests(unittest.TestCase):
+    def test_legacy_comparison_does_not_inherit_batched_retry_stages(self):
+        section = {"role": "section", "section": "intro"}
+        current = [section, {"role": "final_verify"}, {**section, "retry": True}, {"role": "references"}]
+        self.assertEqual(legacy_stages(current),
+                         [section, {"role": "verify", "draft_cursor": 0, "section": "intro"}, {"role": "references"}])
+
+    def test_studio_poll_reauthenticates_once_after_session_expiry(self):
+        client = Client("http://127.0.0.1:8010")
+        path = "/api/v1/studio/projects/project/orchestra/runs/run"
+        replies = [SimpleNamespace(status_code=code, text="") for code in (200, 401, 200, 200)]
+        with patch.object(client.session, "request", side_effect=replies) as request:
+            client.authenticate("e2e@example.com")
+            self.assertIs(client.call("GET", path), replies[-1])
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["POST", "GET", "POST", "GET"])
+        self.assertEqual(request.call_args_list[-1].args[1], client.api + path)
+
+    def test_test_credentials_are_never_sent_to_a_non_loopback_host(self):
+        client = Client("https://production.example.com")
+        with patch.object(client.session, "request") as request:
+            with self.assertRaises(ValueError):
+                client.authenticate("e2e@example.com")
+        request.assert_not_called()
+
+
+class LocalEvidenceRecoveryTests(unittest.TestCase):
+    def test_missing_questions_extend_the_source_target_only_within_the_cap(self):
+        self.assertEqual(coverage_recovery_target(8, 8, [{"status": "missing"}]), 10)
+        self.assertEqual(coverage_recovery_target(19, 8, [{"status": "missing"}]), 20)
+        self.assertEqual(coverage_recovery_target(8, 8, [{"status": "covered"}]), 8)
+
+    def test_recovery_prioritizes_the_unanswered_question_before_later_pages(self):
+        project = {"topic": "River sediment monitoring", "researchQuestions": "Which instruments were calibrated?"}
+        missing = "Where did the researchers collect upstream samples?"
+        queries = recovery_queries(project, SimpleNamespace, focus=(missing,))
+        self.assertEqual([(query.topic, query.page) for query in queries],
+                         [(missing, 1), (project["topic"], 2), (project["topic"], 3)])
 
 
 FIXTURES = (

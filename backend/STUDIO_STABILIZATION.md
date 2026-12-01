@@ -140,7 +140,7 @@ starting a new project through every Research step, and cancel/resume (covered b
 - A bounded correction batch can search for another passage in the same approved indexed paper before rewriting or removing an unsupported generated claim. Semantic review, an exact supporting quote, local numerical checks, and relevance checks are required before replacing a passage. The replacement keeps the claim text, the source relationship, and the new locator. A cross-paper or multi-paper substitution is excluded because it could change attribution.
 - Writing favors verified source identities and retrieves by section purpose. Abstracts and conclusions draw on verified evidence across body sections. Standard and detailed modes now allow the number of grounded sentences requested by their existing length settings. Length remains evidence-dependent.
 - The matrix searches by field and keeps locators. Sample size has a separate field. Explicit source statements of nonreporting or inapplicability carry the quotation. A retrieval miss is labeled separately. Overlapping retrieved windows are deduplicated before the optional Ollama selection pass.
-- The Research screen offers one automatic acquisition pass per browser session and project, with the author's opt-in and the existing acquisition budget. The manuscript still retries empty sections against different indexed passages up to its existing cap. Open-access source discovery is bounded by count and time. The current automatic trigger uses indexed-source count.
+- The Research screen offers one automatic acquisition pass per browser session and project, with the author's opt-in and the existing acquisition budget. The manuscript still retries empty sections against different indexed passages up to its existing cap. Open-access source discovery is bounded by count and time. After the indexed-source target is met, the same opt-in can check research questions and prioritize those with no supporting passage. This can add at most two sources within the existing cap.
 - Publication identity background checks and evidence indexes now have separate version fences. The social-media browser test stopped at matrix stage 5 after metadata-only timestamps changed for four sources. New runs tolerate metadata-only changes and still reject reindexing, source removal or an author edit. Existing runs retain their original version check.
 
 ### Measured local results
@@ -234,7 +234,7 @@ require expert review before submission.
 The RAG workflow used 28 successful-path dispatches including topic analysis and compact preparation,
 with 49,896 reported tokens. The two earlier truncated planning attempts added two dispatches and 5,300 tokens.
 These counts include the recovery and redraft calls inside the manuscript job. The live source downloads
-used no generative model. The final regression collected 659 backend tests with 653 passed and 6 skipped.
+used no generative model. The latest complete regression collected 665 backend tests with 659 passed and 6 skipped. An earlier full run had one intermittent Q&A fixture failure, which passed alone and in the full rerun. No Q&A code changed to make it pass.
 The frontend passed 55 tests and its production build.
 
 ### Retained manuscript export checks
@@ -268,3 +268,20 @@ preceded the final quote and outline guards.
 A deterministic study-selection figure for the RAG trial used zero model dispatches. After the test
 reviewer accepted the figure, PDF, DOCX and source archive exported successfully. The figure appeared
 on PDF page 4 and was embedded in the DOCX and source archive.
+
+### Fresh public-health run and long-running validation
+
+The indoor-air public-health test indexed 4 of 5 approved sources. The manuscript populated 14 of 14
+sections with 1,096 words, 33 supported statements, 1 partly supported and 27 removed. Two claims kept
+their wording after verification found a better section within the same approved source. The job used
+27 calls, 39,380 input and 9,746 output tokens, and 19 min 8 s. End-to-end time was 20 min 10 s.
+Manuscript decoding averaged 11.29 tokens/s. The DOCX export returned HTTP 200. All six stored PDF
+supporting quotes matched their original pages. The 28 XML-backed statements were outside the PDF audit.
+
+The subsequent long-run client lost its session across a host sleep interval. The API returned HTTP 401
+before the next project save, while the matched comparison worker retained its artifacts. The local
+validation script now signs in again once when this happens. It restricts synthetic test credentials to
+loopback examples and disallows redirects. Ollama also reported component timing values larger than its
+whole request duration after the sleep interval. The adapter now omits those inconsistent components
+and keeps recorded tokens and elapsed request time. Run long local validation under `caffeinate -i` to
+prevent idle sleep for that command without changing the stored system power settings.

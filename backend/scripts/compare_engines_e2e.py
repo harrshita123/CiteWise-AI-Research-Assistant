@@ -45,7 +45,7 @@ def legacy_stages(stages):
     """Old plan: each model-drafted section is immediately followed by its own verification call."""
     result = []
     for stage in stages:
-        if stage["role"] == "final_verify":
+        if stage["role"] == "final_verify" or stage.get("retry"):
             continue
         result.append(stage)
         if stage["role"] in {"section", "literature"}:
@@ -69,7 +69,7 @@ def main():
             or not re.fullmatch(r"mongodb://(?:127\.0\.0\.1|localhost):[0-9]+", args.mongo)):
         sys.exit("Only an isolated loopback citewise_e2e_* database is allowed.")
     client = Client(args.api)
-    client.call("POST", "/api/v1/auth/login", {"email": args.email, "password": "local-e2e-password"})
+    client.authenticate(args.email)
     owner = client.call("GET", "/api/v1/auth/me").json()["id"]
     source = client.call("GET", f"/api/v1/studio/projects/{args.from_project}").json()["project"]
     if args.resume_project:
@@ -114,6 +114,8 @@ def main():
                            materials=Materials.model_validate(project.get("orchestraMaterials", {})))
         job = new_job(owner, project["id"], {"version": version, "project": project}, request, papers, transport.budget_version)
         job["stages"] = legacy_stages(job["stages"])
+        # The legacy client collected verified artifacts before inserting text. Do not progressively save old-plan drafts.
+        job["request"]["task"] = "legacy_benchmark"
         job["expected_dispatches"] = sum(stage["role"] not in NO_MODEL for stage in job["stages"])
         job["_id"] = stable_hash([job["_id"], "legacy-baseline", uuid.uuid4().hex])
         job["request_id"] = None
