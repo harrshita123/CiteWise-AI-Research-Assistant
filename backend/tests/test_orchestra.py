@@ -269,6 +269,21 @@ class AgentTests(unittest.TestCase):
 
 
 class WorkerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_non_progressive_references_stage_without_section_is_deterministic(self):
+        store = SimpleNamespace(finish_step=AsyncMock(return_value=True), fail=AsyncMock(), reserve=AsyncMock())
+        record = {"version": 1, "project": PROJECT}
+        job = new_job("owner", "project", record, StartRun(task="manuscript", version=1), {})
+        job["request"]["task"] = "legacy_benchmark"
+        job["stages"] = [{"role": "references"}]
+        app = SimpleNamespace(state=SimpleNamespace(orchestra_runs=store,
+            studio_repository=SimpleNamespace(find=AsyncMock(return_value=record))))
+
+        await execute_step(app, job)
+
+        self.assertEqual(store.finish_step.await_args.args[1]["data"]["kind"], "references")
+        store.fail.assert_not_awaited()
+        store.reserve.assert_not_awaited()
+
     async def test_assisted_plot_suggestion_cannot_modify_author_data_or_caption(self):
         store = SimpleNamespace(reserve=AsyncMock(return_value=True), finish_step=AsyncMock(return_value=True), fail=AsyncMock())
         record = {"version": 1, "project": PROJECT}

@@ -342,7 +342,7 @@ async def execute_step(app, job):
                 written = await persist(app, job, lambda project: write_references(project, papers, job["_id"]))
                 data = {"kind": "references", "section": step.get("section"), "written": written}
             else:
-                data = {"kind": "references", "section": step["section"], "note": "Export builds references from cited, approved sources."}
+                data = {"kind": "references", "section": step.get("section"), "note": "Export builds references from cited, approved sources."}
         elif role == "final_verify":
             data, artifact_usage = await final_verification(app, job, agents, store)
         elif role == "manuscript_review":

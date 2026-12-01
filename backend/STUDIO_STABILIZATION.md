@@ -234,7 +234,7 @@ require expert review before submission.
 The RAG workflow used 28 successful-path dispatches including topic analysis and compact preparation,
 with 49,896 reported tokens. The two earlier truncated planning attempts added two dispatches and 5,300 tokens.
 These counts include the recovery and redraft calls inside the manuscript job. The live source downloads
-used no generative model. The latest complete regression collected 665 backend tests with 659 passed and 6 skipped. An earlier full run had one intermittent Q&A fixture failure, which passed alone and in the full rerun. No Q&A code changed to make it pass.
+used no generative model. The latest complete regression collected 670 backend tests with 664 passed and 6 skipped. An earlier full run had one intermittent Q&A fixture failure, which passed alone and in the full rerun.
 The frontend passed 55 tests and its production build.
 
 ### Retained manuscript export checks
@@ -303,3 +303,87 @@ excerpts. Of the two mismatches, one stopped mid-word and one was a title joined
 The current verifier excludes these incomplete extracts and caption stubs. Both forms were reproduced
 in local tests. This validation does not rewrite the saved manuscript. Embedded font mappings and
 complex tables still require visual source review.
+
+The unresolved DOI was present in the public registry. For the indexed file, the extractor chose
+the institutional cover as the front page, followed by a sparse download stamp. The manuscript title
+and collaboration byline are on physical page 3. The registry title also contains literal subscript
+markup around the solar-mass symbol. The strict lookup returned `identifier_not_corroborated`.
+Final export remains gated for that exact source copy. [Institutional publication record](https://dspace.mit.edu/entities/publication/14e336d6-b671-4911-9571-21c375e5752a)
+
+### Manuscript cost and quality by workflow
+
+Token ratios divide reported manuscript-job tokens by fully supported statements. They include
+matrix extraction, verification, correction and redraft stages. Topic analysis and project
+preparation are recorded separately. Verification usage can include another pass over a
+revised claim. A missing usage record is excluded from the numerator.
+
+| Workflow | Indexed / identity confirmed | Words | Sections with text | Calls | Reported tokens / supported statement |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RAG hallucination mitigation | 5 / 5 | 822 | 13 / 14 | 26 | 47,979 / 1,919 |
+| Social media and adolescent mental health | 8 / 3 | 742 | 8 / 12 | 20 | 29,926 known / 1,496 known |
+| Microplastics | 4 / 4 | 1,284 | 14 / 14 | 28 | 51,160 / 1,190 |
+| Indoor-air public health | 4 / 4 | 1,096 | 14 / 14 | 27 | 49,126 / 1,489 |
+| Write Similar astrophysics | 5 / 4 | 793 | 12 / 12 | 25 | 47,339 / 1,821 |
+| Precision agriculture, after original-page replay | 4 / 4 | 1,326 | 14 / 14 | 25 | 47,073 / 1,023 |
+
+Drafting and section retries accounted for 32,173 of 49,126 manuscript tokens in the public-health run.
+The matrix used 3,892 and verification and correction used 13,061. Keywords, the source-selection
+account and references used zero calls. Sections with text still varied in depth. The public-health
+interventions section had 29 words and the microplastics conclusion had 25. In the latter, the final
+review kept only a short outcome paragraph. Across the fresh runs, the density of retained evidence
+and the proportion of removed claims remain constraints on the 2,500–4,000 word target.
+
+### Precision agriculture repeat and final export
+
+The repeat indexed four of five approved sources. The unchanged local model made 25 manuscript
+calls with 35,942 input tokens and 11,131 output tokens. The job took 31 min 55 s, and the full
+workflow took 33 min 22 s, including one topic analysis and one preparation call. Sustained
+decoding averaged 7.63 tokens/s. The engine filled 14 sections with 1,399 words and a 147-word
+conclusion. It reported 50 supported statements and removed 19.
+
+The original-page audit found 46 of the 50 supporting quotes. The four mismatches reused one
+indexed extract that joined headings and body text. New Ollama verification checks all known
+PDF-backed supporting quotes against the hash-matched original page before accepting them. A
+failed comparison enters the existing bounded same-source recovery and correction pipeline.
+A replacement passes the same local page check. An isolated replay found all four agriculture
+and both astrophysics mismatches without another model dispatch. On a copy of the agriculture
+draft, removing the four unsupported statements retained 46 model-supported statements and
+1,326 words. The original saved draft was preserved.
+
+The agriculture final export originally returned HTTP 422 for DOI 10.48084/etasr.2756. The PDF
+prints the journal, year and full author name. The DOI lookup abbreviated the given names, and
+the first search missed the compound family name. A title search found multiple editions. The
+parser now reads the printed journal masthead, compares the printed venue and year when a trusted
+identifier is absent, and can corroborate a contiguous byline with initials and a full compound
+family name. The public registry then verified this DOI against the PDF. All five formats returned
+HTTP 200 for the corrected local copy. The DOCX and ZIP passed integrity checks, and the compiled
+PDF title page, abstract and numbered citations were visually inspected. [Publisher record](https://etasr.com/index.php/ETASR/article/view/2756)
+
+### Matched five-source RAG comparison
+
+Both paths used the same saved topic, outline and five indexed sources. The legacy baseline is
+the earlier draft-then-verify ordering reconstructed on the current worker. It collects supported
+sentences for review. The unified path saves progressively, checks claims in batches, retries empty
+sections within its budget and writes a bibliography. Their automatically assessed claim totals
+and assembled manuscript outputs use different acceptance rules.
+
+| Manuscript metric | Reconstructed per-section review | Unified batched review |
+| --- | ---: | ---: |
+| Indexed sources | 5 | 5 |
+| Local model calls | 20 | 26 |
+| Input tokens | 30,383 | 38,517 |
+| Output tokens | 7,058 | 9,462 |
+| Reported tokens per fully supported statement | 851 | 1,919 |
+| Summed provider time | 16 min 2 s | 19 min 59 s |
+| Wall time | 18 min 31 s including recovery | 21 min 22 s |
+| Text sections | 12 of 14 | 13 of 14 |
+| Words excluding References | 1,077 | 730 |
+| Fully supported / partly supported | 44 / 1 | 25 / 3 |
+| Unsupported withheld or removed | 25 withheld | 29 removed |
+
+The reconstructed run saved every model artifact before a non-progressive references stage
+failed on a missing section key. It reached `awaiting_review` on resumption after the fix, with
+the same 20 dispatches and token totals. The unified run spent five calls on the matrix and
+used the remaining budget for drafting, final verification and revisions. This matched case
+shows higher token use and fewer retained words on the unified path. The production-style
+workflow checks and final exports were exercised independently of the reconstructed baseline.
