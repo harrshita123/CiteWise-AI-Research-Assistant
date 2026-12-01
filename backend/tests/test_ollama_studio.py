@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from app.providers.gemini_reference_topics import GeminiReferenceTopics
 from app.providers.ollama_studio import MODEL, OllamaRESTTransport, OllamaStudioError
-from app.services.orchestra_agents import OrchestraAgents
+from app.services.orchestra_agents import OrchestraAgents, _numbered_extracts
 from app.services.orchestra_runs import reviewable_draft, verified_artifact
 from app.services.studio_model_runtime import StudioModelRuntime
 from app.services.studio_writing import WritingProviderError, rank_indexed_windows
@@ -19,6 +19,12 @@ def reply(content, reason="stop"):
 
 
 class OllamaStudioTests(unittest.TestCase):
+    def test_verifier_extracts_omit_cut_words_and_bare_figure_references(self):
+        passages = [{"id": "p1", "text": "The calibrated instrument measured the temperature. The measurement was recor"},
+                    {"id": "p2", "text": "Longitudinal Temperature Variation in Freshwater Lakes Figure 2."}]
+        self.assertEqual(_numbered_extracts(passages, 480),
+                         {"p1.1": ("p1", "The calibrated instrument measured the temperature.")})
+
     def test_ignores_inconsistent_daemon_timing_without_discarding_usage(self):
         adapter = OllamaRESTTransport()
         adapter.ready = True

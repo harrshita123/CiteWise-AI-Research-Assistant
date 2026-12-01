@@ -152,7 +152,11 @@ def _numbered_extracts(passages, max_chars):
     for passage in passages:
         sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", passage["text"])
         for index, quote in enumerate(sentences, 1):
-            if 20 <= len(quote) <= max_chars:
+            quote = quote.strip()
+            # Chunk boundaries often cut the last sentence mid-word. A figure/table label alone is not a claim.
+            if (20 <= len(quote) <= max_chars
+                    and re.search(r'[.!?][)"”\]]*$', quote)
+                    and not re.search(r"\b(?:figure|fig\.?|table)\s+\d+[a-z]?\s*\.$", quote, re.I)):
                 extracts[f"{passage['id']}.{index}"] = (passage["id"], quote)
     return extracts
 

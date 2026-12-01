@@ -285,3 +285,21 @@ loopback examples and disallows redirects. Ollama also reported component timing
 whole request duration after the sleep interval. The adapter now omits those inconsistent components
 and keeps recorded tokens and elapsed request time. Run long local validation under `caffeinate -i` to
 prevent idle sleep for that command without changing the stored system power settings.
+
+### Fresh Write Similar astrophysics run
+
+The reference uploaded and indexed 151 chunks. The local model supplied a research direction, and
+the flow then acquired five indexed sources from the discovered and suggested results. The fresh
+draft ended with 793 words in 12 sections, 26 supported statements and 26 removed. Three claims kept
+their wording with a better verified passage. It used 25 manuscript calls, 38,729 input and 8,610
+output tokens, and 24 min 4 s. End-to-end time was 26 min 22 s with the existing cached topic analysis.
+Sustained decoding averaged 7.94 tokens/s. The implications section contained 57 words versus 23
+in the earlier example, with a different source set. Chrome showed the selected reference, active
+progress and the same final review counts.
+
+All five fresh final exports refused an unverified reference, DOI 10.3847/2041-8213/aba493.
+All five marked drafts returned HTTP 200. An original-page audit found 24 of 26 saved supporting
+excerpts. Of the two mismatches, one stopped mid-word and one was a title joined to a figure label.
+The current verifier excludes these incomplete extracts and caption stubs. Both forms were reproduced
+in local tests. This validation does not rewrite the saved manuscript. Embedded font mappings and
+complex tables still require visual source review.
