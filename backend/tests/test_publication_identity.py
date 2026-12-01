@@ -292,6 +292,30 @@ class PublicationIdentityTests(unittest.TestCase):
         self.assertEqual(result["status"], "conflicting")
         self.assertIn("does not distinguish their editions", result["reason"])
 
+    def test_journal_masthead_distinguishes_editions_without_a_printed_doi(self):
+        published = {**self.record, "title": "A Field Study of Unusual Materials", "year": 2019,
+                     "venue": "Research, Methods &amp; Applications"}
+        preprint = {**published, "doi": None, "id": "preprint", "venue": None,
+                    "status": "verified_preprint"}
+        self.service.search.return_value = {"results": [preprint, published]}
+        first = ("Research, Methods & Applications\nVol. 9, No. 4, 2019, 4377-4383\n4377\n"
+                 "A Field Study of Unusual Materials\nAda Miller\nAbstract\nAn experimental result.")
+        evidence = {"first": first, "text": first, "metadata_title": published["title"]}
+        metadata = extracted_paper_metadata(evidence)
+        self.assertEqual((metadata["venue"], metadata["year"]), ("Research, Methods & Applications", 2019))
+        self.assertEqual(verify_identity_input(evidence, self.service)["doi"], published["doi"])
+        self.service.search.side_effect = [{"results": []}, {"results": [preprint, published]}]
+        hinted = {**evidence, "title_hint": published["title"], "doi_hint": published["doi"]}
+        self.assertEqual(verify_identity_input(hinted, self.service)["doi"], published["doi"])
+
+    def test_abbreviated_registry_byline_retains_compound_family_name(self):
+        from app.services.publication_identity import matched_authors
+
+        registry = ["N. C. Silva-Rios"]
+        self.assertEqual(matched_authors(registry, "Nora Clara Silva-Rios, Coastal Research Lab"), registry)
+        self.assertEqual(matched_authors(registry, "Nora Clara Mendez-Rios, Coastal Research Lab"), [])
+        self.assertEqual(matched_authors(registry, "Nora Elena Silva-Rios, Coastal Research Lab"), [])
+
     def test_title_fallback_after_empty_identifier_lookup_preserves_printed_doi(self):
         from app.services.publication_identity import verify_identity_input
         first = "A Study of Unusual Materials\nAda Miller\nDOI: 10.1234/example\nAbstract\nResults were reproduced."

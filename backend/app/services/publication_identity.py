@@ -64,7 +64,11 @@ def matched_authors(names, byline):
         first = rf"(?:{re.escape(given)}|{re.escape(given[0])})" if len(given) > 1 else re.escape(given) + r"[^\W\d_]*"
         last = re.escape(family)
         pattern = rf"\b(?:{first}(?: [^\W\d_]{{1,2}}){{0,3}} {last}|{last} {first})\b"
-        if re.search(pattern, words) or " " + " ".join(parts) + " " in " " + words + " ":
+        # An abbreviated registry byline can include a compound family name.
+        # Expand the initials while keeping the complete name in the same order.
+        full_name = " ".join(re.escape(part) + (r"[^\W\d_]*" if len(part) == 1 and part_index < len(parts) - 1 else "")
+                             for part_index, part in enumerate(parts))
+        if re.search(pattern, words) or re.search(rf"\b{full_name}\b", words):
             found.append(name)
     return found
 
@@ -384,6 +388,9 @@ def extracted_paper_metadata(identity_input: dict) -> dict:
     publisher = re.search(r"(?im)^\s*publisher\s*:[ \t]*([^\n]+)", front)
     pmid = re.search(r"(?im)^\s*PMID\s*:\s*([1-9]\d{0,8})\b", front)
     pmcid = re.search(r"(?im)^\s*PMCID\s*:\s*(PMC[1-9]\d{0,9})\b", front)
+    journal_header = re.match(
+        r"(?i)\s*([^\n]{3,120}?)\s*\n[ \t]*(?:vol\.?|volume)\s+\d+\s*,\s*"
+        r"(?:no\.?|issue)\s+\d+\s*,\s*((?:19|20)\d{2})\s*,\s*\d+\s*[-–]\s*\d+[ \t]*(?:\n|$)", front)
     issue = re.search(r"(?im)^([\w][^\n|:]{2,90}?)\.\s+((?:19|20)\d{2});\s*\d[^\n]*\bdoi\s*:", first) if len(dois) == 1 else None
     footer = None
     if len(dois) == 1:
@@ -394,9 +401,11 @@ def extracted_paper_metadata(identity_input: dict) -> dict:
     proceedings_year = re.findall(r"\b(?:19|20)\d{2}\b", proceedings[1]) if proceedings else []
     first_date = re.search(r"(?im)^\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+((?:19|20)\d{2})\s*$", front) if title and authors else None
     footer_year = re.search(r"\b((?:19|20)\d{2})\s*$", footer[2]) if footer else None
-    publication_year = (year[1] if year else issue[2] if issue else first_date[1] if first_date else footer_year[1] if footer_year
+    publication_year = (year[1] if year else issue[2] if issue else journal_header[2] if journal_header
+                        else first_date[1] if first_date else footer_year[1] if footer_year
                         else proceedings_year[0] if len(set(proceedings_year)) == 1 else None)
-    publication_venue = venue[1].strip()[:250] if venue else issue[1] if issue else footer[1].strip() if footer else proceedings[1] if proceedings else None
+    publication_venue = (venue[1].strip()[:250] if venue else issue[1] if issue else journal_header[1] if journal_header
+                         else footer[1].strip() if footer else proceedings[1] if proceedings else None)
     watermark = re.search(r"(?im)^\s*arxiv\s*:\s*([^\s]+)[ \t]+\[[\w.-]+\]", first)
     if watermark and (stamped := normalize_arxiv(watermark[1])):
         arxiv.add(stamped)
@@ -567,7 +576,7 @@ def verify_identity_input(identity_input: dict, discovery) -> dict:
         target = matches.get("doi:" + (rec.get("published_doi") or ""))
         if target and rec.get("version_group") and set(rec["matched_authors"]) & set(target["matched_authors"]):
             target["version_group"] = rec["version_group"]
-    if len(matches) > 1 and not identifiers and visible.get("venue") and visible.get("year"):
+    if len(matches) > 1 and not trusted_ids and visible.get("venue") and visible.get("year"):
         editions = {key: record for key, record in matches.items()
                     if record.get("year") == visible["year"]
                     and normalized_title(record.get("venue") or "") == normalized_title(visible["venue"])}
