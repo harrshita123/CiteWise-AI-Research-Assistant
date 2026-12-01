@@ -884,6 +884,11 @@ async def final_verification(app, job, agents, store):
             groups.append(again)
             batch_count += 1
 
+    check_pdf_quotes = ollama and hasattr(app.state, "ingestion_service")
+    original_rejections = await check_original_pdf_quotes(app, job, claims, outcomes) if check_pdf_quotes else {}
+    for claim_id, reason in original_rejections.items():
+        outcomes[claim_id] = {"status": "Unsupported", "reason": reason, "quote": None, "passageId": None}
+
     recoverable = any(claim.get("origin") == GENERATED and outcomes.get(claim["id"], {}).get("status") == "Unsupported"
                       for claim in claims)
     recovered, recovery_usage = await recover_claim_evidence(app, job, agents, store, claims, outcomes,
@@ -904,13 +909,15 @@ async def final_verification(app, job, agents, store):
     for claim_id, outcome in revised.items():
         outcomes[claim_id] = {**outcome, "originalStatus": outcomes[claim_id]["status"]}
 
-    if ollama and hasattr(app.state, "ingestion_service"):
-        rejections = await check_original_numeric_quotes(app, job, claims, outcomes)
-        for claim_id, reason in rejections.items():
+    if check_pdf_quotes:
+        changed = [claim for claim in claims if claim["id"] in revised or claim["id"] in recovered]
+        changed_rejections = await check_original_pdf_quotes(app, job, changed, outcomes)
+        for claim_id, reason in changed_rejections.items():
             revised.pop(claim_id, None)
             recovered.pop(claim_id, None)
             outcomes[claim_id] = {"status": "Unsupported", "reason": reason, "quote": None, "passageId": None}
-        event("orchestra_pdf_quote_validation", operation_id=job["_id"], rejected_count=len(rejections))
+        event("orchestra_pdf_quote_validation", operation_id=job["_id"], rejected_count=len(original_rejections),
+              recovery_rejected_count=len(changed_rejections))
 
     def apply(project):
         removed = apply_verification(project, outcomes, job["_id"])
@@ -935,22 +942,24 @@ async def final_verification(app, job, agents, store):
             {"batches": usage, **totals})
 
 
-async def check_original_numeric_quotes(app, job, claims, outcomes):
+async def check_original_pdf_quotes(app, job, claims, outcomes):
     checks = {}
     rejected = {}
+    if not claims:
+        return rejected
     references = {ref["id"]: ref["paperId"] for ref in job["snapshot"]["references"]}
     for claim in claims:
         outcome = outcomes.get(claim["id"], {})
         quote = outcome.get("quote")
         if outcome.get("status") not in {"Supported", "Partially supported"} or not quote:
             continue
-        if not any(char.isdigit() for char in outcome.get("revisedText", claim["text"])):
-            continue
         passage = outcome.get("replacementPassage") or next(
             (row for row in claim_passages(claim) if row["id"] == outcome.get("passageId")), {})
         source_format = passage.get("sourceFormat") or (
             claim.get("sourceFormat") if passage.get("id") == claim.get("passageId") else None)
         if source_format in {"jats", "xml"}:
+            continue
+        if source_format != "pdf" and not any(char.isdigit() for char in outcome.get("revisedText", claim["text"])):
             continue
         paper = references.get(passage.get("sourceId"))
         locator = str(passage.get("locator") or "")
