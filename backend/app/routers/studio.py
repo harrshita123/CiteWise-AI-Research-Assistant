@@ -30,7 +30,7 @@ from ..services.orchestra_materials import version as source_version
 from ..services.orchestra_runs import stable_hash
 from ..services.manuscript_plan import clean_keywords, valid_domain
 from ..services.reference_topics import ReferenceCache, gather_context, recommend_reference
-from ..services.evidence_recovery import (eligible, known_keys, measure_coverage, record_keys, recovery_queries,
+from ..services.evidence_recovery import (coverage_recovery_target, eligible, known_keys, measure_coverage, record_keys, recovery_queries,
                                           research_questions, source_from_record)
 from ..services.reference_topics import screen_literature
 from ..services.manuscript_visuals import suggestions as visual_suggestions
@@ -64,6 +64,7 @@ class RecoverEvidence(BaseModel):
     target: int = Field(default=8, ge=1, le=20)
     max_attempts: int = Field(default=12, ge=0, le=20)
     auto_approve: bool = False
+    check_question_coverage: bool = False
 
 
 RECOVERY_SECONDS = 240
@@ -381,11 +382,19 @@ async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Req
 
     before = await indexed_ids([row for row in project["candidates"] if row["id"] in approved])
     attempts, added, searched = [], [], 0
+    questions = research_questions(project)
+    coverage, focus = None, ()
+    target = body.target
     async with lock:
-        if len(before) < body.target and body.max_attempts:
+        if body.check_question_coverage and project.get("autoRecoverEvidence") is True and len(before) >= target:
+            coverage = await run_in_threadpool(measure_coverage, request.app.state.ingestion_service, user.id,
+                                               before, questions)
+            focus = tuple(row["question"] for row in coverage if row["status"] == "missing")
+            target = coverage_recovery_target(len(before), target, coverage)
+        if len(before) < target and body.max_attempts:
             known = known_keys(project["candidates"])
             pool = {}
-            for query in recovery_queries(project, StudioSearch):
+            for query in recovery_queries(project, StudioSearch, focus=focus):
                 if monotonic() - started > 60:
                     break
                 try:
@@ -405,7 +414,7 @@ async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Req
             for record in ranked:
                 if not record.get("full_text_grant"):
                     continue
-                if len(before) + len(added) >= body.target or len(attempts) >= body.max_attempts:
+                if len(before) + len(added) >= target or len(attempts) >= body.max_attempts:
                     break
                 if monotonic() - started > RECOVERY_SECONDS:
                     attempts.append({"title": record["title"][:200], "status": "skipped", "reason": "time_budget"})
@@ -423,8 +432,8 @@ async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Req
                     source.update(paperId=result["paper_id"], fullTextStatus="evidence_indexed")
                     added.append(source)
     after = before + [row["paperId"] for row in added]
-    coverage = await run_in_threadpool(measure_coverage, request.app.state.ingestion_service, user.id, after,
-                                       research_questions(project))
+    if coverage is None or added:
+        coverage = await run_in_threadpool(measure_coverage, request.app.state.ingestion_service, user.id, after, questions)
     version = saved["version"]
     if body.auto_approve and added:
         project["candidates"] = project["candidates"] + added
@@ -434,11 +443,11 @@ async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Req
         except (ProjectConflict, ProjectDeleted):
             raise HTTPException(409, "The project changed while evidence was recovered; the sources stay in your Library.") from None
     log("EVIDENCE RECOVERY", operation, started, "complete", indexed_before=len(before), indexed_after=len(after),
-        target=body.target, attempt_count=len(attempts), search_count=searched,
+        target=target, attempt_count=len(attempts), search_count=searched,
         covered=sum(row["status"] == "covered" for row in coverage), missing=sum(row["status"] == "missing" for row in coverage))
-    return {"indexed_before": len(before), "indexed_after": len(after), "target": body.target, "attempts": attempts,
+    return {"indexed_before": len(before), "indexed_after": len(after), "target": target, "attempts": attempts,
             "sources": added, "approved": bool(body.auto_approve and added), "coverage": coverage, "version": version,
-            "met_target": len(after) >= body.target}
+            "met_target": len(after) >= target}
 
 
 @router.get("")

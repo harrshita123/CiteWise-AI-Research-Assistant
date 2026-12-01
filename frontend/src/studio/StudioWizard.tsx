@@ -248,7 +248,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
   const inFlight = useRef(false);
   const approvedPending = project.candidates.some(source => project.approved.includes(source.id) &&
     source.fullTextGrant && !source.paperId && !source.fullTextStatus);
-  const recover = useCallback(async () => {
+  const recover = useCallback(async (checkQuestionCoverage = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setRunning(true);
@@ -256,7 +256,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
     setError("");
     try {
       const version = await syncProject(latest.current);
-      const response = await recoverStudioEvidence(latest.current.id, version, target);
+      const response = await recoverStudioEvidence(latest.current.id, version, target, checkQuestionCoverage);
       const current = latest.current;
       const fresh = response.sources.filter(source => !current.candidates.some(row => sameSource(row, source)));
       if (fresh.length) {
@@ -274,7 +274,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
   }, [onRecovering, syncProject, target, update]);
   const autoAttempted = useRef(false);
   useEffect(() => {
-    if (!project.autoRecoverEvidence || !accountReady || approvedPending || retrieving || indexed >= target ||
+    if (!project.autoRecoverEvidence || !accountReady || approvedPending || retrieving ||
         autoAttempted.current) return;
     const key = `citewise:recovery:${project.id}`;
     try {
@@ -282,14 +282,15 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       sessionStorage.setItem(key, "attempted");
     } catch { /* Use the in-memory guard when browser storage is unavailable. */ }
     autoAttempted.current = true;
-    void recover();
-  }, [accountReady, approvedPending, indexed, project.autoRecoverEvidence, project.id, recover, retrieving, target]);
+    void recover(true);
+  }, [accountReady, approvedPending, project.autoRecoverEvidence, project.id, recover, retrieving]);
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
       <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? " — enough to start writing." :
         indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
-      {indexed < target && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady} onClick={recover}>
+      {indexed < target && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady}
+        onClick={() => void recover()}>
         {running ? "Searching…" : "Find more accessible sources"}</button>}</div>
     <label className="studio-check"><input type="checkbox" checked={Boolean(project.autoRecoverEvidence)}
       onChange={event => update({ autoRecoverEvidence: event.target.checked })} />
@@ -299,7 +300,8 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       full text. This can take a few minutes.</p>}
     {error && <p role="alert">{error}</p>}
     {result && <p role="status">{result.sources.length ? `Added ${result.sources.length} indexed ${result.sources.length === 1 ? "source" : "sources"}. ` :
-      "No additional accessible sources were found. "}{result.met_target ? "The evidence target is met." :
+      result.attempts.length ? "No additional accessible sources were found. " : "Evidence check complete. "}
+      {result.met_target ? "The indexed source target is met." :
       "The target was not reached within the search budget. You can continue with a limited draft, or add PDFs you can access in Library."}</p>}
     {coverage.length > 0 && <ul className="studio-coverage" aria-label="Evidence coverage by research question">
       {coverage.map(row => <li key={row.question} data-status={row.status}><span>{{ covered: "Covered", limited: "Limited", missing: "Missing" }[row.status]}</span>

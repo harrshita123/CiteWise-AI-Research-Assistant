@@ -66,16 +66,23 @@ def measure_coverage(ingestion, owner, paper_ids, questions, per_paper=3):
     return rows
 
 
-def recovery_queries(project, body_type, pages=(2, 3)):
-    """Search requests that widen discovery: later result pages for the topic, then each research question."""
+def recovery_queries(project, body_type, pages=(2, 3), focus=()):
+    """Widen discovery by topic and prioritize questions with known missing evidence."""
     base = {"topic": project["topic"][:300], "domain": (project.get("domain") or "")[:150],
             "problem": (project.get("problem") or "")[:4000], "objectives": (project.get("objectives") or "")[:4000],
             "keywords": [str(word)[:80] for word in (project.get("keywords") or [])][:8]}
     queries = [body_type(**base, page=page) for page in pages]
-    for question in research_questions(project, limit=4):
+    question_queries = []
+    for question in (focus[:4] or research_questions(project, limit=4)):
         if question != project["topic"]:
-            queries.append(body_type(**{**base, "topic": question[:300]}, page=1))
-    return queries
+            question_queries.append(body_type(**{**base, "topic": question[:300]}, page=1))
+    return question_queries + queries if focus else queries + question_queries
+
+
+def coverage_recovery_target(indexed, target, coverage):
+    if indexed >= target and any(row["status"] == "missing" for row in coverage):
+        return max(target, min(indexed + 2, 20))
+    return target
 
 
 def known_keys(candidates):
