@@ -1,9 +1,10 @@
+import { observedFetch } from "./telemetry";
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}/api/v1/evaluation${path}`, {
+    response = await observedFetch("evaluation", `${apiBaseUrl}/api/v1/evaluation${path}`, {
       credentials: "include",
       ...options,
     });

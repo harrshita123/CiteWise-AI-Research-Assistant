@@ -261,9 +261,8 @@ export default function PapersPage() {
       <main className="session-check"><p>{error || "Sign in to view your library."}</p><Link className="primary-button" to="/login">Sign in</Link></main>
     ) : <>
       <main className="admin-main paper-main workspace-library-main">
-        <p className="label">Your research library</p>
-        <h1>{statusFilter === "processing" ? "Processing uploads" : statusFilter === "ready" ? "Ready papers" : statusFilter === "failed" ? "Failed uploads" : "Your papers"}</h1>
-        <p className="paper-intro">{statusFilter === "processing" ? "Papers being prepared appear here. Finished papers are available in your library." : statusFilter === "ready" ? "These papers are ready to view and inspect." : statusFilter === "failed" ? "Papers that could not be prepared appear here." : "Upload a PDF, then open the original paper from your library."}</p>
+        <header className="library-heading"><h1>{statusFilter === "processing" ? "Processing uploads" : statusFilter === "ready" ? "Ready papers" : statusFilter === "failed" ? "Failed uploads" : "Your papers"}</h1>
+        <p className="paper-intro">{statusFilter === "processing" ? "Papers being prepared appear here. Finished papers are available in your library." : statusFilter === "ready" ? "These papers are ready to view and inspect." : statusFilter === "failed" ? "Papers that could not be prepared appear here." : "Upload a PDF, check its publication record, or open the original."}</p></header>
         {error && <p className="oauth-error" role="alert">{error}</p>}
             {!statusFilter && <form className="paper-upload" onSubmit={handleUpload} aria-busy={busy}>
               <div className="paper-upload-heading"><span className="paper-upload-icon"><WorkspaceIcon name="upload" size={24} /></span><div><h2>Upload a PDF</h2><p id="upload-help">Text-based PDF · up to 25 MB · up to 300 pages</p></div></div>
@@ -300,7 +299,8 @@ export default function PapersPage() {
                     <div className="paper-list-row">
                       <button type="button" disabled={busy || deletingId !== null} aria-pressed={selected?.paper.id === paper.id}
                         onClick={() => void selectPaper(paper)}>
-                        <span><strong>{paper.filename}</strong><small>{paper.page_count} pages</small></span>
+                        <span className="library-file-icon"><WorkspaceIcon name="file" size={21} /></span>
+                        <span className="library-file-name"><strong>{paper.filename}</strong><small>{paper.page_count} pages</small></span>
                         <span className={`paper-status ${paper.status}`}>{paper.status === "not_research" ? "Not a research paper" : paper.status === "ready" ? "Ready for Research" : paper.status === "needs_review" ? "Needs Review" : paper.status}</span>
                       </button>
                       {(paper.status === "ready" || paper.status === "not_research") && <a className="secondary-button paper-list-view" href={paperFileUrl(paper.id)} target="_blank" rel="noopener noreferrer" aria-label={`View ${paper.filename} PDF`}>View PDF</a>}
@@ -354,8 +354,24 @@ export default function PapersPage() {
                 {identity?.checked_at && <p>Checked: {new Date(identity.checked_at).toLocaleString()}</p>}
                 {selected.paper.status === "needs_review" && <p>{selected.paper.error}</p>}
                 {(selected.paper.status === "ready" || selected.paper.status === "not_research" || selected.paper.status === "needs_review") ? (
-                    <a className="secondary-button paper-view-link" href={paperFileUrl(selected.paper.id)} target="_blank" rel="noopener noreferrer">View original PDF</a>
+                    <div className="paper-studio-actions">
+                      <a className="secondary-button paper-view-link" href={paperFileUrl(selected.paper.id)} target="_blank" rel="noopener noreferrer">View original PDF</a>
+                      {selected.paper.status === "ready" && <Link className="secondary-button" to={`/research?paper=${encodeURIComponent(selected.paper.id)}`}>Ask this paper</Link>}
+                      {!demoMode && selected.paper.status === "ready" && <Link className="secondary-button" to={`/studio?add=${encodeURIComponent(selected.paper.id)}`}>Add to project</Link>}
+                      {!demoMode && selected.paper.status !== "not_research" && <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Research Paper</Link>}
+                    </div>
                 ) : <p>{selected.paper.error || "This paper is still processing. Refresh the list to check its status."}</p>}
+                {!demoMode && ["ready", "needs_review"].includes(selected.paper.status) &&
+                  <details key={selected.paper.id} onToggle={event => {
+                    const frame = event.currentTarget.querySelector("iframe");
+                    if (event.currentTarget.open && frame && !frame.hasAttribute("src")) frame.src = paperFileUrl(selected.paper.id);
+                  }}>
+                    <summary>Open PDF viewer</summary>
+                    <div className="paper-studio-actions">
+                      <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Research Paper</Link>
+                    </div>
+                    <iframe className="paper-studio-viewer" title="Original PDF viewer" />
+                  </details>}
               </section>
             )}
         {!statusFilter && (demoMode

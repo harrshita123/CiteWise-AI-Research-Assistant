@@ -1,3 +1,4 @@
+import { observedFetch } from "./telemetry";
 export type SignedInUser = {
   id: string;
   email: string;
@@ -21,7 +22,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
 
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await observedFetch("auth", `${apiBaseUrl}${path}`, {
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       ...options,

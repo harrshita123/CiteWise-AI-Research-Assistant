@@ -1,15 +1,32 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { Navigate, useOutletContext, useSearchParams } from "react-router-dom";
+import { Component, FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
 import { getPaper, listPapers, paperFileUrl, Paper } from "../services/papersApi";
 import WorkspaceIcon from "../components/WorkspaceIcon";
-import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
+import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
 import { evidenceText } from "../utils/evidenceOutcome";
 import { matchesAnswerRequest } from "../utils/answerRequest";
 import { deadlineFromRetry, formatRetryDuration, remainingSeconds } from "../utils/providerCooldown";
 import CitedAnswer from "../components/CitedAnswer";
 import type { ConversationState } from "../components/WorkspaceLayout";
-import { recommendationView, researchQuestionMode } from "../utils/recommendations";
+import { recommendationView, researchQuestionMode, shareRecommendationRequest } from "../utils/recommendations";
+
+class RecommendationRenderBoundary extends Component<
+  { requestId?: string; operationId?: string | null; children: ReactNode }, { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() {
+    console.error("[FRONTEND RENDER] Recommendations failed", {
+      request_id: this.props.requestId, operation_id: this.props.operationId,
+    });
+  }
+  render() {
+    return this.state.failed
+      ? <p role="alert">Suggestions could not be displayed. You can still enter a question.</p>
+      : this.props.children;
+  }
+}
 
 function highlightedSource(text: string, excerpt: string) {
   const start = excerpt ? text.indexOf(excerpt) : -1;
@@ -77,7 +94,10 @@ export default function ResearchPage() {
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationError, setRecommendationError] = useState(false);
   const [suggestionLimitMessage, setSuggestionLimitMessage] = useState("");
-  const [recommendationAttempt, setRecommendationAttempt] = useState(0);
+  const [recommendationAttempt, setRecommendationAttempt] = useState({ id: 0, remote: false });
+  const [suggestionRun, setSuggestionRun] = useState<RecommendationResult | null>(null);
+  const suggestionRequests = useRef(new Map<string, Promise<RecommendationResult>>());
+  const remoteSuggestionScope = useRef<string | null>(null);
   const [suggestionDeadline, setSuggestionDeadline] = useState(0);
   const [suggestionRemaining, setSuggestionRemaining] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -98,6 +118,7 @@ export default function ResearchPage() {
     recommendationVersionRef.current += 1;
     suggestionRetryRef.current = false;
     setRecommendations([]);
+    setSuggestionRun(null);
     setRecommendationsLoading(false);
     setRecommendationError(false);
     setSuggestionLimitMessage("");
@@ -185,43 +206,79 @@ export default function ResearchPage() {
     return () => window.clearInterval(timer);
   }, [suggestionDeadline]);
 
+  const requestedConversation = params.get("conversation");
+  const latestSuggestionMessage = messages.at(-1);
+  const suggestionMessageId = latestSuggestionMessage?.id;
+  const suggestionQuestion = latestSuggestionMessage?.question;
+  const suggestionUnavailable = latestSuggestionMessage?.verification_status === "unavailable";
+  const suggestionSupported = latestSuggestionMessage?.status === "answered" ||
+    !!latestSuggestionMessage?.claims?.some((claim) =>
+      claim.section === "pdf" && claim.status === "supported" && claim.supporting.length > 0);
+  const suggestionScope = JSON.stringify([user?.id, paperId, conversationId, suggestionMessageId]);
+
   useEffect(() => {
-    const requestedConversation = params.get("conversation");
-    if (loading || !paperId || (requestedConversation && requestedConversation !== conversationId)) {
+    if (loading || !paperId || (requestedConversation && requestedConversation !== conversationId)
+        || (conversationId && (!suggestionMessageId || suggestionUnavailable))) {
       setRecommendations([]);
-      return;
-    }
-    const latest = messages.at(-1);
-    if (conversationId && (!latest || latest.verification_status === "unavailable")) {
-      setRecommendations([]);
+      setSuggestionRun(null);
       setRecommendationsLoading(false);
       return;
     }
     let active = true;
-    const supported = latest?.status === "answered" || !!latest?.claims?.some((claim) =>
-      claim.section === "pdf" && claim.status === "supported" && claim.supporting.length > 0);
     const version = ++recommendationVersionRef.current;
+    const remote = recommendationAttempt.remote && remoteSuggestionScope.current === suggestionScope && !demoMode;
     setRecommendations([]);
+    setSuggestionRun(null);
     setRecommendationError(false);
     setSuggestionLimitMessage("");
-    setRecommendationLabel(!conversationId ? "Suggested questions" : supported ? "Suggested follow-up questions" : "Questions this paper may answer");
+    setRecommendationLabel(!conversationId ? "Suggested questions"
+      : suggestionSupported ? "Suggested follow-up questions" : "Questions this paper may answer");
     setRecommendationsLoading(true);
-    const request = !conversationId ? starterQuestions(paperId) : supported && latest
-      ? followUpQuestions(conversationId, latest.id)
-      : alternativeQuestions(paperId, latest?.question ?? "", conversationId);
-    void request.then((items) => {
-      if (active && version === recommendationVersionRef.current) setRecommendations(items);
+    const request = shareRecommendationRequest(suggestionRequests.current,
+      JSON.stringify([suggestionScope, suggestionSupported, recommendationAttempt.id, remote]), async () => {
+        const requestId = crypto.randomUUID();
+        return !conversationId ? starterQuestions(paperId, requestId, remote)
+          : suggestionSupported && suggestionMessageId ? followUpQuestions(conversationId, suggestionMessageId, requestId, remote)
+          : alternativeQuestions(paperId, suggestionQuestion ?? "", conversationId, requestId, remote);
+      });
+    void request.then((response) => {
+      if (!active || version !== recommendationVersionRef.current) return;
+      setRecommendations(response.recommendations);
+      setSuggestionRun(response);
+      console.info("[FRONTEND STATE] Recommendations received", {
+        request_id: response.requestId, operation_id: response.operationId,
+        state: response.status, count: response.recommendations.length,
+      });
     }).catch((caught: unknown) => {
-      if (active && version === recommendationVersionRef.current) {
-        setRecommendationError(true);
-        if (caught instanceof ResearchApiError && caught.status === 429) {
-          setSuggestionLimitMessage(caught.message);
-          if (caught.retryAfterSeconds) setSuggestionDeadline(deadlineFromRetry(caught.retryAfterSeconds));
-        }
+      if (!active || version !== recommendationVersionRef.current) return;
+      setRecommendationError(true);
+      setSuggestionLimitMessage(caught instanceof Error ? caught.message : "Suggestions are temporarily unavailable.");
+      const failure = caught instanceof RecommendationRequestError ? caught : null;
+      const apiError = failure?.cause instanceof ResearchApiError ? failure.cause : null;
+      if (apiError?.retryAfterSeconds) {
+        setSuggestionDeadline(deadlineFromRetry(apiError.retryAfterSeconds));
       }
-    }).finally(() => { if (active && version === recommendationVersionRef.current) { suggestionRetryRef.current = false; setRecommendationsLoading(false); } });
+      console.warn("[FRONTEND STATE] Recommendations failed", {
+        request_id: failure?.requestId, operation_id: failure?.operationId, status: apiError?.status,
+      });
+    }).finally(() => {
+      if (active && version === recommendationVersionRef.current) {
+        suggestionRetryRef.current = false;
+        setRecommendationsLoading(false);
+      }
+    });
     return () => { active = false; suggestionRetryRef.current = false; };
-  }, [loading, paperId, conversationId, messages.at(-1)?.id, messages.at(-1)?.status, messages.at(-1)?.verification_status, recommendationAttempt, params]);
+  }, [loading, paperId, conversationId, suggestionScope, requestedConversation, suggestionMessageId,
+    suggestionQuestion, suggestionUnavailable, suggestionSupported, recommendationAttempt, demoMode]);
+
+  useEffect(() => {
+    if (suggestionRun && !busy) {
+      console.info("[FRONTEND RENDER] Recommendations rendered", {
+        request_id: suggestionRun.requestId, operation_id: suggestionRun.operationId,
+        state: recommendations.length ? "questions" : "insufficient_evidence", count: recommendations.length,
+      });
+    }
+  }, [suggestionRun, busy, recommendations.length]);
 
   useEffect(() => {
     if (loading) return;
@@ -422,7 +479,7 @@ export default function ResearchPage() {
   if (loading) return <main className="session-check" role="status">Loading research...</main>;
   if (!user) return <main className="session-check"><p>{error}</p><button className="primary-button" onClick={() => { setLoading(true); setAttempt((value) => value + 1); }}>Try again</button></main>;
 
-  const suggestionView = recommendationView({ loading: recommendationsLoading, error: recommendationError, count: recommendations.length });
+  const suggestionView = recommendationView({ loading: recommendationsLoading, error: recommendationError, count: recommendations.length, settled: suggestionRun !== null });
   const waitingForProvider = Boolean(failedQuestion?.retrieved);
   const demoSample = papers.find((paper) => paper.id === paperId)?.publication_identity?.demo_sample === true;
   const submitMode = researchQuestionMode({ demoMode, demoSample, canAnswer, retryRemaining });
@@ -440,7 +497,11 @@ export default function ResearchPage() {
         <div className="research-content">
           <div className="research-transcript" ref={transcriptRef} aria-label="Research conversation">
           {messages.length === 0 && !result && !answerResult && !busy && <div className="research-welcome">
-            <h2>Ask your paper anything</h2><p>Your answers and supporting passages will appear here.</p>
+            <div className="research-emblem" aria-hidden="true"><i /><i /><span><WorkspaceIcon name="search" size={34} /></span></div>
+            <h2>{paperId ? "What would you like to know?" : "Start with a paper."}</h2>
+            <p>{paperId ? "Ask a question below and follow the answer back to its source."
+              : "Choose a PDF below to ask a question or find a passage."}</p>
+            {!papers.length && <Link className="research-library-link" to="/papers?focus=upload">Upload a paper <WorkspaceIcon name="arrow" size={15} /></Link>}
           </div>}
           {messages.length > 0 && <section className="research-results research-conversation" aria-label="Conversation" aria-live="polite">
             {feedbackError && <p className="form-error" role="alert">{feedbackError}</p>}
@@ -527,21 +588,34 @@ export default function ResearchPage() {
               <a href={`${paperFileUrl(visiblePassages.paperId)}#page=${passage.page_number}`} target="_blank" rel="noreferrer">Open page {passage.page_number} in original PDF ↗</a>
             </article>)}
           </section>}
+          </div>
           {paperId && !busy && !failedQuestion && suggestionView !== "hidden" && <section className="question-recommendations" aria-live="polite">
             <div><h2>{demoMode ? "Suggested research questions" : recommendationLabel}</h2>{recommendationsLoading && <span>Finding useful questions…</span>}</div>
             {demoMode && !demoSample && recommendations.length > 0 &&
               <small>Choose a question to find supporting passages in this PDF.</small>}
+            {suggestionView === "empty" && <small role="status">There isn’t enough usable PDF evidence for a grounded suggestion. You can still enter a question.</small>}
+            {suggestionRun?.evidence_source === "original_pdf" && recommendations.length > 0 &&
+              <small>The search index is unavailable for this PDF. These suggestions open the supporting pages in the original.</small>}
+            {!demoMode && canAnswer && suggestionView === "empty" && suggestionRun?.evidence_source !== "original_pdf" &&
+              (!recommendationAttempt.remote || remoteSuggestionScope.current !== suggestionScope) && <button type="button" disabled={suggestionRemaining > 0} onClick={() => {
+                if (suggestionRetryRef.current || suggestionDeadline > Date.now()) return;
+                suggestionRetryRef.current = true;
+                remoteSuggestionScope.current = suggestionScope;
+                setRecommendationAttempt(({ id }) => ({ id: id + 1, remote: true }));
+              }}>Look for more suggestions using AI</button>}
             {suggestionView === "error" && suggestionLimitMessage && <small role="status">{suggestionLimitMessage}</small>}
             {suggestionView === "error" && <button className="question-recommendation-retry" type="button" aria-label="Retry suggestions" title="Retry suggestions" disabled={recommendationsLoading || suggestionRemaining > 0} onClick={() => {
               if (suggestionRetryRef.current || suggestionDeadline > Date.now()) return;
               suggestionRetryRef.current = true;
-              setRecommendationAttempt((value) => value + 1);
+              setRecommendationAttempt(({ id }) => ({ id: id + 1, remote: false }));
             }}><WorkspaceIcon name="refresh" size={16} /></button>}
-            {recommendations.length > 0 && <div className="question-recommendation-list">{recommendations.map((item) => <button key={item.id} type="button" disabled={busy} onClick={() => {
-              void submit(submitMode, item.text);
-            }}>{item.recommendation_type === "sample_external" ? `External sample · ${item.text}` : item.text}</button>)}</div>}
+            {recommendations.length > 0 && <RecommendationRenderBoundary key={suggestionRun?.requestId}
+              requestId={suggestionRun?.requestId} operationId={suggestionRun?.operationId}>
+              <RecommendationCards items={recommendations} busy={busy}
+                originalPdfUrl={suggestionRun?.evidence_source === "original_pdf" ? paperFileUrl(paperId) : undefined}
+                onSelect={(text) => void submit(submitMode, text)} />
+            </RecommendationRenderBoundary>}
           </section>}
-          </div>
           <form className="research-form research-composer" aria-label="Ask your paper" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void submit(submitMode); }}>
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}
@@ -553,7 +627,7 @@ export default function ResearchPage() {
               <button type="button" disabled={busy || !paperId} onClick={() => {
                 invalidateRequest(); openedFromRouteRef.current = null; setParams({ paper: paperId }, { replace: true });
                 setConversationId(null); setMessages([]); setQuestion(""); setAnswerResult(null); setResult(null);
-                setRecommendationAttempt((value) => value + 1);
+                setRecommendationAttempt(({ id }) => ({ id: id + 1, remote: false }));
               }}>New conversation</button>
             </div>
             <div className="research-composer-row">
@@ -572,4 +646,18 @@ export default function ResearchPage() {
       </div>
     </main>
   </>;
+}
+
+function RecommendationCards({ items, busy, originalPdfUrl, onSelect }: {
+  items: RecommendedQuestion[]; busy: boolean; originalPdfUrl?: string; onSelect: (text: string) => void;
+}) {
+  return <div className="question-recommendation-list">{items.map((item) => {
+    const prefix = item.recommendation_type === "sample_external" ? "External sample · "
+      : item.recommendation_type === "exploratory" ? "Explore · " : "";
+    if (originalPdfUrl) return <a key={item.id} href={`${originalPdfUrl}#page=${item.page_number}`}
+      target="_blank" rel="noreferrer">{prefix}{item.text} · Page {item.page_number}</a>;
+    return <button key={item.id} type="button" disabled={busy} onClick={() => onSelect(item.text)}>
+      {prefix}{item.text}
+    </button>;
+  })}</div>;
 }

@@ -1,3 +1,4 @@
+import { observedFetch } from "../services/telemetry";
 import { publicationStatus } from "../utils/publicationStatus";
 import { useState, type FormEvent } from "react";
 
@@ -17,7 +18,7 @@ export default function PaperDiscovery() {
     setBusy(true); setError(""); setResult(null);
     try {
       const params = new URLSearchParams({ query: query.trim(), offset: String(offset), limit: "10" });
-      const response = await fetch(`${base}/api/v1/discovery?${params}`, { credentials: "include" });
+      const response = await observedFetch("discovery", `${base}/api/v1/discovery?${params}`, { credentials: "include" });
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Search is unavailable.");
       setResult(body as SearchResult);

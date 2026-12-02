@@ -1,15 +1,25 @@
-import { ReactNode, useEffect, useState } from "react";
+
+import { ReactNode, lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import AdminPage from "./pages/AdminPage";
+
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import SignupPage from "./pages/SignupPage";
-import PapersPage from "./pages/PapersPage";
-import HomePage from "./pages/HomePage";
-import ResearchPage from "./pages/ResearchPage";
+
+
+
 import DemoEntry from "./pages/DemoEntry";
+import AuthLayout from "./components/AuthLayout";
 import WorkspaceLayout from "./components/WorkspaceLayout";
+
 import { AuthApiError, getCurrentUser, getDemoMode, SignedInUser } from "./services/authApi";
+
+const ResearchStudioPage = lazy(() => import("./pages/ResearchStudioPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+const PapersPage = lazy(() => import("./pages/PapersPage"));
+const HomePage = lazy(() => import("./pages/HomePage"));
+const ResearchPage = lazy(() => import("./pages/ResearchPage"));
+const DesignPreview = lazy(() => import("./pages/DesignPreview"));
 
 function GuestOnly({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SignedInUser | null>(null);
@@ -65,7 +75,7 @@ function WorkspaceRoute({ demoMode }: { demoMode: boolean }) {
   }, [attempt]);
 
   if (status === "expired") return <Navigate to="/login" replace />;
-  if (user) return <WorkspaceLayout user={user} demoMode={demoMode} />;
+  if (user) return <Suspense fallback={<main className="session-check" role="status">Loading your workspace...</main>}><WorkspaceLayout user={user} demoMode={demoMode} /></Suspense>;
   if (status === "error") return <main className="session-check">
     <p>We could not load your workspace. Please make sure the backend is running.</p>
     <button className="primary-button" onClick={() => { setStatus("checking"); setAttempt((value) => value + 1); }}>Try again</button>
@@ -73,7 +83,7 @@ function WorkspaceRoute({ demoMode }: { demoMode: boolean }) {
   return <main className="session-check" role="status">Loading your workspace...</main>;
 }
 
-export default function App() {
+function ConnectedApp() {
   const [demoMode, setDemoMode] = useState<boolean | "checking" | "error">("checking");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -91,18 +101,42 @@ export default function App() {
   </main>;
   return (
     <Routes>
+      {import.meta.env.DEV && <Route path="/__preview" element={<DesignPreview />} />}
       <Route path="/" element={demoMode ? <GuestOnly><DemoEntry /></GuestOnly> : <LandingPage />} />
       <Route path="/login" element={<GuestOnly>{demoMode ? <DemoEntry /> : <LoginPage />}</GuestOnly>} />
       <Route path="/signup" element={<GuestOnly>{demoMode ? <DemoEntry /> : <SignupPage />}</GuestOnly>} />
-      <Route element={<WorkspaceRoute demoMode={demoMode} />}>
+      <Route element={<WorkspaceRoute demoMode={demoMode && import.meta.env.MODE !== "recording"} />}>
         <Route path="/home" element={<HomePage />} />
         <Route path="/research" element={<ResearchPage />} />
+        <Route path="/studio" element={<ResearchStudioPage />} />
         <Route path="/compare" element={<Navigate to="/home" replace />} />
         <Route path="/evaluation" element={<Navigate to="/research" replace />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/papers" element={<PapersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  if (import.meta.env.VITE_FRONTEND_ONLY !== "true") return <ConnectedApp />;
+
+  const demoUrl = import.meta.env.VITE_INTERACTIVE_DEMO_URL;
+  return (
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="*" element={
+        <AuthLayout
+          title="Frontend preview"
+          description="Sign-in, PDF uploads, and research answers require a connected backend."
+          footer="This preview does not collect sign-in details."
+        >
+          {demoUrl && <div className="auth-form">
+            <a className="primary-button" href={demoUrl}>Open interactive demo</a>
+          </div>}
+        </AuthLayout>
+      } />
     </Routes>
   );
 }

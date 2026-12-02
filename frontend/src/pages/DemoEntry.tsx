@@ -13,7 +13,7 @@ export default function DemoEntry() {
     setError("");
     try {
       const { paper_id } = await enterDemo();
-      navigate(`/research?paper=${encodeURIComponent(paper_id)}`, { replace: true });
+      navigate(import.meta.env.MODE === "recording" ? "/home" : `/research?paper=${encodeURIComponent(paper_id)}`, { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The demo could not open.");
     } finally {
@@ -22,7 +22,7 @@ export default function DemoEntry() {
   }
 
   return <AuthLayout title="Demo Mode"
-    description="Explore a published PLOS ONE article with sample AI answers, PDF citations, and sample external research."
+    description="Explore CiteWise with prepared research data."
     footer="Your guest workspace is separate from live CiteWise accounts.">
     <div className="auth-form">
       <button className="primary-button" type="button" onClick={() => void start()} disabled={busy}>
