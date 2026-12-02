@@ -5,9 +5,14 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from math import ceil
 from uuid import uuid4
+from unicodedata import category as unicode_category
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi.routing import APIRoute
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.formparsers import MultiPartException
+from starlette.requests import ClientDisconnect
 from pymongo.errors import DuplicateKeyError
 from starlette.responses import FileResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -26,7 +31,61 @@ from ..services.publication_identity import extract_identity_input, extracted_pa
 from ..services.verification_gates import VerificationReport, document_quality, ready_for_research
 from ..telemetry import event, exception_fields, stage
 
-router = APIRouter(prefix="/api/v1/papers", tags=["papers"])
+_MIB = 1024 * 1024
+
+
+class UploadBodyLimit(MultiPartException):
+    pass
+
+
+class BoundedUploadRequest(Request):
+    def __init__(self, request: Request, max_bytes: int):
+        super().__init__(request.scope, receive=request.receive)
+        self.max_bytes = max_bytes
+
+    async def stream(self):
+        remaining = self.max_bytes
+        try:
+            async for chunk in super().stream():
+                remaining -= len(chunk)
+                if remaining < 0:
+                    # Multipart's error path closes any file it has already spooled.
+                    raise UploadBodyLimit("Upload exceeds the request limit.")
+                yield chunk
+        except ClientDisconnect:
+            raise MultiPartException("Upload was interrupted.") from None
+
+    def form(self):
+        return super().form(max_files=1, max_fields=0)
+
+
+class PaperRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+        if self.methods != {"POST"} or self.path != "/api/v1/papers":
+            return handle
+
+        async def limited_upload(request: Request):
+            file_mib = get_settings().max_pdf_size_mb
+            max_bytes = (file_mib + 1) * _MIB
+            message = f"Upload one PDF no larger than {file_mib} MB."
+            length = request.headers.get("content-length")
+            if length is not None:
+                if not length.isascii() or not length.isdecimal():
+                    raise HTTPException(400, "Invalid upload request size.")
+                if len(length) > 12 or int(length) > max_bytes:
+                    raise HTTPException(413, message)
+            try:
+                return await handle(BoundedUploadRequest(request, max_bytes))
+            except StarletteHTTPException as exc:
+                if isinstance(exc.__context__, UploadBodyLimit):
+                    raise HTTPException(413, message) from None
+                raise
+
+        return limited_upload
+
+
+router = APIRouter(prefix="/api/v1/papers", tags=["papers"], route_class=PaperRoute)
 
 REVIEW_MESSAGE = "We couldn't confidently determine whether this is a research paper. Please check the document or request review."
 REJECTION_MESSAGES = {
@@ -244,7 +303,9 @@ async def upload_paper(
               duration_ms=round((time.perf_counter() - validation_started) * 1000, 2))
         raise HTTPException(403, "This upload origin is not allowed.")
     report.record("H1", "PASS", "authenticated_owner_assigned")
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
+    basename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    filename = "".join(char for char in basename if unicode_category(char) not in {"Cc", "Cf"}).strip()
+    if len(filename) <= 4 or not filename.lower().endswith(".pdf"):
         await reject("H2", "filename_not_pdf", 422, "Choose a PDF file.")
     if file.content_type not in {"application/pdf", "application/octet-stream"}:
         await reject("H2", "unaccepted_media_type", 422, "Choose a PDF file.")
@@ -256,10 +317,10 @@ async def upload_paper(
     # One ingestion at a time keeps the local model and PDF parser within a predictable budget.
     async with upload_lock:
         try:
-            content = await file.read(settings.max_pdf_size_mb * 1024 * 1024 + 1)
+            content = await file.read(settings.max_pdf_size_mb * _MIB + 1)
         finally:
             await file.close()
-        if len(content) > settings.max_pdf_size_mb * 1024 * 1024:
+        if len(content) > settings.max_pdf_size_mb * _MIB:
             await reject("H2", "size_limit_exceeded", 413, f"PDFs must be {settings.max_pdf_size_mb} MB or smaller.")
         if not content.startswith(b"%PDF-"):
             await reject("H2", "invalid_pdf_header", 422, "This file does not contain a valid PDF header.")
@@ -303,7 +364,7 @@ async def upload_paper(
                     if settings.citewise_demo_mode else {"status": "pending", "reason": "Publication identity check pending."})
         paper = {
             "_id": paper_id, "owner_id": user.id,
-            "filename": file.filename.replace("\\", "/").split("/")[-1][:255],
+            "filename": filename[:-4][:251] + filename[-4:],
             "file_hash": sha256(content).hexdigest(), "status": "processing",
             "document_type": outcome.value,
             "storage_provider": storage_provider,
