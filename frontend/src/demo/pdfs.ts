@@ -25,9 +25,9 @@ export const localPdfs: Record<string, {url: string; sha256: string; paper?: Pap
         ],
         "venue": "Behavioral Sciences",
         "abstract": "Background: The impact of social media on adolescent mental health has become a critical area of research as social media usage has surged among youth. Despite extensive research, findings on this relationship remain inconsistent, with various studies reporting both negative and positive effects. This scoping review aims to clarify the multifaceted nature of this relationship by analyzing the recent literature. Objective: This review aims to analyze the current evidence regarding the effects of social media use on adolescent mental health, identify consistent patterns and discrepancies in the findings, identify gaps in our knowledge, and highlight opportunities for further research. Methods: A scoping review was conducted following Arksey and O'Malley's five-stage approach. Searches were performed in PubMed, MEDLINE, Web of Science, and Scopus for articles published between July 2020 and July 2024. Inclusion criteria were systematic reviews, umbrella reviews, narrative reviews, and meta-analyses written in English focusing on youth/adolescents' mental health and social media. The search strategy identified 1005 articles, of which 43 relevant articles survived the reviewer selection process, from which data were extracted and analyzed to inform this review. Results: The majority of studies linked social media use to adverse mental health outcomes, particularly depression and anxiety. However, the relationship was complex, with evidence suggesting that problematic use and passive consumption of social media were most strongly associated with adverse effects. In contrast, some studies highlighted positive aspects, including enhanced social support and reduced isolation. The mental health impact of social media use, specifically during the COVID-19 pandemic, was mixed, with the full range of neutral, negative, and positive effects reported. Conclusions: The nature of social media's impact on adolescent mental health is highly individualistic and influenced by moderating factors. This review supports the notion that social media's effects on adolescent mental health can be context specific and may be shaped by patterns of usage. A focus on longitudinal studies in future research will be useful for us to understand long-term effects and develop targeted interventions in this context. Enhancing digital literacy and creating supportive online environments are essential to maximizing the benefits of social media while mitigating its risks.",
-        "status": "not_verified",
+        "status": "verified_fulltext",
         "source_url": "https://doi.org/10.3390/bs15050574",
-        "source": "Saved Studio publication check"
+        "source": "Bundled publisher PDF masthead"
       }
     }
   },
@@ -60,9 +60,9 @@ export const localPdfs: Record<string, {url: string; sha256: string; paper?: Pap
         ],
         "venue": "Behavioral Sciences",
         "abstract": "This scoping review aimed to investigate the association between depression and social media use among adolescents. The study analyzed 43 papers using five databases to identify articles published from 2012 to August 2022. The results revealed a connection between social media use and depression, as well as other negative outcomes such as anxiety, poor sleep, low self-esteem, and social and appearance anxiety. Surveys were the most used study strategy, with multiple common scales applied to assess depression, social media use, and other factors such as self-esteem and sleep quality. Among the studies, eight reported that females who use social media showed higher depression symptoms than males. This scoping review provides an overview of the current literature on the relationship between social media use and depression among adolescents. The findings emphasize the importance of monitoring social media use and providing support for individuals struggling with depression. However, more research is needed to better understand the factors contributing to this relationship and to develop more standardized assessment methods.",
-        "status": "not_verified",
+        "status": "verified_fulltext",
         "source_url": "https://doi.org/10.3390/bs13060475",
-        "source": "Saved Studio publication check"
+        "source": "Bundled publisher PDF masthead"
       }
     }
   },

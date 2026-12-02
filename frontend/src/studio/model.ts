@@ -355,9 +355,9 @@ export function studioLog(stage: string, state: string, operation: string, reque
 
 const markdownCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
 
-export function manuscriptMarkdown(project: Project, disclosure = "", style: "numeric" | "none" = "numeric", recording = false) {
+export function manuscriptMarkdown(project: Project, disclosure = "", style: "numeric" | "none" = "numeric", recording = false, reviewedRecording = false) {
   const lines = [`# ${project.title.trim() || project.topic.trim() || "Untitled paper"}`];
-  if (recording || project.verification?.status === "incomplete") {
+  if ((recording && !reviewedRecording) || project.verification?.status === "incomplete") {
     lines.push("", "> DRAFT — final evidence verification is incomplete. Review before submission.");
   }
   const tables = (project.tables ?? []).filter(table => table.accepted && table.columns.length >= 2);
