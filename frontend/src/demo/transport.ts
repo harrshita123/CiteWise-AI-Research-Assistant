@@ -4,7 +4,7 @@ import { assistantArtifact, reviewExercise } from "./studioAssistant";
 import type { Paper } from "../services/papersApi";
 import type { AskResult, Conversation, SavedMessage } from "../services/researchApi";
 import type { Recommendation } from "../studio/academicDiscovery";
-import { recordingPreparationKey, type Project, type Source } from "../studio/model";
+import { createOutline, recordingPreparationKey, type Project, type Source } from "../studio/model";
 import type { OrchestraRun } from "../studio/orchestraApi";
 import { asset, demoUser, fixtures, read, record, store, topicKey, type StoredRun } from "./localState";
 import questions from "./questions.json";
@@ -600,7 +600,9 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     }
     return json(run);
   }
-  if (!fixture || changedDirection || !["manuscript", "section_action", "verify_manuscript"].includes(body.task)) return error(unsupported);
+  if (!["manuscript", "section_action", "verify_manuscript"].includes(body.task)) return error(unsupported);
+  if (!fixture) return error("This project has no matching prepared manuscript. Open a supported research topic or reference paper in Research Studio.");
+  if (changedDirection) return error("The research brief differs from the prepared manuscript. Review the topic, paper type and direction in Understand.");
   if (body.version !== current.version) return error("Save the current project before replaying.", 409);
   const colliding = state.runs.find(item => item.projectId === child && item.run.status === "running");
   if (colliding) return json(colliding.run);
@@ -612,15 +614,28 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     if (target?.body.trim() && target.body !== original?.body)
       return error("Confirm replacement before restoring the prepared section.", 409);
   }
-  const planned = project.sections.filter(section => (body.task === "manuscript" ? !section.body.trim()
+  const writing = body.task === "manuscript";
+  if (writing) {
+    const missing = missingManuscriptSources(manuscriptSources(fixture.project), project);
+    if (missing.length) return error(`In Research, approve the required prepared sources: ${missing.map(item => item.title).join("; ")}.`, 409);
+  }
+  // Older saved projects can reach Write with only empty placeholders after approving the sources.
+  const restoreOutline = writing && project.sections.every(section =>
+    !section.title.trim() && !section.body.trim() && !section.generated &&
+    !project.sectionHistory?.[section.id]?.length && !project.claims.some(claim => claim.sectionId === section.id));
+  const headings = restoreOutline ? fixture.project.sections.map(section => section.title) : undefined;
+  const sections = headings ? createOutline({ ...project, preparedOutline: headings }) : project.sections;
+  const planned = sections.filter(section => (writing ? !section.body.trim()
     : body.task === "section_action" ? section.id === body.section_id : section.body.trim())
     && fixture.project.sections.some(row => row.title === section.title && row.body.trim()));
   const order = (title: string) => /^references$/i.test(title) ? 3 : /^keywords$/i.test(title) ? 2 : /^abstract$/i.test(title) ? 1 : 0;
-  const sectionIds = (body.task === "manuscript" ? planned.sort((a, b) => order(a.title) - order(b.title)) : planned).map(row => row.id);
-  if (!sectionIds.length) return error(unsupported);
-  if (body.task === "manuscript") {
-    const missing = missingManuscriptSources(manuscriptSources(fixture.project), project);
-    if (missing.length) return error(`In Research, approve the required prepared sources: ${missing.map(item => item.title).join("; ")}.`, 409);
+  const sectionIds = (writing ? planned.sort((a, b) => order(a.title) - order(b.title)) : planned).map(row => row.id);
+  if (!sectionIds.length) return writing
+    ? error("No empty sections match the prepared outline. In Research tools, add the missing suggested sections before starting again.")
+    : error(unsupported);
+  if (headings) {
+    Object.assign(project, { sections, preparedOutline: headings, current: sections[0]?.id ?? "", updated: stamp() });
+    current.version += 1;
   }
   const run: OrchestraRun = { id: crypto.randomUUID(), project_version:current.version, task:body.task, action:body.action,
     section_id:body.section_id, status:"running", cursor:0, stages:sectionIds.map(() => "section"), stage_sections:sectionIds,
