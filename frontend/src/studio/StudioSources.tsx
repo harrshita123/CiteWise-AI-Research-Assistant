@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { listPapers, paperFileUrl, type Paper } from "../services/papersApi";
+import { sameSource } from "./academicDiscovery";
 import { fullTextNote, safeUrl, studioLog, type Project, type Source } from "./model";
 
 export function librarySource(paper: Paper): Source {
@@ -9,6 +10,9 @@ export function librarySource(paper: Paper): Source {
     date: identity?.year?.toString() ?? "", url: safeUrl(identity?.source_url ?? ""),
     doi: identity?.doi, venue: identity?.venue, abstract: identity?.abstract,
     identity: identity?.status?.replaceAll("_", " ") ?? "Not checked", provenance: "Library", paperId: paper.id,
+    registryId: identity?.arxiv_id ? `arxiv:${identity.arxiv_id}` : identity?.pmid ? `pmid:${identity.pmid}`
+      : identity?.pmcid ? `pmc:${identity.pmcid}` : undefined,
+    access: "library", fullTextStatus: paper.status === "ready" ? "evidence_indexed" : undefined,
   };
 }
 
@@ -76,7 +80,7 @@ export function SourceWorkspace({ project, update, papers, approveOnly = false }
     return [source.title, source.authors, source.date].join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
   function add(source: Source) {
-    if (project.candidates.some(item => item.id === source.id || (source.url && source.url === item.url))) return;
+    if (project.candidates.some(item => sameSource(item, source) || (source.url && source.url === item.url))) return;
     update({ candidates: [...project.candidates, source] });
   }
   function addManual(event: FormEvent<HTMLFormElement>) {
@@ -107,7 +111,7 @@ export function SourceWorkspace({ project, update, papers, approveOnly = false }
         <button className="studio-button secondary" type="submit">Search</button>
       </form>
       {searched && (matches.length ? <div className="studio-results">{matches.map(paper => <SourceCard key={paper.id} source={librarySource(paper)}>
-        <button type="button" className="studio-button secondary" disabled={project.candidates.some(source => source.id === paper.id)} onClick={() => add(librarySource(paper))}>Add to review</button>
+        <button type="button" className="studio-button secondary" disabled={project.candidates.some(source => sameSource(source, librarySource(paper)))} onClick={() => add(librarySource(paper))}>Add to review</button>
       </SourceCard>)}</div> : <p role="status">No matching library papers.</p>)}
       <button className="studio-button secondary" type="button" onClick={() => setShowManual(value => !value)}>{showManual ? "Hide source form" : "Add a source by URL"}</button>
       {showManual && <form className="studio-stack studio-item" onSubmit={addManual}>

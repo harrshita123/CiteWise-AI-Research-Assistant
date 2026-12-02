@@ -341,3 +341,10 @@ span.studio-grow { flex-basis: 0; }
 .studio-confidence-issue { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--studio-edge); border-radius: 8px; }
 .studio-section-evidence { padding: 12px 14px; border: 1px solid var(--studio-edge); border-radius: 10px; background: var(--studio-raised); }
 .studio-section-evidence p { margin: 0; }
+
+
+.studio-home-lists { grid-template-columns: minmax(0, 1fr); }
+.studio-saved-references > p { margin-block: .6rem; }
+.studio-saved-references ul { list-style: none; margin: 0; padding: 0; }
+.studio-saved-references li { display: grid; gap: .35rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.studio-saved-references .studio-actions { flex-wrap: wrap; }

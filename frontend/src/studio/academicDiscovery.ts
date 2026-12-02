@@ -43,8 +43,29 @@ export function recommendationSource(record: Recommendation): Source {
   };
 }
 
+function doiKey(value?: string | null) {
+  const doi = value?.trim().toLowerCase().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/, "");
+  return doi?.startsWith("10.") ? doi : undefined;
+}
+
+function registryKey(value?: string) {
+  return value?.trim().toLowerCase()
+    .replace(/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\//, "arxiv:")
+    .replace(/^https?:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/, "pmid:$1")
+    .replace(/^(arxiv:[\d.]+)(?:v\d+)?(?:\.pdf)?$/, "$1");
+}
+
 export function sameSource(first: Source, second: Source) {
-  return first.id === second.id || Boolean(first.doi && second.doi && first.doi.toLowerCase() === second.doi.toLowerCase());
+  const a = doiKey(first.doi) ?? doiKey(first.url);
+  const b = doiKey(second.doi) ?? doiKey(second.url);
+  const identifiers = (source: Source) => [source.registryId, source.url].map(registryKey)
+    .filter((id): id is string => Boolean(id && /^(?:arxiv|pmid|pmc|openalex):/.test(id)));
+  return first.id === second.id || Boolean(first.paperId && first.paperId === second.paperId) ||
+    Boolean(a && a === b) || identifiers(first).some(id => identifiers(second).includes(id));
+}
+
+export function savedReferenceKey(source: Source) {
+  return doiKey(source.doi) ?? doiKey(source.url) ?? registryKey(source.registryId) ?? source.paperId ?? source.id;
 }
 
 export function stageReferenceSources(project: Project, reference: Source, records: Recommendation[]): Partial<Project> {

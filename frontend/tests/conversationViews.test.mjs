@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { conversationViews } from "../src/utils/conversationViews.js";
+import { conversationViews, sidebarConversationViews } from "../src/utils/conversationViews.js";
 
 const chat = (id, paper_id, updated_at, pinned = false) => ({
   id, paper_id, paper_filename: "same-name.pdf", title: id, updated_at, pinned, saved: true, messages: [],
@@ -93,4 +93,22 @@ test("PDF folders include ready documents without conversations", () => {
   assert.deepEqual([...views.folders.keys()], ["pdf-empty", "pdf-used"]);
   assert.equal(views.folders.get("pdf-empty").length, 0);
   assert.equal(views.folders.get("pdf-used").length, 1);
+});
+
+test("the sidebar assigns each conversation to one visible group without dropping older chats", () => {
+  const records = [
+    chat("pinned", "paper", "2026-01-10T00:00:00Z", true),
+    chat("saved", "paper", "2026-01-09T00:00:00Z"),
+    ...Array.from({ length: 6 }, (_, index) => ({
+      ...chat(`recent-${index}`, "paper", `2026-01-0${8 - index}T00:00:00Z`), saved: false,
+    })),
+  ];
+  const { pinned, saved, folders, recents } = sidebarConversationViews(records);
+  assert.equal(pinned.length, 1);
+  assert.equal(saved.length, 1);
+  assert.equal(recents.length, 5);
+  assert.equal(folders.get("paper").length, 1);
+  const allIds = [...pinned, ...saved, ...recents, ...[...folders.values()].flat()].map(item => item.id);
+  assert.equal(new Set(allIds).size, records.length);
+  assert.equal(allIds.length, records.length);
 });

@@ -7,3 +7,5 @@ export declare function conversationViews(conversations: Conversation[], papers?
   folders: Map<string, Conversation[]>;
   recents: Conversation[];
 };
+
+export declare const sidebarConversationViews: typeof conversationViews;

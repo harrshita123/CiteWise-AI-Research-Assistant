@@ -160,11 +160,11 @@ export function Outline({ project, update }: { project: Project; update: Update 
 }
 
 
-export function StudioResearch({ project, update, papers, onWrite, accountReady, syncProject, refreshLibrary }: {
-  project: Project; update: Update; papers: Paper[]; onWrite: (patch?: Partial<Project>) => void; accountReady: boolean;
+export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary }: {
+  project: Project; update: Update; papers: Paper[]; libraryState: string; onWrite: (patch?: Partial<Project>) => void; accountReady: boolean;
   syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void;
 }) {
-  const research = useResearchPreparation({ project, update, accountReady, syncProject });
+  const research = useResearchPreparation({ project, update, papers, libraryState, accountReady, syncProject });
   const [recoveringEvidence, setRecoveringEvidence] = useState(false);
   const [recheck, setRecheck] = useState<Record<string, string>>({});
   const pending = project.candidates.filter(source =>

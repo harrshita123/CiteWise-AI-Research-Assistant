@@ -10,3 +10,17 @@ export function conversationViews(conversations, papers = []) {
   }
   return { saved: recents.filter((item) => item.saved === true), pinned: recents.filter((item) => item.pinned === true), folders, recents };
 }
+
+
+// Keep the independent groupings available to other consumers. The sidebar gives each
+// conversation a single home, with older unsaved conversations filed under their PDFs.
+export function sidebarConversationViews(conversations, papers = []) {
+  const views = conversationViews(conversations, papers);
+  const pinned = views.pinned;
+  const saved = views.saved.filter(item => !item.pinned);
+  const recents = views.recents.filter(item => !item.pinned && !item.saved).slice(0, 5);
+  const displayed = new Set([...pinned, ...saved, ...recents].map(item => item.id));
+  const folders = new Map([...views.folders].map(([id, items]) =>
+    [id, items.filter(item => !displayed.has(item.id))]));
+  return { pinned, saved, recents, folders };
+}
