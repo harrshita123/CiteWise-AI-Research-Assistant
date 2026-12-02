@@ -20,6 +20,7 @@ class AuthAudit(unittest.TestCase):
         self.client = TestClient(app, base_url="https://testserver")
         self.addCleanup(self.client.close)
         self.users = Mock(
+            auth_throttle=Mock(admit=AsyncMock(return_value=True)),
             create_password_user=AsyncMock(side_effect=self.create_account),
             find_by_email=AsyncMock(side_effect=lambda email: self.user if email == self.user["email"] and
                                        "password_hash" in self.user else None),
@@ -77,6 +78,20 @@ class AuthAudit(unittest.TestCase):
         reply = self.client.post("/api/v1/auth/signup", json={"name": " ", "email": "wrong", "password": "short"})
         self.assertEqual(reply.status_code, 422)
         self.users.create_password_user.assert_not_awaited()
+
+    def test_throttled_sensitive_routes_skip_credential_and_account_work(self):
+        self.users.auth_throttle.admit.return_value = False
+        with patch("app.routers.auth.hash_password") as hash_password, patch(
+                "app.routers.auth.verify_google_credential", new=AsyncMock()) as google:
+            for route, body in (("signup", self.payload), ("login", self.payload),
+                                ("google", {"credential": "fixture-google-credential"})):
+                response = self.client.post("/api/v1/auth/" + route, json=body)
+                self.assertEqual(response.status_code, 429, route)
+                self.assertNotIn(self.payload["email"], response.text)
+            hash_password.assert_not_called()
+            google.assert_not_awaited()
+            self.users.create_password_user.assert_not_awaited()
+            self.users.find_by_email.assert_not_awaited()
 
     def test_saved_project_lookup_requires_the_authenticated_owner(self):
         project_id = "21a1e84f-ecb5-4207-9bbe-47f239454890"

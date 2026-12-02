@@ -9,7 +9,7 @@ export CITEWISE_DEMO_MODE=false STUDIO_OLLAMA_ENABLED=false STUDIO_GROQ_ENABLED=
 export OPENROUTER_API_KEY='' TAVILY_API_KEY=''
 export PYTHONPATH=.:tests:../audit
 python_bin="${AUDIT_PYTHON:-python3}"
-"$python_bin" -m unittest -v test_auth
+"$python_bin" -m unittest -v test_auth test_auth_throttle
 SESSION_COOKIE_SECURE=false "$python_bin" -m unittest -v test_papers.PdfProcessingTests \
   test_papers.PaperApiTests test_papers.PaperRepositoryTests test_dependencies test_research \
   test_openrouter_answers test_answer_quality test_claim_verification test_evidence_acquisition \

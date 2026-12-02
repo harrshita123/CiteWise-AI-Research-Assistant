@@ -114,7 +114,8 @@ class OperationalLoggingTests(unittest.TestCase):
                             jwt_secret="j" * 40, google_client_id="fixture.apps.googleusercontent.com",
                             cloudinary_cloud_name="fixture", cloudinary_api_key="fixture",
                             cloudinary_api_secret="fixture", citewise_demo_mode=False)
-        users = Mock(find_by_email=AsyncMock(return_value=None))
+        users = Mock(find_by_email=AsyncMock(return_value=None),
+                     auth_throttle=Mock(admit=AsyncMock(return_value=True)))
         app.dependency_overrides[get_settings] = lambda: settings
         app.dependency_overrides[get_user_repository] = lambda: users
         with TestClient(app) as client, self.assertLogs("uvicorn.error", level="INFO") as logs:

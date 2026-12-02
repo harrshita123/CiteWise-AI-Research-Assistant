@@ -1,4 +1,4 @@
-import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 from uuid import uuid4
@@ -10,6 +10,7 @@ from ..config import Settings, get_settings
 from ..dependencies import get_current_user, get_user_repository, to_user_response
 from ..models import AuthenticationResponse, GoogleCredentialRequest, LoginRequest, SignupRequest, UserResponse
 from ..repositories.users import UserRepository
+from ..services.auth_throttle import auth_limits, auth_slots, enforce_auth_limit
 from ..services.demo_research import CASES, SAMPLE_FILENAME, SAMPLE_IDENTITY, SAMPLE_PDF, SAMPLE_SHA256, sample_source
 from ..services.document_classification import DocumentType, classify_document
 from ..services.publication_identity import extract_identity_input, extracted_paper_metadata
@@ -25,6 +26,15 @@ from ..security import (
 from ..telemetry import event, stage
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+
+
+@asynccontextmanager
+async def auth_work_slot(scope: str = "password"):
+    slots = auth_slots(scope, auth_limits().concurrent)
+    if slots.locked():
+        raise HTTPException(429, "Authentication is busy. Please try again shortly.", headers={"Retry-After": "2"})
+    async with slots:
+        yield
 
 
 def require_live_auth(settings: Settings = Depends(get_settings)) -> None:
@@ -45,6 +55,7 @@ async def start_demo(request: Request, response: Response, settings: Settings = 
     origin = request.headers.get("origin")
     if origin and origin not in settings.cors_origins:
         raise HTTPException(403, "This request origin is not allowed.")
+    await enforce_auth_limit(request, users.auth_throttle, settings.session_signing_secret, "demo")
     lock = request.app.state.upload_lock
     if lock.locked():
         raise HTTPException(503, "The demo is preparing a workspace. Try again shortly.")
@@ -106,17 +117,20 @@ def set_session_cookie(response: Response, user_id: str, settings: Settings) -> 
              dependencies=[Depends(require_live_auth)])
 async def signup(
     payload: SignupRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     user_repository: UserRepository = Depends(get_user_repository),
 ) -> AuthenticationResponse:
-    encoded_password = await asyncio.to_thread(hash_password, payload.password.get_secret_value())
+    await enforce_auth_limit(request, user_repository.auth_throttle, settings.session_signing_secret, "signup")
+    async with auth_work_slot():
+        encoded_password = await run_in_threadpool(hash_password, payload.password.get_secret_value())
     user = await user_repository.create_password_user(payload.name, str(payload.email), encoded_password)
 
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists.",
+            detail="Registration could not be completed. Try signing in or use another email.",
         )
 
     set_session_cookie(response, str(user["_id"]), settings)
@@ -126,18 +140,17 @@ async def signup(
 @router.post("/login", response_model=AuthenticationResponse, dependencies=[Depends(require_live_auth)])
 async def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     user_repository: UserRepository = Depends(get_user_repository),
 ) -> AuthenticationResponse:
+    await enforce_auth_limit(request, user_repository.auth_throttle, settings.session_signing_secret, "login", str(payload.email))
     with stage("auth_database", operation="account_lookup"):
         user = await user_repository.find_by_email(str(payload.email))
     stored_hash = user.get("password_hash") if user else dummy_password_hash
-    password_matches = await asyncio.to_thread(
-        verify_password,
-        payload.password.get_secret_value(),
-        stored_hash,
-    )
+    async with auth_work_slot():
+        password_matches = await run_in_threadpool(verify_password, payload.password.get_secret_value(), stored_hash)
 
     if user is None or not user.get("password_hash") or not password_matches:
         raise HTTPException(
@@ -152,12 +165,15 @@ async def login(
 @router.post("/google", response_model=AuthenticationResponse, dependencies=[Depends(require_live_auth)])
 async def sign_in_with_google(
     payload: GoogleCredentialRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     user_repository: UserRepository = Depends(get_user_repository),
 ) -> AuthenticationResponse:
-    with stage("google_credential_check"):
-        profile = await verify_google_credential(payload.credential)
+    await enforce_auth_limit(request, user_repository.auth_throttle, settings.session_signing_secret, "google")
+    async with auth_work_slot("google"):
+        with stage("google_credential_check"):
+            profile = await verify_google_credential(payload.credential)
     with stage("auth_database", operation="google_account_write"):
         user = await user_repository.upsert_google_user(profile)
     set_session_cookie(response, str(user["_id"]), settings)
