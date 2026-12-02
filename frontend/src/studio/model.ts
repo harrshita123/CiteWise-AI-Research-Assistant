@@ -375,7 +375,7 @@ export function manuscriptMarkdown(project: Project, disclosure = "", style: "nu
       const markers = new Map<number, Set<string>>();
       for (const claim of project.claims) {
         if (claim.sectionId !== section.id || !claim.passageId || !claim.text ||
-            !["Supported", "Partially supported"].includes(claim.status) ||
+            claim.status !== "Supported" ||
             !project.references?.some(ref => ref.sourceId === claim.sourceId && ref.verified) ||
             !approved.some(source => source.id === claim.sourceId)) continue;
         const start = section.body.indexOf(claim.text);

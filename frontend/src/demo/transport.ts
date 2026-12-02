@@ -1,3 +1,4 @@
+import { assistantArtifact, reviewExercise } from "./studioAssistant";
 /** Local HTTP-contract adapter for the unmodified CiteWise screens. */
 import type { Paper } from "../services/papersApi";
 import type { AskResult, Conversation, SavedMessage } from "../services/researchApi";
@@ -134,6 +135,7 @@ function replayPreview(entry: StoredRun, project: Project, source: Project): Orc
   const { run } = entry;
   const sectionId = entry.sectionIds[entry.applied];
   if (run.status !== "running" || run.task !== "manuscript" || !sectionId) return run;
+  if (entry.preparing) return { ...run, recording_context: true };
   const { target, fixture } = fixtureSection(source, project, sectionId);
   if (!fixture || target?.body.trim()) return run;
   const elapsed = Date.now() - entry.started;
@@ -145,7 +147,14 @@ function replayPreview(entry: StoredRun, project: Project, source: Project): Orc
 
 function replayStep(entry: StoredRun, saved: { project: Project; version: number }, source: Project, skip = false) {
   const run = entry.run;
+  if (run.status === "running" && entry.preparing && !skip) {
+    if (Date.now() - entry.started < 350) return false;
+    entry.preparing = false;
+    entry.started = Date.now();
+    return true;
+  }
   if (run.status !== "running" || (!skip && Date.now() - entry.started < (run.task === "manuscript" ? SECTION_REPLAY_MS : 450))) return false;
+  entry.preparing = false;
   const project = saved.project;
   if (run.task === "manuscript" && !source.approved.every(id => project.approved.includes(id))) {
     Object.assign(run, { status: "failed", reason: "research_context_changed", updated: stamp() });
@@ -342,6 +351,26 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       chunks: chunks.slice(offset, offset + Number(url.searchParams.get("chunk_limit") ?? 10)) });
   }
   if (area === "discovery") {
+    if (method === "GET") {
+      const query = topicKey(url.searchParams.get("query") ?? "");
+      const authorOnly = query.startsWith("author:");
+      const terms = query.replace(/^author:\s*/, "").split(/\s+/).filter(Boolean);
+      const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
+      const limit = 10;
+      const found = paperRows(data).flatMap(paper => {
+        const identity = paper.publication_identity;
+        if (!identity?.title || !identity.source_url || !terms.length) return [];
+        const authors = (identity.authors ?? []).join(" ");
+        const searchable = authorOnly ? authors : [identity.title, authors, identity.doi, identity.abstract].filter(Boolean).join(" ");
+        if (!terms.every(term => topicKey(searchable).includes(term))) return [];
+        return [{ id: paper.id, title: identity.title, authors: identity.authors ?? [], year: identity.year ?? null,
+          venue: identity.venue, doi: identity.doi, landing_url: identity.source_url, pdf_url: localPdfs[paper.id]?.url ?? null,
+          status: identity.status, sources: ["Prepared publication record"],
+          status_note: paper.chunk_count ? "Prepared evidence available" : "Publication metadata available" }];
+      });
+      const unique = [...new Map(found.map(row => [row.doi ?? row.id, row])).values()];
+      return json({ results: unique.slice(offset, offset + limit), provider_errors: {}, offset, limit, has_more: offset + limit < unique.length });
+    }
     const body = await getBody(options);
     const fixture = data.find(item => topicKey(item.project.topic) === topicKey(String(body.topic ?? "")));
     return json({ results: fixture && (body.page ?? 1) === 1 ? fixture.project.candidates.map(recommendation) : [],
@@ -357,6 +386,15 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
         return record(project, 1);
       });
       state.scenario = Object.fromEntries(data.map(item => [item.project.id, item.kind])); store(state);
+    }
+    if (!state.reviewExerciseInstalled) {
+      const item = data.find(row => row.kind === "social")!;
+      const project = reviewExercise(item.project);
+      project.recordingPreparation = { key: recordingPreparationKey(project), data: preparedResearch(item, project) };
+      state.projects.push(record(project, 1));
+      state.scenario[project.id] = item.kind;
+      state.reviewExerciseInstalled = true;
+      store(state);
     }
     const offset = Number(url.searchParams.get("offset") ?? 0);
     return json(state.projects.slice(offset, offset + Number(url.searchParams.get("limit") ?? 25)));
@@ -467,7 +505,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     }
     const formats: Record<string, string> = { pdf:"manuscript.pdf",docx:"manuscript.docx",latex:"manuscript.tex",bibtex:"references.bib",archive:"manuscript-source.zip" };
     if (!formats[body.format]) return error(unsupported);
-    const response = await fetch(`/demo/${fixture.kind}${hasPreparedFigure ? "-with-figure" : ""}-${formats[body.format]}`);
+    const response = await fetch(`/demo/${fixture.kind}${hasPreparedFigure ? "-with-figure" : ""}-${formats[body.format]}?edition=4`);
     if (!response.ok) return error("The saved export is unavailable.", 404);
     return new Response(await response.arrayBuffer(), { headers: {
       "Content-Type": response.headers.get("Content-Type") ?? "application/octet-stream",
@@ -489,6 +527,13 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       }
       entry.run.decision = body.decision;
       entry.run.status = "completed";
+      store(state);
+      return json(entry.run);
+    }
+    if (mutate === "review" && entry.run.task === "refine" && method === "POST") {
+      if (entry.run.status !== "awaiting_review" || body.version !== current.version ||
+        !["accepted", "rejected"].includes(body.decision)) return error("The preview changed. Open a new preview.", 409);
+      Object.assign(entry.run, { decision: body.decision, status: "completed", updated: stamp() });
       store(state);
       return json(entry.run);
     }
@@ -529,6 +574,22 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     store(state);
     return json(run, 202);
   }
+  if (fixture && ["assist", "refine"].includes(body.task)) {
+    if (body.version !== current.version) return error("Save the current section before asking the assistant.", 409);
+    const section = project.sections.find(row => row.id === body.section_id);
+    if (!section) return error("Choose a section in the manuscript.");
+    const artifact = assistantArtifact(fixture.kind, fixture.project, project, section, body.recording_action,
+      body.instructions ?? "", body.recording_selection ?? "");
+    if (typeof artifact === "string") return error(artifact);
+    const run: OrchestraRun = { id: crypto.randomUUID(), task: body.task, section_id: section.id, project_version: current.version,
+      status: body.task === "refine" ? "awaiting_review" : "completed", cursor: 1, stages: [body.task],
+      expected_dispatches: 0, dispatches: 0, reserved_tokens: 0, created: stamp(), artifacts: [artifact] };
+    if (body.task === "refine") {
+      state.runs.push({ run, projectId: child, scenario: fixture.kind, applied: 0, sectionIds: [], started: Date.now() });
+      store(state);
+    }
+    return json(run);
+  }
   if (!fixture || changedDirection || !["manuscript", "section_action", "verify_manuscript"].includes(body.task)) return error(unsupported);
   if (body.version !== current.version) return error("Save the current project before replaying.", 409);
   const colliding = state.runs.find(item => item.projectId === child && item.run.status === "running");
@@ -552,6 +613,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   const run: OrchestraRun = { id: crypto.randomUUID(), project_version:current.version, task:body.task, action:body.action,
     section_id:body.section_id, status:"running", cursor:0, stages:sectionIds.map(() => "section"), stage_sections:sectionIds,
     expected_dispatches:0, dispatches:0, reserved_tokens:0, created:stamp(), updated:stamp() };
-  state.runs.push({ run, projectId: child, scenario:fixture.kind, applied:0, sectionIds, started:Date.now() }); store(state);
-  return json(run, 202);
+  state.runs.push({ run, projectId: child, scenario:fixture.kind, applied:0, sectionIds, started:Date.now(),
+    preparing: body.task === "manuscript" }); store(state);
+  return json(body.task === "manuscript" ? { ...run, recording_context: true } : run, 202);
 }

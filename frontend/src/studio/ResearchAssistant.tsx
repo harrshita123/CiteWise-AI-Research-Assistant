@@ -2,25 +2,37 @@ import { useEffect, useRef, useState } from "react";
 import { snapshot, type Claim, type Project } from "./model";
 import { orchestraRun, performRunAction, startOrchestra, type OrchestraArtifact, type OrchestraRun } from "./orchestraApi";
 import { friendlyReasons } from "./ManuscriptGenerator";
+import WorkspaceIcon from "../components/WorkspaceIcon";
+import SectionEvidenceSearch from "./SectionEvidenceSearch";
 
-type Action = { label: string; task: "refine" | "assist"; instructions: string; needsSelection?: boolean };
+const recording = import.meta.env.MODE === "recording";
+
+type Action = { id: string; icon: React.ComponentProps<typeof WorkspaceIcon>["name"]; label: string; task: "refine" | "assist"; instructions: string; needsSelection?: boolean };
 const actions: Action[] = [
-  { label: "Improve writing", task: "refine", instructions: "Improve clarity, flow and academic tone without changing the meaning or adding claims." },
-  { label: "Expand section", task: "refine", instructions: "Expand this section with more detail that the evidence supports." },
-  { label: "Rewrite section", task: "refine", instructions: "Rewrite this section so it is clearer and more concise." },
-  { label: "Explain selected text", task: "assist", instructions: "Explain the selected text for the author.", needsSelection: true },
-  { label: "Compare studies", task: "assist", instructions: "Compare how the studies differ in methods, data, populations and findings." },
-  { label: "Identify missing information", task: "assist", instructions: "Identify what evidence or information is still missing from this section." },
+  { id: "improve", icon: "edit", label: "Improve writing", task: "refine", instructions: "Improve clarity, flow and academic tone without changing the meaning or adding claims." },
+  { id: "expand", icon: "plus", label: "Expand section", task: "refine", instructions: "Expand this section with more detail that the evidence supports." },
+  { id: "rewrite", icon: "refresh", label: "Rewrite section", task: "refine", instructions: "Rewrite this section so it is clearer and more concise." },
+  { id: "explain", icon: "file", label: "Explain selected text", task: "assist", instructions: "Explain the selected text for the author.", needsSelection: true },
+  { id: "compare", icon: "compare", label: "Compare studies", task: "assist", instructions: "Compare how the studies differ in methods, data, populations and findings." },
+  { id: "missing", icon: "warning", label: "Identify missing information", task: "assist", instructions: "Identify what evidence or information is still missing from this section." },
 ];
 
-type Result = { run: OrchestraRun; artifact: OrchestraArtifact; action: string; sectionId: string };
+const questionAction = (instructions: string): Action => ({ id: "question", icon: "search", label: "Source question", task: "assist", instructions });
 
-export default function ResearchAssistant({ project, sectionId, selection, update, accountReady, generating, syncProject, onResearch }: {
+type Result = { base: string; run: OrchestraRun; artifact: OrchestraArtifact; action: string; sectionId: string };
+
+export default function ResearchAssistant({ project, sectionId, selection, update, accountReady, generating, syncProject, onResearch, onSectionAction, onRestore }: {
   project: Project; sectionId?: string; selection: string; update: (patch: Partial<Project>) => void; accountReady: boolean;
   generating: boolean; syncProject: (project: Project) => Promise<number>; onResearch: () => void;
+  onSectionAction: (sectionId: string, action: "expand" | "regenerate" | "review") => void;
+  onRestore: (sectionId: string) => void;
 }) {
   const [question, setQuestion] = useState("");
-  const [running, setRunning] = useState<{ run: OrchestraRun; action: string; sectionId: string }>();
+  const [starting, setStarting] = useState(false);
+  const inFlight = useRef(false);
+  const [searchingSection, setSearchingSection] = useState("");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [running, setRunning] = useState<{ base: string; run: OrchestraRun; action: string; sectionId: string }>();
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState("");
   const latest = useRef(project);
@@ -38,7 +50,7 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
         if (stopped) return;
         if (["awaiting_review", "completed"].includes(next.status)) {
           const artifact = next.artifacts?.at(-1);
-          if (artifact) setResult({ run: next, artifact, action: running!.action, sectionId: running!.sectionId });
+          if (artifact) setResult({ ...running!, run: next, artifact });
           setRunning(undefined);
           return;
         }
@@ -56,18 +68,33 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [project.id, running]);
 
-  async function ask(action: Action | { label: string; task: "assist"; instructions: string }) {
-    if (!section || running) return;
+  useEffect(() => {
+    // Suggested prompts load only when the prepared assistant is first opened.
+    if (recording) void import("../demo/studioAssistant").then(module => setSuggestions(module.recordingQuestions));
+  }, []);
+
+  async function ask(action: Action) {
+    if (!section || running || inFlight.current) return;
+    inFlight.current = true;
+    setStarting(true);
     setError("");
     setResult(undefined);
     try {
       const version = await syncProject(latest.current);
-      const selected = selection && section.body.includes(selection) ? `\nSelected text: "${selection.slice(0, 600)}"` : "";
+      const excerpt = selection && section.body.includes(selection) ? selection.slice(0, 600) : "";
+      const selected = excerpt ? `\nSelected text: "${excerpt}"` : "";
       const run = await startOrchestra(project.id, { version, task: action.task, section_id: section.id,
-        instructions: (action.instructions + selected).slice(0, 900), venue: "article" });
-      setRunning({ run, action: action.label, sectionId: section.id });
+        instructions: (recording ? action.instructions : action.instructions + selected).slice(0, 900), venue: "article",
+        ...(recording && { recording_action: action.id, recording_selection: excerpt }) });
+      const details = { base: section.body, run, action: action.label, sectionId: section.id };
+      const artifact = run.artifacts?.at(-1);
+      if (artifact && ["completed", "awaiting_review"].includes(run.status)) setResult({ ...details, artifact });
+      else setRunning(details);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The assistant could not start.");
+    } finally {
+      inFlight.current = false;
+      setStarting(false);
     }
   }
 
@@ -82,69 +109,122 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
     });
   }
 
-  async function insert(replace: boolean) {
-    if (!result) return;
-    const current = latest.current;
-    const target = current.sections.find(item => item.id === result.sectionId);
-    const text = result.artifact.data.text?.trim();
-    if (!target || !text) return;
+  async function decide(accept: boolean, append = false) {
+    if (!result || inFlight.current) return;
+    if (!accept && !recording) { setResult(undefined); return; }
+    inFlight.current = true;
+    setStarting(true);
     try {
-      await performRunAction(current.id, result.run.id, "review", { version: await syncProject(current), decision: "accepted" });
-    } catch { /* The draft can still be inserted; the run record is only an audit trail. */ }
-    const fresh = latest.current;
-    const body = replace ? text : [target.body.trim(), text].filter(Boolean).join("\n\n");
-    update({
-      versions: [snapshot(fresh), ...fresh.versions].slice(0, 30),
-      sections: fresh.sections.map(item => item.id === target.id ? { ...item, body,
-        generated: { runId: result.run.id, state: "pending_verification" } } : item),
-      claims: [...fresh.claims.filter(claim => !replace || claim.sectionId !== target.id), ...claimsFor(result.artifact, target.id)],
-      verification: fresh.verification && { ...fresh.verification, status: "incomplete" },
-    });
-    setResult(undefined);
+      const current = latest.current;
+      const target = current.sections.find(item => item.id === result.sectionId);
+      const text = result.artifact.data.text?.trim();
+      const prepared = result.artifact.data.recording_claims;
+      if (!target || !text) return;
+      const validate = (project: Project) => {
+        if (accept && (project.sections.find(row => row.id === target.id)?.body !== result.base ||
+          prepared?.some(row => row.sourceId && !project.approved.includes(row.sourceId))))
+          throw new Error("The section or its sources changed. Open a new preview before applying changes.");
+      };
+      validate(current);
+      const version = await syncProject(current);
+      validate(latest.current);
+      await performRunAction(current.id, result.run.id, "review", { version, decision: accept ? "accepted" : "rejected" });
+      if (accept) {
+        const fresh = latest.current;
+        validate(fresh);
+        update({
+          versions: [snapshot(fresh), ...fresh.versions].slice(0, 30),
+          sectionHistory: { ...fresh.sectionHistory, [target.id]: [...(fresh.sectionHistory?.[target.id] ?? []),
+            { runId: result.run.id, body: target.body, generated: target.generated, claims: fresh.claims.filter(row => row.sectionId === target.id) }] },
+          sections: fresh.sections.map(item => item.id === target.id ? { ...item,
+            body: append ? [target.body.trim(), text].filter(Boolean).join("\n\n") : text,
+            generated: prepared ? item.generated : { runId: result.run.id, state: "pending_verification" } } : item),
+          claims: [...fresh.claims.filter(claim => append || claim.sectionId !== target.id), ...(prepared ?? claimsFor(result.artifact, target.id))],
+          ...(!prepared && { verification: fresh.verification && { ...fresh.verification, status: "incomplete" } }),
+          ...(!/^(abstract|conclusion|keywords|references)$/i.test(target.title) && { summaryNeedsReview: true }),
+        });
+      }
+      setResult(undefined);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The preview could not be saved.");
+    } finally {
+      inFlight.current = false;
+      setStarting(false);
+    }
   }
 
-  const sources = (artifact: OrchestraArtifact) => {
-    const cited = new Set((artifact.data.claims ?? []).flatMap(claim => claim.passages));
-    return [...new Map((artifact.data.evidence ?? []).filter(row => cited.has(row.alias))
-      .map(row => [row.source_id, `${row.title}${row.page ? `, p. ${row.page}` : row.section ? `, ${row.section}` : ""}`])).values()];
-  };
+  const disabled = !section || !accountReady || generating || starting || Boolean(running) || !approved.length;
+  const actionRow = (action: Action) => <button key={action.id} type="button" className="studio-assistant-row"
+    disabled={disabled || (action.needsSelection && !selection) || (action.task === "refine" &&
+      (!section?.body.trim() || ["deterministic", "references"].includes(section.generated?.state ?? "")))}
+    onClick={() => void ask(action)}><WorkspaceIcon name={action.icon} size={16} />{action.label}</button>;
+  const cited = new Set((result?.artifact.data.claims ?? []).flatMap(claim => claim.passages));
+  const sources = (result?.artifact.data.evidence ?? []).filter(row => cited.has(row.alias));
 
   return <div className="studio-stack studio-assistant">
     <h3>Research assistant</h3>
     <p>{section ? <>Working on <strong>{section.title || "this section"}</strong>{selection ? " · selected text included" : ""}.</> : "Select a section in the manuscript."}</p>
-    <div className="studio-assistant-actions">
-      {actions.map(action => <button key={action.label} type="button" className="studio-button secondary"
-        disabled={!section || !accountReady || generating || Boolean(running) || !approved.length || (action.needsSelection && !selection)}
-        onClick={() => void ask(action)}>{action.label}</button>)}
-      <button type="button" className="studio-button secondary" onClick={onResearch}>Find additional research</button>
-    </div>
-    <form className="studio-stack" onSubmit={event => {
-      event.preventDefault();
-      if (question.trim()) void ask({ label: "Question", task: "assist", instructions: question.trim() });
-    }}>
-      <label>Ask about your sources<textarea rows={3} maxLength={700} value={question} onChange={event => setQuestion(event.target.value)}
-        placeholder="For example, which studies report limitations of their datasets?" /></label>
-      <button type="submit" className="studio-button" disabled={!section || !question.trim() || !accountReady || generating || Boolean(running)}>Ask</button>
-    </form>
     {!approved.length && <p role="status">Approve sources with full text to use the assistant.</p>}
-    {running && <p role="status">{running.action}: reading your sources…</p>}
+    {(starting || running) && <p role="status">Preparing the assistant result…</p>}
     {error && <p role="alert">{error}</p>}
     {result && <article className="studio-item studio-stack">
       <strong>{result.action}</strong>
       {result.artifact.data.text ? <p className="studio-assistant-answer">{result.artifact.data.text}</p>
         : <p>The available evidence does not answer this request.</p>}
       {result.artifact.data.missing?.length ? <small>Still missing: {result.artifact.data.missing.join("; ")}</small> : null}
-      {sources(result.artifact).length > 0 && <details><summary>Based on {sources(result.artifact).length} source{sources(result.artifact).length > 1 ? "s" : ""}</summary>
-        <ul>{sources(result.artifact).map(item => <li key={item}>{item}</li>)}</ul></details>}
+      {sources.length > 0 && <details><summary>Supporting sources ({sources.length})</summary>
+        <ul className="studio-assistant-citations">{sources.map(row => {
+          const source = approved.find(item => item.id === row.source_id);
+          return <li key={row.alias}><strong>{row.title}</strong>
+            <small>{row.page ? `Page ${row.page}` : row.section}</small><blockquote>{row.text}</blockquote>
+            {source?.doi && <a href={`https://doi.org/${source.doi}`} target="_blank" rel="noreferrer">{source.doi}</a>}</li>;
+        })}</ul>
+      </details>}
       {result.artifact.data.kind === "draft" && result.artifact.data.text && <>
-        <small>New text is checked against its sources during final review.</small>
+        <small>{recording ? "Prepared preview. The manuscript changes only when you apply it." : "New text is checked against its sources during final review."}</small>
         <div className="studio-actions">
-          <button type="button" className="studio-button" onClick={() => void insert(true)}>Replace section</button>
-          <button type="button" className="studio-button secondary" onClick={() => void insert(false)}>Add to section</button>
-          <button type="button" className="studio-button secondary" onClick={() => setResult(undefined)}>Dismiss</button>
+          <button type="button" className="studio-button" disabled={starting || generating} onClick={() => void decide(true)}>Apply changes</button>
+          {!recording && <button type="button" className="studio-button secondary" disabled={starting || generating}
+            onClick={() => void decide(true, true)}>Add to section</button>}
+          <button type="button" className="studio-button secondary" disabled={starting} onClick={() => void decide(false)}>Discard</button>
         </div>
       </>}
-      {result.artifact.data.kind === "assist" && <button type="button" className="studio-button secondary" onClick={() => setResult(undefined)}>Close</button>}
+      {result.artifact.data.kind === "assist" && <button type="button" className="studio-button secondary" onClick={() => setResult(undefined)}>Close result</button>}
     </article>}
+    <section aria-label="Writing assistance" className="studio-assistant-group">
+      <h4>Writing assistance</h4>{actions.slice(0, 3).map(actionRow)}
+    </section>
+    <details className="studio-advanced studio-assistant-group"><summary>Evidence and research</summary>
+      {actions.slice(3).map(actionRow)}
+      <button className="studio-assistant-row" type="button" disabled={!section || generating}
+        onClick={() => section && setSearchingSection(section.id)}><WorkspaceIcon name="search" size={16} />Find additional research</button>
+      {section && !recording && <button className="studio-assistant-row" type="button" disabled={generating}
+        onClick={onResearch}>Open Research stage</button>}
+      {searchingSection === section?.id && <SectionEvidenceSearch project={project} sectionId={searchingSection} update={update}
+        syncProject={syncProject} onClose={() => setSearchingSection("")}
+        onUse={action => {
+          setSearchingSection("");
+          if (recording && action === "expand") void ask(actions[1]);
+          else onSectionAction(searchingSection, action);
+        }} />}
+    </details>
+    <form className="studio-stack studio-assistant-group" onSubmit={event => {
+      event.preventDefault();
+      if (!disabled && question.trim()) void ask(questionAction(question.trim()));
+    }}>
+      <label>Ask about your sources<textarea rows={2} maxLength={700} value={question} onChange={event => setQuestion(event.target.value)}
+        placeholder="Ask a question about the evidence" /></label>
+      <button type="submit" className="studio-button" disabled={disabled || !question.trim()}>Ask</button>
+      {suggestions.length > 0 && <div className="studio-assistant-suggestions" aria-label="Suggested source questions">
+        {suggestions.map(prompt => <button type="button" key={prompt} disabled={disabled}
+          onClick={() => { setQuestion(prompt); void ask(questionAction(prompt)); }}>{prompt}</button>)}
+      </div>}
+    </form>
+    {section && <details className="studio-advanced"><summary>Section review and versions</summary>
+      <button className="studio-assistant-row" type="button" disabled={disabled || !section.body.trim()}
+        onClick={() => onSectionAction(section.id, "review")}><WorkspaceIcon name="shield" size={16} />Review statements</button>
+      {project.sectionHistory?.[section.id]?.length ? <button className="studio-assistant-row" type="button" disabled={disabled}
+        onClick={() => { setResult(undefined); onRestore(section.id); }}><WorkspaceIcon name="clock" size={16} />Restore previous version</button> : null}
+    </details>}
   </div>;
 }

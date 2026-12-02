@@ -358,3 +358,28 @@ span.studio-grow { flex-basis: 0; }
 .workspace-page .studio.studio-wide .studio-header h1 { font-size: clamp(1.65rem, 2.9vw, 2.45rem); line-height: 1.14; }
 .studio-wide .studio-header { gap: 6px; padding-block-end: 10px; }
 .studio-wide .studio-document { margin-block-start: 2px; padding-block-start: 6px; }
+
+.studio-assistant-group { display: grid; gap: 4px; padding-block: 8px; border-block-start: 1px solid var(--studio-edge); }
+.studio-assistant-group h4 { margin: 0 0 3px; font-size: .85rem; }
+.studio .studio-assistant-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px;
+  padding: 4px 6px; border: 0; border-radius: 6px; color: var(--studio-text); background: transparent; text-align: start; font-size: .88rem; }
+.studio .studio-assistant-row:hover:not(:disabled) { background: var(--studio-raised); }
+.studio .studio-assistant-row svg { flex: none; color: var(--studio-accent); }
+.studio .studio-assistant-row:disabled { opacity: .55; }
+.studio-assistant-suggestions { display: grid; gap: 5px; }
+.studio .studio-assistant-suggestions button { padding: 4px 6px; text-align: start; font-size: .82rem; }
+.studio-assistant-answer, .studio-assistant-citations { overflow-wrap: anywhere; }
+.studio-assistant-citations { padding-inline-start: 16px; }
+.studio-assistant-citations li + li { margin-block-start: 8px; }
+.studio-assistant-citations small { display: block; }
+.studio-assistant-citations blockquote { margin: 4px 0; border-inline-start: 2px solid var(--studio-edge); padding-inline-start: 7px; }
+.studio-evidence-source-meta { display: block; overflow-wrap: anywhere; }
+.studio-editor-right > * { min-width: 0; }
+.studio-editor-right .studio-section-evidence { overflow-wrap: anywhere; }
+.studio-review .studio-issues li { gap: 10px; }
+.studio-review > details > summary { cursor: pointer; }
+.studio .studio-assistant-suggestions button {
+  border: 1px solid var(--studio-edge); border-radius: 6px; background: var(--studio-surface); color: var(--studio-text);
+}
+.studio .studio-assistant-suggestions button:hover:not(:disabled) { background: var(--studio-raised); }
+.studio-assistant article .studio-assistant-answer { max-block-size: 15rem; overflow-y: auto; }

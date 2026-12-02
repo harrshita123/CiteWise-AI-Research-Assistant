@@ -51,7 +51,9 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
       <ul className="studio-source-list">{result.sources.map(source => <li key={source.id}><label className="studio-check">
         <input type="checkbox" checked={chosen.includes(source.id)} onChange={event => setChosen(current => event.target.checked
           ? [...current, source.id] : current.filter(id => id !== source.id))} />
-        <span>{source.title}{source.date ? ` (${source.date.slice(0, 4)})` : ""}</span></label></li>)}</ul>
+        <span><strong>{source.title}</strong><small className="studio-evidence-source-meta">
+          {[source.authors, source.date.slice(0, 4), source.venue, source.doi, "Prepared indexed passage"].filter(Boolean).join(" · ")}
+        </small></span></label></li>)}</ul>
       <button type="button" className="studio-button" disabled={!chosen.length} onClick={approve}>Add {chosen.length} to project</button>
     </> : recording ? <p>No additional prepared sources available in this demo.</p> : <p>No new accessible publications were found for this section{result.attempts.length ? ` (${result.attempts.length} tried)` : ""}.
       You can write this part yourself or add a PDF you have access to in Library.</p>)}

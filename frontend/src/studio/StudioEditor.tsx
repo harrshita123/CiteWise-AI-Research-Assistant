@@ -12,6 +12,8 @@ import SectionEvidenceSearch from "./SectionEvidenceSearch";
 import { sectionConfidence, unmappedSentences } from "./sectionConfidence";
 import { Outline, TraceView } from "./StudioWizard";
 
+const recording = import.meta.env.MODE === "recording";
+
 type Update = (patch: Partial<Project>) => void;
 const tools = ["Literature matrix", "Edit outline", "Add sources", "Reference paper", "Versions"] as const;
 const accessLabels: Record<string, string> = {
@@ -37,15 +39,17 @@ function SectionText({ value, readOnly, onChange, onSelect, onFocus }: {
 
 /** Contextual actions for one section; each runs on that section only and keeps the rest of the manuscript as it is. */
 function SectionMenu({ hasText, disabled, canRestore, onAction }: { hasText: boolean; disabled: boolean; canRestore: boolean;
-  onAction: (action: SectionAction | "find" | "restore") => void }) {
+  onAction: (action: SectionAction | "find" | "restore" | "assistant") => void }) {
   const menu = useRef<HTMLDetailsElement>(null);
-  const choose = (action: SectionAction | "find" | "restore") => { menu.current?.removeAttribute("open"); onAction(action); };
+  const choose = (action: SectionAction | "find" | "restore" | "assistant") => { menu.current?.removeAttribute("open"); onAction(action); };
   return <details className="studio-section-menu" ref={menu}>
     <summary aria-label="Section actions">Section actions</summary>
     <div role="menu">
       <button role="menuitem" type="button" disabled={disabled} onClick={() => choose("regenerate")}>{hasText ? "Regenerate section" : "Write this section"}</button>
-      <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("expand")}>Expand with evidence</button>
-      <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("improve")}>Improve writing</button>
+      {recording ? <button role="menuitem" type="button" onClick={() => choose("assistant")}>Writing assistant</button> : <>
+        <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("expand")}>Expand with evidence</button>
+        <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("improve")}>Improve writing</button>
+      </>}
       <button role="menuitem" type="button" onClick={() => choose("find")}>Find stronger evidence</button>
       <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("review")}>Review statements</button>
       {canRestore && <button role="menuitem" type="button" disabled={disabled} onClick={() => choose("restore")}>Restore previous version</button>}
@@ -61,6 +65,11 @@ export default function StudioEditor({ project, update, papers, libraryState, re
 }) {
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(false);
+  const [assistantOpened, setAssistantOpened] = useState(false);
+  function toggleAssistant(open: boolean) {
+    if (open) setAssistantOpened(true);
+    setRight(open);
+  }
   const [editing, setEditing] = useState("");
   const [tool, setTool] = useState<typeof tools[number] | "">("");
   const [run, setRun] = useState<OrchestraRun>();
@@ -141,7 +150,7 @@ export default function StudioEditor({ project, update, papers, libraryState, re
       <button className="studio-button secondary" type="button" aria-expanded={left} onClick={() => setLeft(!left)}>{left ? "Hide outline" : "Show outline"}</button>
       <span className="studio-grow" />
       <small role="status">{generating ? "Generating · sections save automatically" : saved ? "All changes saved" : "Saving…"} · {words} words</small>
-      <button className="studio-button secondary" type="button" aria-expanded={right} onClick={() => setRight(!right)}>{right ? "Hide assistant" : "Show assistant"}</button>
+      <button className="studio-button secondary" type="button" aria-expanded={right} onClick={() => toggleAssistant(!right)}>{right ? "Hide assistant" : "Show assistant"}</button>
     </div>
     <div className="studio-editor" style={panelStyles}>
       <aside className="studio-panel studio-editor-left studio-stack" hidden={!left} aria-label="Outline and sources">
@@ -154,7 +163,9 @@ export default function StudioEditor({ project, update, papers, libraryState, re
             : confidence.kind === "empty" ? { label: "Not written", tone: "empty" as const } : sectionStatus(section);
           return <button key={section.id} className="studio-step" type="button" aria-current={(currentWriting || focused) === section.id ? "true" : undefined}
             onClick={() => { setFocused(section.id); document.getElementById("studio-section-" + section.id)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>
-            {section.title || "Untitled section"}<small className={`studio-status studio-status-${status.tone}`}>{status.label}</small></button>;
+            {section.title || "Untitled section"}<small className={`studio-status studio-status-${status.tone}`}>{status.label}
+              {currentWriting !== section.id && confidence.kind === "assessed" &&
+                ` · ${confidence.counts.supported} of ${confidence.counts.supported + confidence.counts.partial + confidence.counts.unsupported + confidence.counts.contradicted}`}</small></button>;
         })}</nav>
         <details className="studio-advanced"><summary>Sources</summary>
         <ul className="studio-source-list">{approved.map(source => <li key={source.id}>
@@ -208,7 +219,8 @@ export default function StudioEditor({ project, update, papers, libraryState, re
                   <SectionMenu hasText={Boolean(section.body.trim())} disabled={!accountReady}
                     canRestore={Boolean(project.sectionHistory?.[section.id]?.length)}
                     onAction={action => action === "find" ? setEvidenceFor(section.id) : action === "restore" ? restoreSection(section.id)
-                      : sectionAction(section.id, action)} />}
+                      : action === "assistant" ? (setFocused(section.id), setSelection(""), toggleAssistant(true))
+                        : sectionAction(section.id, action)} />}
                 {editable && <button className="studio-button secondary studio-edit-section" type="button" aria-expanded={editing === section.id}
                   onClick={() => { setFocused(section.id); setEditing(editing === section.id ? "" : section.id); }}>
                   {editing === section.id ? "Done editing" : "Edit"}</button>}</div>
@@ -246,8 +258,9 @@ export default function StudioEditor({ project, update, papers, libraryState, re
         </article>
       </section>
       <aside className="studio-panel studio-editor-right" hidden={!right} aria-label="Research assistant">
-        <ResearchAssistant project={project} sectionId={focused} selection={selection} update={update} accountReady={accountReady}
-          generating={generating} syncProject={syncProject} onResearch={onResearch} />
+        {(assistantOpened || !recording) && <ResearchAssistant project={project} sectionId={focused} selection={selection} update={update} accountReady={accountReady}
+          generating={generating} syncProject={syncProject} onResearch={onResearch}
+          onSectionAction={sectionAction} onRestore={restoreSection} />}
         {approved.length > 0 && <details className="studio-advanced"><summary>Source details</summary>
           {approved.map(source => <SourceCard key={source.id} source={source} />)}</details>}
       </aside>

@@ -113,7 +113,7 @@ export function ConfidenceReport({ project, section, result }: { project: Projec
     {result.missing.length > 0 && <><strong>Evidence the sources did not provide</strong>
       <ul>{result.missing.map(item => <li key={item}><small>{item}</small></li>)}</ul></>}
     {attention.length > 0 && <><strong>Statements needing attention</strong>
-      <ul>{attention.map(claim => <li key={claim.id}><small><strong>{claim.status}</strong> · {claim.text}</small></li>)}</ul></>}
+      <ul>{attention.map(claim => <li key={claim.id}><small><strong>{claim.status}</strong> · {claim.text}</small>{claim.reason && <p><small>{claim.reason}</small></p>}</li>)}</ul></>}
     {supported.length > 0 && <details><summary>View supporting evidence ({supported.length})</summary>
       <ul>{supported.map(claim => <li key={claim.id}><small>{claim.text}</small>
         {claim.passage && <blockquote><small>{claim.passage}</small></blockquote>}

@@ -6,9 +6,9 @@ import type { OrchestraRun } from "../studio/orchestraApi";
 export const localDemo = import.meta.env.MODE === "recording";
 export const demoUser = { id: "citewise-recording", email: "demo@citewise.example", name: "Demo workspace", role: "user" } as const;
 const key = "citewise.recording.v3";
-export type StoredRun = { run: OrchestraRun; projectId: string; scenario: string; sectionIds: string[]; started: number; applied: number };
+export type StoredRun = { run: OrchestraRun; projectId: string; scenario: string; sectionIds: string[]; started: number; applied: number; preparing?: boolean };
 type State = { signedIn: boolean; projects: SavedProject[]; scenario: Record<string, string>; runs: StoredRun[];
-  conversations: Conversation[]; hiddenPapers: string[]; seeded: boolean };
+  conversations: Conversation[]; hiddenPapers: string[]; seeded: boolean; reviewExerciseInstalled?: boolean };
 const initial = (): State => ({ signedIn: false, projects: [], scenario: {}, runs: [], conversations: [], hiddenPapers: [], seeded: false });
 export function read(): State {
   try { const value = localStorage.getItem(key); return value ? { ...initial(), ...JSON.parse(value) } : initial(); }
@@ -37,7 +37,7 @@ export function asset<T>(name: string): Promise<T> {
 }
 export const topicKey = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase().replace(/[?!.]+$/, "");
 export const fixtures = () => Promise.all(["social", "rag"].map(async kind => {
-  const project = await asset<Project>(`${kind}-project-v3.json`);
+  const project = await asset<Project>(`${kind}-project-v3.json?edition=4`);
   const prose = [project.topic, project.problem, project.objectives, project.direction, project.researchQuestions,
     ...project.sections.filter(section => section.generated?.state !== "references").map(section => section.body)];
   if (prose.some(text => text?.includes("\u2014"))) throw new Error("A prepared manuscript contains unsupported punctuation.");
