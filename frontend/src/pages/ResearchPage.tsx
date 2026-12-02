@@ -3,7 +3,7 @@ import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
 import { getPaper, listPapers, paperFileUrl, Paper } from "../services/papersApi";
 import WorkspaceIcon from "../components/WorkspaceIcon";
-import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
+import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, listConversations, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
 import { evidenceText } from "../utils/evidenceOutcome";
 import { matchesAnswerRequest } from "../utils/answerRequest";
 import { deadlineFromRetry, formatRetryDuration, remainingSeconds } from "../utils/providerCooldown";
@@ -64,7 +64,8 @@ function saveResearchDraft(userId: string, draft: ResearchDraft) {
 
 export default function ResearchPage() {
   const [params, setParams] = useSearchParams();
-  const { refreshConversations, demoMode } = useOutletContext<ConversationState>();
+  const { conversations, refreshConversations, demoMode } = useOutletContext<ConversationState>();
+  const recording = import.meta.env.MODE === "recording";
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [paperId, setPaperId] = useState(params.get("paper") ?? "");
@@ -142,8 +143,9 @@ export default function ResearchPage() {
     };
     refreshCapability();
     window.addEventListener("focus", refreshCapability);
-    Promise.all([getCurrentUser(), listPapers(0, 100, "ready")]).then(
-      ([currentUser, readyPapers]) => {
+    Promise.all([getCurrentUser(), listPapers(0, 100, "ready"),
+      recording && !params.get("conversation") ? listConversations().catch(() => []) : []]).then(
+      ([currentUser, readyPapers, savedConversations]) => {
         if (!active) return;
         setUser(currentUser);
         setPapers(readyPapers);
@@ -158,8 +160,11 @@ export default function ResearchPage() {
           setQuestion(sessionStorage.getItem(pendingQuestionKey(currentUser.id)) ?? "");
           sessionStorage.removeItem(pendingQuestionKey(currentUser.id));
         } catch { setQuestion(""); }
-        if (draft && !params.get("conversation")) {
-          setResult(draft.result?.paperId === selectedPaper ? draft.result : null);
+        if (!params.get("conversation")) {
+          const saved = savedConversations.filter(row => row.paper_id === selectedPaper)
+            .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+          if (saved) setParams({ conversation: saved.id }, { replace: true });
+          else if (draft) setResult(draft.result?.paperId === selectedPaper ? draft.result : null);
         }
         setLoading(false);
       },
@@ -232,7 +237,7 @@ export default function ResearchPage() {
     setRecommendationError(false);
     setSuggestionLimitMessage("");
     setRecommendationLabel(!conversationId ? "Suggested questions"
-      : suggestionSupported ? "Suggested follow-up questions" : "Questions this paper may answer");
+      : suggestionSupported ? "Suggested follow-up questions" : recording ? "Other prepared questions" : "Questions this paper may answer");
     setRecommendationsLoading(true);
     const request = shareRecommendationRequest(suggestionRequests.current,
       JSON.stringify([suggestionScope, suggestionSupported, recommendationAttempt.id, remote]), async () => {
@@ -301,6 +306,10 @@ export default function ResearchPage() {
 
   function selectPaper(nextPaperId: string) {
     if (nextPaperId === paperId) return;
+    openedFromRouteRef.current = null;
+    const saved = recording && conversations.filter(row => row.paper_id === nextPaperId)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+    setParams(saved ? { conversation: saved.id } : nextPaperId ? { paper: nextPaperId } : {}, { replace: true });
     retryScrollRef.current = null;
     invalidateRequest();
     if (user && paperId) saveResearchDraft(user.id, { paperId, result, answerResult, conversationId, messages });
@@ -508,7 +517,7 @@ export default function ResearchPage() {
             <div className="research-message-list">{messages.map((message) => <article className="research-message" key={message.id}>
               <div className="research-message-question"><span>You</span><p>{message.question}</p></div>
               <div className="research-message-answer">
-                {!!message.external_sources?.length && <small>{demoMode ? "Sample External Research" : "Answer from external sources"}</small>}
+                {!!message.external_sources?.length && <small>{demoMode ? "Sample External Research" : message.sources.length ? "From your PDF and external sources" : "Answer from external sources"}</small>}
                 {demoMode && <small>{message.claims?.length ? "Sample answer · Sample claim check" : "Sample response"}</small>}
                 {!demoMode && message.answer_state === "VERIFIED" && <small>Verified against cited evidence</small>}
                 {message.answer_state === "PARTIALLY_SUPPORTED" && <small>{message.status === "contradictory_evidence" ? "Conflicting evidence" : "Partially supported"}</small>}
@@ -517,11 +526,11 @@ export default function ResearchPage() {
                   <small>Claim verification is temporarily unavailable. This draft is not verified.</small>
                   <button className="research-retry-icon" type="button" aria-label="Retry verification" title="Retry verification (answer not verified)" disabled={busy || retryRemaining > 0} onClick={() => void verifyAgain(message)}><WorkspaceIcon name="refresh" size={16} /></button>
                 </div>}
-                {demoMode && !!message.external_sources?.length && <p>{message.assessment?.missing_information}</p>}
+                {(demoMode || recording) && !!message.assessment?.missing_information && <p>{message.assessment.missing_information}</p>}
                 <p><CitedAnswer text={evidenceText(message.status, message.answer)} sources={message.sources} externalSources={message.external_sources} sourcePrefix={`source-${message.id}`} detailsId={`sources-${message.id}`} /></p>
-                {demoMode && !!message.external_sources?.length && !!message.claims?.length &&
+                {(demoMode || recording) && !!message.external_sources?.length && !!message.claims?.some(claim => claim.explanation) &&
                   <details className="answer-sources">
-                    <summary>Sample claim verification</summary>
+                    <summary>{recording ? "Evidence assessment" : "Sample claim verification"}</summary>
                     {message.claims.map((claim, index) => <p key={index}>
                       <strong>{claim.status === "contradicted" ? "Disagreement" : "Supported attribution"}</strong> · {claim.explanation}
                     </p>)}
@@ -534,9 +543,9 @@ export default function ResearchPage() {
                     <a href={`${paperFileUrl(paperId)}#page=${source.page_number}`} target="_blank" rel="noreferrer">Open original PDF ↗</a>
                   </article>)}
                 </details>}
-                {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{source.id}] {source.title} ↗</a>{demoMode
-                  ? <small> · {[source.author, source.publisher, source.verified_publication_date].filter(Boolean).join(" · ")}</small>
-                  : source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
+                {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{source.id}] {source.title} ↗</a>{source.verified_publication_date
+                  ? <small> · {[source.author, source.publisher, source.verified_publication_date, "Publisher record verified"].filter(Boolean).join(" · ")}</small>
+                  : source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.relevance && <p>{source.relevance}</p>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
                 <div className="answer-feedback">
                   <div className="answer-feedback-actions">
                     <button type="button" title="Helpful" aria-label="Helpful" disabled={feedbackBusy === message.id} aria-pressed={message.feedback?.rating === "helpful"} onClick={() => void rateAnswer(message, "helpful")}><WorkspaceIcon name="thumbUp" size={16} /></button>
@@ -596,7 +605,7 @@ export default function ResearchPage() {
             {suggestionView === "empty" && <small role="status">There isn’t enough usable PDF evidence for a grounded suggestion. You can still enter a question.</small>}
             {suggestionRun?.evidence_source === "original_pdf" && recommendations.length > 0 &&
               <small>The search index is unavailable for this PDF. These suggestions open the supporting pages in the original.</small>}
-            {!demoMode && canAnswer && suggestionView === "empty" && suggestionRun?.evidence_source !== "original_pdf" &&
+            {!demoMode && !recording && canAnswer && suggestionView === "empty" && suggestionRun?.evidence_source !== "original_pdf" &&
               (!recommendationAttempt.remote || remoteSuggestionScope.current !== suggestionScope) && <button type="button" disabled={suggestionRemaining > 0} onClick={() => {
                 if (suggestionRetryRef.current || suggestionDeadline > Date.now()) return;
                 suggestionRetryRef.current = true;
@@ -620,7 +629,7 @@ export default function ResearchPage() {
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}
             <div className="research-paper-tools">
-              <select ref={paperSelectRef} aria-label="Select Library PDF" value={paperId} disabled={busy} onChange={(event) => { openedFromRouteRef.current = null; setParams(event.target.value ? { paper: event.target.value } : {}, { replace: true }); selectPaper(event.target.value); }}>
+              <select ref={paperSelectRef} aria-label="Select Library PDF" value={paperId} disabled={busy} onChange={(event) => selectPaper(event.target.value)}>
                 <option value="">Select a PDF from Library</option>
                 {papers.map((paper) => <option key={paper.id} value={paper.id}>{paper.filename}</option>)}
               </select>

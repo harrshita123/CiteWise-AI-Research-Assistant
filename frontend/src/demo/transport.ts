@@ -28,27 +28,6 @@ type Fixture = Awaited<ReturnType<typeof fixtures>>[number];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const error = (detail: string, status = 422) => json({ detail }, status);
 const unsupported = "CiteWise could not replay this action. It has no prepared result in this demo.";
-const numeric = {
-  question: "How many published findings were used per simulation?", page: 14, kind: "findings",
-  excerpt: "Each point corresponds to a simulation of 5,000 published findings.",
-  answer: "Each simulation used 5,000 published findings.",
-};
-const examples = [...questions, numeric];
-const externalQuestion = "Where did Goodman and Greenland disagree with Ioannidis in the 2007 exchange?";
-const external = [{
-  id: "e1", title: "Why Most Published Research Findings Are False: Problems in the Analysis",
-  url: "https://doi.org/10.1371/journal.pmed.0040168", publisher: "PLOS Medicine",
-  author: "Steven Goodman and Sander Greenland", published_date: "2007-04-24", verified_publication_date: "2007-04-24",
-  excerpt: "the model employed cannot be considered a proof that most published claims are untrue",
-}, {
-  id: "e2", title: "Why Most Published Research Findings Are False: Author's Reply to Goodman and Greenland",
-  url: "https://doi.org/10.1371/journal.pmed.0040215", publisher: "PLOS Medicine",
-  author: "John P. A. Ioannidis", published_date: "2007-06-26", verified_publication_date: "2007-06-26",
-  excerpt: "there is a wide credibility gradient (0.1% to 85%) for different research designs and settings.",
-}];
-const recommendations = [...examples, { question: externalQuestion, page: null, kind: "paper" }].map((item, index) => ({
-  id: `qa-${index}`, text: item.question, recommendation_type: item.kind, page_number: item.page, chunk_index: null,
-}));
 const resolveAlias = (path: string) => path.split("/").filter(Boolean).map(decodeURIComponent);
 
 function prepared(project: Project, data: Fixture[]) {
@@ -175,9 +154,21 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   if (!state.signedIn) return error("Enter the demo workspace first.", 401);
   if (area === "research") {
     if (route === "capabilities") return json({ answer_generation: true, retry_after_seconds: 0 });
-    if (path.includes("recommendations")) {
-      const supported = route !== "papers" || child === sampleId;
-      return json({ recommendations: supported ? recommendations : [], evidence_source: "index" });
+    if (route === "papers" && action === "recommendations" ||
+        route === "conversations" && action === "recommendations") {
+      const { preparedRecommendations } = await import("./researchReplay");
+      const body = await getBody(options);
+      state = read();
+      const conversationId = route === "conversations" ? child : body.conversation_id;
+      const conversation = state.conversations.find(row => row.id === conversationId);
+      if (conversationId && (!conversation || route === "papers" && conversation.paper_id !== child))
+        return error("Conversation unavailable.", 404);
+      if (route === "conversations" && !conversation?.messages.some(row => row.id === body.message_id))
+        return error("Message unavailable.", 404);
+      const paperId = route === "papers" ? child : conversation!.paper_id;
+      const recommendations = preparedRecommendations(paperId, conversation?.messages ?? [], body.message_id);
+      return json({ paper_id: paperId, recommendations, evidence_source: "index",
+        status: recommendations.length ? "ready" : "insufficient_evidence" });
     }
     if (route === "conversations") {
       if (!child) return json(state.conversations);
@@ -199,28 +190,23 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     }
     if (route === "ask" || route === "search") {
       const body = await getBody(options);
-      const normalized = topicKey(String(body.question ?? ""));
-      const item = body.paper_id === sampleId ? examples.find(row => topicKey(row.question) === normalized) : undefined;
-      const comparison = body.paper_id === sampleId && normalized === topicKey(externalQuestion);
-      const previous = read().conversations.find(row => row.id === body.conversation_id && row.paper_id === sampleId)?.messages;
-      const previousMessage = previous?.find(row => row.id === body.reply_to_message_id) ?? previous?.at(-1);
-      const followUp = body.paper_id === sampleId && normalized === "why would that threshold matter" &&
-        previousMessage && topicKey(previousMessage.question) === topicKey(questions[2].question);
-      const responseItem = item ?? (followUp ? questions[4] : undefined);
-      const sources = responseItem ? [{ id: "p1", chunk_index: 0, page_number: responseItem.page, content_hash: "prepared-source",
-        text: responseItem.excerpt, highlight_text: responseItem.excerpt }] : [];
-      if (route === "search") return json({ paper_id: body.paper_id, passages: sources });
+      const { preparedAnswer } = await import("./researchReplay");
+      const filename = body.paper_id === sampleId ? sample.filename : localPdfs[body.paper_id]?.paper?.filename;
+      const previous = read().conversations.find(row => row.id === body.conversation_id && row.paper_id === body.paper_id);
+      if (body.conversation_id && !previous) return error("Conversation unavailable for this paper.", 404);
+      const outcome = await preparedAnswer(body.paper_id, body.question, previous, body.reply_to_message_id,
+        route === "ask" && body.allow_external !== false);
+      if (route === "search") return json({ paper_id: body.paper_id, passages: outcome.sources });
       state = read();
       const prior = state.conversations.find(row => row.id === body.conversation_id && row.paper_id === body.paper_id);
-      const conversation: Conversation = prior ?? { id: crypto.randomUUID(), paper_id: body.paper_id, paper_filename: body.paper_id === sampleId ? sample.filename : null,
+      if (body.conversation_id && !prior) return error("Conversation unavailable.", 404);
+      if (prior) {
+        const duplicate = prior.messages.find(row => row.request_id === body.request_id && body.request_id);
+        if (duplicate) return json({ ...duplicate, paper_id: body.paper_id, conversation_id: prior.id, message_id: duplicate.id });
+      }
+      const conversation: Conversation = prior ?? { id: crypto.randomUUID(), paper_id: body.paper_id, paper_filename: filename ?? null,
         title: body.question, pinned: false, saved: true, created_at: stamp(), updated_at: stamp(), messages: [] };
-      const answer = responseItem ? responseItem.answer + " [p1]" : comparison
-        ? "Goodman and Greenland argued that the model could not prove that most published claims are untrue [e1]. Ioannidis emphasized a wide credibility gradient across research designs and settings [e2]."
-        : "This question has no prepared answer in the demo. Choose a suggested question to inspect its saved evidence.";
-      const message: SavedMessage = { id: crypto.randomUUID(), question: body.question, status: responseItem ? "answered" : comparison ? "partially_supported" : "insufficient_evidence",
-        answer, sources, external_sources: comparison ? external : [], created_at: stamp(),
-        answer_state: !responseItem && !comparison ? "INSUFFICIENT_EVIDENCE" : null,
-        claims: responseItem ? [{ section: "pdf", status: "supported", text: responseItem.answer, supporting: [{ source_id: "p1", quote: responseItem.excerpt }] }] : [] };
+      const message: SavedMessage = { ...outcome, id: crypto.randomUUID(), request_id: body.request_id, question: body.question, created_at: stamp() };
       conversation.messages.push(message); conversation.updated_at = stamp();
       if (!prior) state.conversations.unshift(conversation);
       store(state);
