@@ -4,6 +4,9 @@ from hashlib import sha256
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 
 from ..config import Settings, get_settings
@@ -25,7 +28,23 @@ from ..security import (
 
 from ..telemetry import event, stage
 
-router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+class AuthRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def redact_invalid_credentials(request: Request):
+            try:
+                return await handle(request)
+            except RequestValidationError:
+                # Validation details can include the submitted password or credential.
+                return JSONResponse(status_code=422,
+                                    content={"detail": "Check the authentication fields and try again."},
+                                    headers={"Cache-Control": "no-store"})
+
+        return redact_invalid_credentials
+
+
+router = APIRouter(prefix="/api/v1/auth", tags=["authentication"], route_class=AuthRoute)
 
 
 @asynccontextmanager

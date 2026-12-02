@@ -79,6 +79,24 @@ class AuthAudit(unittest.TestCase):
         self.assertEqual(reply.status_code, 422)
         self.users.create_password_user.assert_not_awaited()
 
+    def test_invalid_auth_payloads_do_not_echo_submitted_values(self):
+        fixtures = (
+            ("signup", {**self.payload, "password": "canary7"}, "canary7"),
+            ("login", {**self.payload, "password": "synthetic-overlong-password" * 6}, "synthetic-overlong-password"),
+            ("google", {"credential": {"token": "synthetic-google-value"}}, "synthetic-google-value"),
+            ("login", {**self.payload, "email": "synthetic-invalid-email"}, "synthetic-invalid-email"),
+        )
+        for route, body, canary in fixtures:
+            with self.subTest(route=route), self.assertLogs("uvicorn.error", level="INFO") as logs:
+                reply = self.client.post("/api/v1/auth/" + route, json=body)
+                self.assertEqual(reply.status_code, 422)
+                self.assertEqual(reply.json(), {"detail": "Check the authentication fields and try again."})
+                self.assertEqual(reply.headers["cache-control"], "no-store")
+                self.assertNotIn(canary, reply.text)
+            self.assertNotIn(canary, " ".join(logs.output))
+        self.users.auth_throttle.admit.assert_not_awaited()
+        self.users.create_password_user.assert_not_awaited()
+
     def test_throttled_sensitive_routes_skip_credential_and_account_work(self):
         self.users.auth_throttle.admit.return_value = False
         with patch("app.routers.auth.hash_password") as hash_password, patch(
