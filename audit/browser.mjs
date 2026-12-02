@@ -19,6 +19,8 @@ const projects = new Map();
 const paper = { id: "fixture-paper", filename: "Synthetic coastal observations.pdf", status: "ready",
   page_count: 3, chunk_count: 8, embedding_model: "fixture", embedding_dimensions: 384,
   created_at: "2026-10-01T00:00:00Z", error: null };
+const uploadedPaper = { ...paper, id: "fixture-upload", filename: "New coastal analysis.pdf" };
+let library = [paper];
 const user = { id: "fixture-user", email: "audit@example.com", name: "Audit Researcher", role: "user" };
 const json = (route, body, status = 200) => route.fulfill({ status, json: body });
 const missing = new Set();
@@ -38,8 +40,17 @@ await context.route("**/*", route => {
     if (expireOnSummary) { signedIn = false; return json(route, { detail: "Session expired." }, 401); }
     return json(route, { total: 1, ready: 1, processing: 0, failed: 0 });
   }
-  if (path.endsWith("/papers")) return json(route, [paper]);
-  if (path.endsWith("/papers/" + paper.id)) return json(route, { paper, chunks: [] });
+  if (path.endsWith("/papers") && method === "POST") {
+    library = [uploadedPaper, ...library];
+    return json(route, { paper: uploadedPaper, chunks: [] }, 201);
+  }
+  if (path.endsWith("/papers")) return json(route, library);
+  const selected = library.find(item => path.endsWith("/papers/" + item.id));
+  if (selected && method === "DELETE") {
+    library = library.filter(item => item.id !== selected.id);
+    return route.fulfill({ status: 204 });
+  }
+  if (selected) return json(route, { paper: selected, chunks: [] });
   if (path.endsWith("/research/capabilities")) return json(route, { answer_generation: false, retry_after_seconds: 0 });
   if (path.endsWith("/recommendations")) return json(route, { status: "insufficient_evidence", recommendations: [] });
   if (path.endsWith("/research/conversations")) return json(route, []);
@@ -96,7 +107,29 @@ try {
     await go("/research?paper=" + paper.id);
     await page.getByRole("heading", { name: "Ask your paper" }).waitFor();
     assert.equal(logs.slice(start).filter(line => line.startsWith("POST ")).length, 0);
-    results.push({ name: "Measured fresh Research route ready-paper fetch count", count: logs.slice(start).filter(line => line.includes("limit=100&offset=0&status=ready")).length });
+    const count = logs.slice(start).filter(line => line.includes("limit=100&offset=0&status=ready")).length;
+    results.push({ name: "Measured fresh Research route ready-paper fetch count", count });
+    assert.equal(count, 1);
+  });
+  await check("Library upload, delete and manual refresh update the ready-paper sidebar", async () => {
+    await page.getByRole("link", { name: "Library", exact: true }).click();
+    const sidebar = page.getByRole("region", { name: "PDF folders" });
+    await page.locator("#paper-file").setInputFiles({
+      name: uploadedPaper.filename, mimeType: "application/pdf", buffer: Buffer.from("%PDF- fixture"),
+    });
+    await page.getByRole("button", { name: "Upload and prepare" }).click();
+    const uploaded = sidebar.getByRole("button", { name: new RegExp(uploadedPaper.filename) });
+    await uploaded.waitFor();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Delete " + uploadedPaper.filename, exact: true }).click();
+    await uploaded.waitFor({ state: "detached" });
+    const updatedName = "Updated coastal observations.pdf";
+    library = [{ ...paper, filename: updatedName }];
+    await page.getByRole("button", { name: "Refresh list" }).click();
+    await sidebar.getByRole("button", { name: new RegExp(updatedName) }).waitFor();
+    await page.getByRole("link", { name: "Research", exact: true }).click();
+    await page.getByRole("heading", { name: "Ask your paper" }).waitFor();
+    assert.equal(await page.locator("select option").filter({ hasText: uploadedPaper.filename }).count(), 0);
   });
   await check("Start New Research can be entered by keyboard", async () => {
     await go("/studio");

@@ -78,6 +78,33 @@ export function listPapers(offset = 0, limit = 50, status?: Paper["status"], cor
   return request<Paper[]>(`?limit=${limit}&offset=${offset}${filter}`, undefined, correlationId);
 }
 
+const readyPaperRequests = new Map<string, Promise<Paper[]>>();
+export const papersChanged = "citewise:papers-changed";
+
+export function listReadyPapers(ownerId: string) {
+  const existing = readyPaperRequests.get(ownerId);
+  if (existing) return existing;
+  const pending = listPapers(0, 100, "ready").finally(() => {
+    if (readyPaperRequests.get(ownerId) === pending) readyPaperRequests.delete(ownerId);
+  });
+  readyPaperRequests.set(ownerId, pending);
+  return pending;
+}
+
+export function clearReadyPaperRequests() {
+  readyPaperRequests.clear();
+}
+
+export function invalidateReadyPapers() {
+  clearReadyPaperRequests();
+  window.dispatchEvent(new Event(papersChanged));
+}
+
+function notifyPaperChange<T>(result: T): T {
+  invalidateReadyPapers();
+  return result;
+}
+
 export function getPaperSummary() {
   return request<PaperSummary>("/summary");
 }
@@ -97,11 +124,11 @@ export function paperFileUrl(id: string) {
 export function uploadPaper(file: File, correlationId?: string) {
   const form = new FormData();
   form.append("file", file);
-  return request<PaperDetail>("", { method: "POST", body: form }, correlationId);
+  return request<PaperDetail>("", { method: "POST", body: form }, correlationId).then(notifyPaperChange);
 }
 
 export function deletePaper(id: string) {
-  return request<null>(`/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return request<null>(`/${encodeURIComponent(id)}`, { method: "DELETE" }).then(notifyPaperChange);
 }
 
 export function retryPublicationVerification(id: string) {
