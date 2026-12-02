@@ -406,3 +406,7 @@ span.studio-grow { flex-basis: 0; }
     overflow-y: auto; scrollbar-gutter: stable;
   }
 }
+
+/* Research assistant: grouped actions, result shown next to the action that produced it. */
+.studio-assistant-group h4 { color: var(--studio-muted, inherit); font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.studio-assistant-result { scroll-margin-block: 12px; border-inline-start: 3px solid var(--studio-accent); }
