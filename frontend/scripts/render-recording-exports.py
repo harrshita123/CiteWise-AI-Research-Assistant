@@ -3,12 +3,12 @@
 Run from this worktree with the backend virtual environment. Requires pdfLaTeX and BibTeX.
 This script reads reviewed local fixtures and never starts the backend or calls a provider.
 """
+import argparse
 import base64
 import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 
 from app.services.orchestra_materials import render_figure
@@ -18,7 +18,7 @@ from app.services.orchestra_export import archive, manuscript_files, reference_r
 PUBLIC = Path(__file__).resolve().parents[1] / "public" / "demo"
 
 
-def render(scenario, include_figure=False):
+def render(scenario, include_figure=False, author_reviewed=False):
     project = json.loads((PUBLIC / f"{scenario}-project-v3.json").read_text())
     verified = {item["sourceId"] for item in project["references"] if item["verified"]}
     metadata = {
@@ -49,9 +49,13 @@ def render(scenario, include_figure=False):
         figure = render_figure(dict(chart="conceptual", title="Source selection",
             caption="Counts from this prepared project’s saved source records.", concepts="\n".join(counts)))
         png = base64.b64decode(figure["image_png"])
-        (PUBLIC / f"{scenario}-source-selection.png").write_bytes(png)
+        if not author_reviewed:
+            (PUBLIC / f"{scenario}-source-selection.png").write_bytes(png)
         figures = [(figure, png)]
         name_prefix += "-with-figure"
+    if author_reviewed:
+        disclosure = disclosure.strip() + " The author reviewed and edited the content."
+        name_prefix += "-author-reviewed"
     files = manuscript_files(project, metadata, "article", figures=figures, disclosure=disclosure)
     # Keep the general article bibliography in the same order used by native DOCX and Markdown.
     files["manuscript.tex"] = files["manuscript.tex"].replace(b"\\bibliographystyle{plain}", b"\\bibliographystyle{unsrt}")
@@ -77,5 +81,11 @@ def render(scenario, include_figure=False):
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ("rag", "social"):
-        render(name, include_figure=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scenarios", nargs="*", default=("rag", "social"))
+    parser.add_argument("--author-reviewed", action="store_true")
+    args = parser.parse_args()
+    for name in args.scenarios:
+        if args.author_reviewed:
+            render(name, author_reviewed=True)
+        render(name, include_figure=True, author_reviewed=args.author_reviewed)

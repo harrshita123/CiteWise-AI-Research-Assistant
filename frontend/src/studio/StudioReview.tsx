@@ -116,7 +116,10 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
     setOriginalFormat(undefined);
     const names = { docx: "manuscript.docx", latex: "manuscript.tex", bibtex: "references.bib", archive: "manuscript-source.zip", pdf: "manuscript.pdf" };
     download(await response.blob(), names[format]);
-    if (response.headers.get("X-CiteWise-Prepared-Artifact") === "original") {
+    const prepared = response.headers.get("X-CiteWise-Prepared-Artifact");
+    if (prepared === "author-reviewed") {
+      setMessage(format === "bibtex" ? "Downloaded the bibliography." : "Downloaded the prepared manuscript with your author-review disclosure.");
+    } else if (prepared === "original") {
       setMessage("Downloaded the original prepared validation artifact. It retains the source run’s settings and review state.");
     } else if (Number(response.headers.get("X-CiteWise-Unverified-References") ?? 0) > 0) {
       setMessage("Exported as a draft: unverified references are marked in the bibliography and named in the draft notice.");

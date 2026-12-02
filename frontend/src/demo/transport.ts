@@ -505,22 +505,28 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     const hasPreparedFigure = selectedFigures.length === 1 && state.runs.some(({projectId, scenario, run}) =>
       projectId === child && scenario === fixture.kind && run.id === selectedFigures[0] && run.task === "figure" && run.decision === "accepted")
       && recordedSourceSelection(project).concepts === recordedSourceSelection(original).concepts;
+    const authorReviewed = !body.original_prepared && project.authorReviewed === true;
+    const originalDisclosure = original.recordingExport?.disclosure;
+    const expectedDisclosure = authorReviewed
+      ? `${originalDisclosure?.trim() ?? ""} The author reviewed and edited the content.`
+      : originalDisclosure;
     if (!body.original_prepared && (body.venue !== "article" || body.citation_style !== "numeric" ||
       (selectedFigures.length > 0 && !hasPreparedFigure) ||
       JSON.stringify(acceptedTables(project)) !== JSON.stringify(acceptedTables(original)) ||
-      !sameSections || project.title !== original.title || body.disclosure !== original.recordingExport?.disclosure ||
+      !sameSections || project.title !== original.title || body.disclosure !== expectedDisclosure ||
       manuscriptReadiness(project).exportEligibility !== "final" ||
       missingManuscriptSources(manuscriptSources(original), project).length)) {
       return error("Prepared exports are available for the original saved manuscript in General article format with numbered citations. Use Markdown to include your edits.");
     }
     const formats: Record<string, string> = { pdf:"manuscript.pdf",docx:"manuscript.docx",latex:"manuscript.tex",bibtex:"references.bib",archive:"manuscript-source.zip" };
     if (!formats[body.format]) return error(unsupported);
-    const response = await fetch(`/demo/${fixture.kind}${hasPreparedFigure ? "-with-figure" : ""}-${formats[body.format]}?edition=4`);
+    const edition = `${fixture.kind}${hasPreparedFigure ? "-with-figure" : ""}${authorReviewed ? "-author-reviewed" : ""}`;
+    const response = await fetch(`/demo/${edition}-${formats[body.format]}?edition=4`);
     if (!response.ok) return error("The saved export is unavailable.", 404);
     return new Response(await response.arrayBuffer(), { headers: {
       "Content-Type": response.headers.get("Content-Type") ?? "application/octet-stream",
       "X-CiteWise-Verification": manuscriptReadiness(original).verification.complete ? "complete" : "incomplete",
-      "X-CiteWise-Prepared-Artifact": "original",
+      "X-CiteWise-Prepared-Artifact": authorReviewed ? "author-reviewed" : "original",
     } });
   }
   if (runId !== "runs") return error(unsupported, 404);
