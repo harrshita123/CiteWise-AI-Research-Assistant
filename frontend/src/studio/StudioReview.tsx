@@ -274,7 +274,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
               disabled={!accountReady || Boolean(busy) || !written.length} onClick={() => void act(format, () => exportAs(format))}>
               {busy === format ? "Preparing…" : label}</button>)}
         <button type="button" className="studio-button secondary" disabled={!written.length}
-          onClick={() => download(new Blob([manuscriptMarkdown(project, disclosure, import.meta.env.MODE === "recording" ? style : "numeric", import.meta.env.MODE === "recording")], { type: "text/markdown;charset=utf-8" }), "citewise-manuscript.md")}>Markdown</button>
+          onClick={() => download(new Blob([manuscriptMarkdown(project, disclosure, import.meta.env.MODE === "recording" ? style : "numeric", import.meta.env.MODE === "recording", readiness.exportEligibility === "final")], { type: "text/markdown;charset=utf-8" }), "citewise-manuscript.md")}>Markdown</button>
       </div>
     </section>
   </section>;

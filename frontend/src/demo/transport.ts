@@ -6,6 +6,7 @@ import type { Project, Source } from "../studio/model";
 import type { OrchestraRun } from "../studio/orchestraApi";
 import { asset, demoUser, fixtures, read, record, store, topicKey, type StoredRun } from "./localState";
 import questions from "./questions.json";
+import { manuscriptReadiness } from "../studio/sectionConfidence";
 import { localPdfs } from "./pdfs";
 
 const sampleId = "neves-2022";
@@ -62,7 +63,7 @@ function recommendation(source: Source): Recommendation {
     access: source.paperId ? "library" : source.access, publication_type: source.publicationType };
 }
 function paperRows(data: Fixture[]): Paper[] {
-  return [sample, ...Object.values(localPdfs).filter(entry => entry.paper).map(entry => entry.paper!), ...data.flatMap(({ project }) => project.candidates.filter(source => source.paperId).map(source => {
+  return [sample, ...Object.values(localPdfs).filter(entry => entry.paper).map(entry => entry.paper!), ...data.flatMap(({ project }) => project.candidates.filter(source => source.paperId && !localPdfs[source.paperId]).map(source => {
     const checked = project.references?.find(ref => ref.sourceId === source.id)?.verified;
     const quotes = project.claims.filter(claim => claim.sourceId === source.id);
     return { ...sample, id: source.paperId!, filename: source.title + ".pdf", page_count: 0, chunk_count: quotes.length,
@@ -96,7 +97,7 @@ function replayStep(entry: StoredRun, saved: { project: Project; version: number
     const fixture = source.sections.find(section => section.id === next || topicKey(section.title) === topicKey(target?.title ?? ""));
     if (target && fixture && (run.task !== "manuscript" || !target.body.trim())) {
       const original = project.claims.filter(claim => claim.sectionId === target.id);
-      const claims = source.claims.filter(claim => claim.sectionId === fixture.id && project.approved.includes(claim.sourceId))
+      const claims = source.claims.filter(claim => claim.sectionId === fixture.id && (claim.status === "Framing" || project.approved.includes(claim.sourceId)))
         .map(claim => ({ ...claim, sectionId: target.id }));
       const before = target.body;
       const change = run.task !== "verify_manuscript" && run.action !== "review";
@@ -118,7 +119,7 @@ function replayStep(entry: StoredRun, saved: { project: Project; version: number
       }
       const matching = claims.filter(claim => target.body.includes(claim.text));
       for (const claim of original) {
-        if (project.approved.includes(claim.sourceId) && target.body.includes(claim.text) &&
+        if ((claim.status === "Framing" || project.approved.includes(claim.sourceId)) && target.body.includes(claim.text) &&
             !matching.some(row => row.text === claim.text && row.sourceId === claim.sourceId)) matching.push({ ...claim, sectionId: target.id });
       }
       project.claims = [...project.claims.filter(claim => claim.sectionId !== target.id), ...matching];
@@ -136,7 +137,16 @@ function replayStep(entry: StoredRun, saved: { project: Project; version: number
     if (run.task === "manuscript" || run.task === "verify_manuscript") {
       const original = source.sections.every(row => project.sections.some(s => s.title === row.title && s.body === row.body));
       if (original) {
-        project.verification = source.verification;
+        const sectionIds = new Map(source.sections.map(row => [row.id, project.sections.find(s => s.title === row.title)!.id]));
+        if (source.verification) project.verification = { ...source.verification,
+          removed: source.verification.removed.map(row => ({ ...row, sectionId: sectionIds.get(row.sectionId) ?? row.sectionId })),
+        };
+        if (source.review) project.review = { ...source.review,
+          sections: source.review.sections.map(id => sectionIds.get(id) ?? id),
+        };
+        if (!project.title || topicKey(project.title) === topicKey(project.topic)) project.title = source.title;
+        project.tables ??= source.tables;
+        project.recordingExport ??= source.recordingExport;
         project.references = source.references?.filter(ref => project.approved.includes(ref.sourceId));
       }
     }
@@ -245,7 +255,15 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     if (method === "DELETE") { state.hiddenPapers.push(paper.id); store(state); return json(null); }
     if (child === "verification") return error("This demo uses the saved publication record. Live checking is unavailable.");
     if (child === "structure") {
-      if (paper.id !== sampleId) return error(unsupported);
+      if (paper.id !== sampleId) {
+        const publication = paper.publication_identity;
+        if (!localPdfs[paper.id] || !publication?.abstract) return error(unsupported);
+        return json({ title: publication.title, authors: publication.authors, venue: publication.venue,
+          page_count: paper.page_count, readable_pages: 1, unreadable_pages: [], partial: true,
+          sections: [{ id: "abstract", name: "Abstract", page: 1, kind: "heading", confidence: "clear",
+            excerpt: publication.abstract, words: publication.abstract.split(/\s+/).length }],
+          diagnostics: { multi_column_pages: 0, classifications: {}, truncated: true } });
+      }
       return json({ title: sampleTitle, authors: sample.publication_identity?.authors, venue: "PLOS ONE",
         page_count: 18, readable_pages: 18, unreadable_pages: [], partial: false,
         sections: [{ id: "method", name: "Simulation and modeling", page: 2, kind: "heading", confidence: "clear",
@@ -276,15 +294,19 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   }
   if (child === "orchestra" && action === "capabilities") return json({ upstream: "Prepared data", model_transport: true, pdf_export: true, model_provider: "Prepared data" });
   if (child === "reference-topics") {
-    const rag = data.find(item => item.kind === "rag")!.project;
-    if (action !== sampleId && action !== rag.reference?.paperId) return error(unsupported);
-    // The sample illustrates research reliability; the prepared direction studies grounding techniques.
-    return json({ directions: [{ id: "rag", topic: rag.topic, relevance: "Extend the discussion of research reliability to factual grounding in language-model answers.",
-      gap: rag.gaps[0]?.description ?? "", gap_status: "potential", approach: rag.direction || rag.objectives,
-      contribution: rag.contribution, evidence_limitations: "Prepared direction based on the saved bibliography.",
-      paperType: rag.paperType, evidence: [], sources: rag.candidates.map(recommendation) }],
-      literature: rag.candidates.map(recommendation), ranking: "complete", literature_count: rag.candidates.length,
-      provider_errors: {}, dispatch_count: 0, origin: "literature_only" });
+    const match = data.find(item => item.project.mode === "similar" && action === item.project.reference?.paperId);
+    if (!match) return error(unsupported);
+    const project = match.project;
+    return json({ directions: [{ id: match.kind, topic: project.topic,
+      relevance: "Compare the selected review’s broader mental health evidence with a depression-focused review.",
+      gap: "Measurement and usage patterns to distinguish in future longitudinal studies", gap_status: "potential",
+      approach: project.direction || project.objectives, contribution: project.contribution,
+      evidence_limitations: "A narrative comparison of two source reviews, without pooling primary studies.",
+      paperType: project.paperType, evidence: getEvidence(project, [action]).slice(0, 2).map(row => ({
+        title: project.reference?.title, kind: "Source excerpt", page: row.page, text: row.text,
+      })), sources: project.candidates.map(recommendation) }],
+      literature: project.candidates.map(recommendation), ranking: "complete", literature_count: project.candidates.length,
+      provider_errors: {}, dispatch_count: 0, origin: "prepared" });
   }
   const saved = state.projects.find(item => item.project.id === child);
   const body = await getBody(options);
@@ -352,22 +374,24 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   if (action !== "orchestra") return error(unsupported);
   if (runId === "export") {
     if (!fixture) return error(unsupported);
-    if (!body.original_prepared && (body.venue !== "article" || body.citation_style === "none" || body.figures?.length ||
-      project.tables?.some(table => table.accepted) ||
-      fixture.project.sections.some(s => !project.sections.some(row => row.title === s.title && row.body === s.body)) ||
-      project.title !== fixture.project.title)) {
+    const original = fixture.project;
+    const acceptedTables = (p: Project) => (p.tables ?? []).filter(table => table.accepted);
+    const sameSections = original.sections.length === project.sections.length &&
+      original.sections.every((row, index) => row.title === project.sections[index].title && row.body === project.sections[index].body);
+    if (!body.original_prepared && (body.venue !== "article" || body.citation_style !== "numeric" || body.figures?.length ||
+      JSON.stringify(acceptedTables(project)) !== JSON.stringify(acceptedTables(original)) ||
+      !sameSections || project.title !== original.title || body.disclosure !== original.recordingExport?.disclosure ||
+      manuscriptReadiness(project).exportEligibility !== "final" ||
+      original.references?.some(ref => !project.approved.includes(ref.sourceId)))) {
       return error("Prepared exports are available for the original saved manuscript in General article format with numbered citations. Use Markdown to include your edits.");
     }
-    if (!body.original_prepared && fixture.project.references?.some(ref => !project.approved.includes(ref.sourceId))) {
-      return error("The original prepared export cites a source no longer approved in this project.");
-    }
     const formats: Record<string, string> = { pdf:"manuscript.pdf",docx:"manuscript.docx",latex:"manuscript.tex",bibtex:"references.bib",archive:"manuscript-source.zip" };
-    if (!formats[body.format] || fixture.kind === "social" && body.format !== "docx") return error(unsupported);
+    if (!formats[body.format]) return error(unsupported);
     const response = await fetch(`/demo/${fixture.kind}-${formats[body.format]}`);
     if (!response.ok) return error("The saved export is unavailable.", 404);
     return new Response(await response.arrayBuffer(), { headers: {
       "Content-Type": response.headers.get("Content-Type") ?? "application/octet-stream",
-      "X-CiteWise-Verification": fixture.kind === "social" ? "incomplete" : "complete",
+      "X-CiteWise-Verification": manuscriptReadiness(original).verification.complete ? "complete" : "incomplete",
       "X-CiteWise-Prepared-Artifact": "original",
     } });
   }

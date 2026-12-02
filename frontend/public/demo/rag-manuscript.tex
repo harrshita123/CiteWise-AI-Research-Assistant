@@ -6,7 +6,7 @@
 
 \usepackage{url}
 
-
+\usepackage{longtable,array}
 
 \title{Retrieval-augmented generation for reducing factual errors in large language models}
 
@@ -18,9 +18,7 @@
 
 \begin{abstract}
 
-This review examines published evidence on retrieval-augmented generation for reducing factual errors in large language models. It synthesizes statements from 4 publications whose full text was accessible and indexed, identified through academic metadata searches. This technique addresses the issue of factual errors in LLMs by grounding the generated text in factual data retrieved from a knowledge base, according to the study on RAG for knowledge-intensive NLP tasks \cite{ref1}.
-
-The effectiveness of RAG in reducing hallucinations and improving factual accuracy is supported by evaluations using ROUGE-L and BERTScore in human-authored lay language text \cite{ref2}. DuetRAG, a novel Collaborative Retrieval-Augmented Generation framework, is proposed to further improve LLM performance by combining retrieval with domain knowledge fine-tuning \cite{ref3}. Because the literature was not systematically screened and only accessible full texts were used, these findings are indicative rather than exhaustive.
+This narrative review compares studies that connect language generation to retrieved information. DuetRAG combines retrieval with domain knowledge fine-tuning as a design for collaborative question answering \cite{ref1}. The lay-language study compared generated text with human-authored targets using ROUGE-L and BERTScore \cite{ref2}. The papers illustrate why architecture design, source grounding and evaluation of generated text should be reported separately. This review makes no pooled estimate of factual-error reduction.
 
 \end{abstract}
 
@@ -28,9 +26,7 @@ The effectiveness of RAG in reducing hallucinations and improving factual accura
 
 \section{Introduction}
 
-Retrieval-Augmented Generation (RAG) is an approach that enhances Large Language Models (LLMs) by incorporating relevant external information retrieved from a knowledge base \cite{ref1}. This method adds domain-specific context to the generated responses, leveraging the LLM's ability to generate text while integrating embeddings from existing documents stored in vector databases \cite{ref1}. The technique of retrieval augmentation presents an intuitive fit for acquiring external knowledge in LLMs \cite{ref2}.
-
-To improve this, a novel Collaborative Retrieval-Augmented Generation framework called DuetRAG has been proposed \cite{ref3}. Retrieval-Augmented Language Modeling (RALM) is another promising approach that grounds the language model during generation by conditioning on relevant documents retrieved from an external knowledge source \cite{ref4}.
+Retrieval-Augmented Generation (RAG) is an approach that enhances Large Language Models (LLMs) by incorporating relevant external information retrieved from a knowledge base \cite{ref3}. This method adds domain-specific context to the generated responses, leveraging the LLM's ability to generate text while integrating embeddings from existing documents stored in vector databases \cite{ref3}. The objective is to compare how selected studies incorporate retrieved evidence and how their evaluation designs constrain claims about factual errors.
 
 \section{Literature Search and Selection}
 
@@ -38,43 +34,57 @@ This narrative review draws on publications identified through academic metadata
 
 \section{Background}
 
-RAG models, such as those based on BART or BERT, produce more specific, diverse, and factual language compared to parametric-only sequence-to-sequence models, thereby reducing hallucinations \cite{ref1}.
+Retrieval-Augmented Language Modeling (RALM) is another promising approach that grounds the language model during generation by conditioning on relevant documents retrieved from an external knowledge source \cite{ref4}. For the purposes of this review, conditioning on retrieved documents is treated as a design feature. Whether a generated sentence is supported is an evaluation question that must be measured separately.
 
-\section{Outline Heading 2: DuetRAG Framework for Collaborative RAG}
+\section{Collaborative Retrieval in DuetRAG}
 
-The DuetRAG framework integrates domain knowledge fine-tuning with retrieval-augmented generation to improve knowledge retrieval quality \cite{ref3}. This approach simultaneously enhances the domain-specific capabilities of the model and leverages external information retrieval \cite{ref3}. DuetRAG demonstrates improved performance on domain-specific knowledge question answering tasks \cite{ref3}. The DuetRAG framework is designed to improve the knowledge retrieval quality, which in turn enhances the generation quality \cite{ref3}.
+The DuetRAG framework integrates domain knowledge fine-tuning with retrieval-augmented generation to improve knowledge retrieval quality \cite{ref1}. DuetRAG demonstrates improved performance on domain-specific knowledge question answering tasks \cite{ref1}. Performance on the reported domain task should be interpreted within that evaluation setting. This review does not extrapolate the result to unrelated document collections.
 
-\section{Outline Heading 3: Active Retrieval-Augmented Generation}
+\section{Retrieval and Language Model Evaluation}
 
-DuetRAG is a novel framework that simultaneously integrates domain fine-tuning and retrieval-augmented generation to enhance knowledge retrieval quality \cite{ref3}. This approach aims to improve generation quality by leveraging external information effectively \cite{ref3}. The effectiveness of retrieval-augmented generation is demonstrated through various applications, including factual question answering and lay language generation \cite{ref4}.
+Researchers used ROUGE-L and BERTScore metrics to compare generated text against human-authored lay language text \cite{ref2}. The input length limitation of BERT (512 tokens) and BART (1024 tokens) prevented retrieval-augmented generation for abstract-level lay language generation \cite{ref2}. Similarity to a human-authored target and factual support from the retrieved evidence are separate endpoints in this review.
 
 \section{Comparative Analysis}
 
-Researchers used ROUGE-L and BERTScore metrics to compare generated text against human-authored lay language text \cite{ref2}. The input length limitation of BERT (512 tokens) and BART (1024 tokens) prevented retrieval-augmented generation for abstract-level lay language generation \cite{ref2}. PubMed pre-trained models outperformed Vanilla LLMs in sentence-level simplification tasks \cite{ref2}. PubMed pre-trained model achieved better performance than Vanilla LLMs on sentence-level simplification \cite{ref2}.
+This approach simultaneously enhances the domain-specific capabilities of the model and leverages external information retrieval \cite{ref1}. The lay-language experiment instead scores similarity to human-authored text \cite{ref2}. The reviewed papers therefore offer different kinds of evidence. The first addresses domain-specific question answering, while the second examines lay-language text generation. Their metrics are not pooled in this review.
+
+{\footnotesize
+\begin{longtable}{p{0.210\linewidth}p{0.210\linewidth}p{0.210\linewidth}p{0.210\linewidth}}
+\caption{Literature comparison. Comparison using excerpts saved in the literature matrix.} \\
+\hline
+\textbf{Source} & \textbf{Methods} & \textbf{Findings} & \textbf{Limitations} \\ \hline
+\endfirsthead
+\hline
+\textbf{Source} & \textbf{Methods} & \textbf{Findings} & \textbf{Limitations} \\ \hline
+\endhead
+DuetRAG: Collaborative Retrieval-Augmented Generation & Collaborative retrieval with domain fine-tuning & Reported task-specific question-answering performance & Bounded to the evaluated domain tasks \\
+Retrieval augmentation of large language models for lay language generation & Lay-language generation scored using ROUGE-L and BERTScore & Compared output with human-written targets & Context limits prevented retrieval augmentation at abstract level \\
+Deploying Large Language Models With Retrieval Augmented Generation & Discusses retrieval and vector databases & Explains how retrieval supplies external context & No pooled effect used in this manuscript \\
+In-Context Retrieval-Augmented Language Models & In-context retrieval-augmented language modeling & Conditions generation on external documents & Different task setting from lay-language generation \\
+\hline
+\end{longtable}}
 
 \section{Discussion}
 
-DuetRAG is a novel multi-model collaboration framework designed to enhance the performance of question-answering models in specific domains with few training samples and complex environments \cite{ref3}.
+DuetRAG was designed for question answering where domain-specific training samples are limited \cite{ref1}. The lay-language study evaluated its models against human-authored targets \cite{ref2}. A comparative evaluation should report whether retrieval found the right passage, whether the generated text followed that passage and whether the claimed improvement was measured directly.
 
 \section{Limitations}
 
-The framework's need for extensive domain-specific data for fine-tuning might limit its applicability in scenarios with scarce resources \cite{ref3}.
+Model context limits kept the lay-language experiment from testing retrieval at abstract level \cite{ref2}. This review uses a small, accessible selection and does not establish a pooled effect. Differences in task, evaluation target and model context prevent a single factual-error estimate across the included studies.
 
 \section{Research Gaps and Future Directions}
 
-Researchers have developed various strategies to mitigate the challenges associated with retrieval-augmented generation (RAG) for improving factual accuracy in large language models \cite{ref3}.
+Evaluate the same evidence-grounded tasks with and without retrieval, while keeping the generation model and scoring rubric fixed. Assess passage retrieval and claim support separately and report results by source availability. The reviewed lay-language experiment uses similarity measures against human-written targets, illustrating why the evaluation endpoint should be named explicitly \cite{ref2}.
 
 \section{Conclusion}
 
-Retrieval-Augmented Generation (RAG) is a technique that enhances Large Language Models (LLMs) by integrating external knowledge during text generation \cite{ref1}. This approach helps reduce factual errors by grounding the generated text in reliable data sources, which is supported by findings from the literature review \cite{ref1}. The effectiveness of RAG in improving factuality is demonstrated in studies comparing it to parametric-only models, which show significant reductions in hallucinations \cite{ref1}.
-
-DuetRAG, a novel framework combining RAG with domain knowledge fine-tuning, further advances this concept by enabling collaborative retrieval and generation processes \cite{ref3}. RAG has been shown to improve performance in various NLP tasks, including question answering, by leveraging external knowledge bases effectively \cite{ref3}. A potential direction for further research is the open question: How does retrieval-augmented generation work to reduce factual errors in large language models?
+Retrieval-augmented language modeling conditions generation on documents drawn from an external source \cite{ref4}. The studies reviewed here motivate task-specific evaluations with explicit evidence and factuality outcomes. Their different evaluation targets do not establish a general estimate for how much retrieval reduces factual errors.
 
 \section*{AI assistance disclosure}
 
-Drafted with AI assistance (local model) and checked against the cited sources; reviewed by the author.
+This recording manuscript was prepared from prior CiteWise drafting and revised offline against the cited sources.
 
-\bibliographystyle{plain}
+\bibliographystyle{unsrt}
 
 \bibliography{references}
 

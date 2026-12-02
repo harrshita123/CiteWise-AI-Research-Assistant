@@ -5,7 +5,7 @@ import type { OrchestraRun } from "../studio/orchestraApi";
 
 export const localDemo = import.meta.env.MODE === "recording";
 export const demoUser = { id: "citewise-recording", email: "demo@citewise.example", name: "Demo workspace", role: "user" } as const;
-const key = "citewise.recording.v2";
+const key = "citewise.recording.v3";
 export type StoredRun = { run: OrchestraRun; projectId: string; scenario: string; sectionIds: string[]; started: number; applied: number };
 type State = { signedIn: boolean; projects: SavedProject[]; scenario: Record<string, string>; runs: StoredRun[];
   conversations: Conversation[]; hiddenPapers: string[]; seeded: boolean };
@@ -37,5 +37,5 @@ export function asset<T>(name: string): Promise<T> {
 }
 export const topicKey = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase().replace(/[?!.]+$/, "");
 export const fixtures = () => Promise.all(["social", "rag"].map(async kind =>
-  ({ kind, project: await asset<Project>(`${kind}-project-v2.json`) })));
+  ({ kind, project: await asset<Project>(`${kind}-project-v3.json`) })));
 export function record(project: Project, version: number): SavedProject { return { project, version }; }
