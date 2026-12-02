@@ -292,6 +292,13 @@ body::before { content: none; }
   display: grid; grid-template-columns: minmax(180px,.86fr) minmax(230px,1.3fr) auto; gap: 16px; align-items: center;
   padding: clamp(15px, 2.2vw, 30px); border: 1px solid var(--cw-border); border-radius: 14px; background: var(--cw-brand-grad-soft);
 }
+.workspace-page form.paper-upload {
+  max-inline-size: 42rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: clamp(16px, 2vw, 24px);
+}
+.workspace-page form.paper-upload > .primary-button { justify-self: start; }
 .workspace-page .paper-upload-heading { margin: 0; min-width: 0; }
 .workspace-page .paper-upload-icon { width: 45px; height: 45px; border-radius: 9px; color: var(--cw-brand-ink); background: var(--cw-brand-soft-2); }
 .workspace-page .paper-upload-heading h2 { font-size: 1.16rem; }
