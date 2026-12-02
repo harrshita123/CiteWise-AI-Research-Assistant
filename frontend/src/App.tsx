@@ -102,7 +102,9 @@ function ConnectedApp() {
   return (
     <Routes>
       {import.meta.env.DEV && <Route path="/__preview" element={<DesignPreview />} />}
-      <Route path="/" element={demoMode ? <GuestOnly><DemoEntry /></GuestOnly> : <LandingPage />} />
+      {/* The real CiteWise homepage in every mode; the demo starts from its Try demo action. */}
+      <Route path="/" element={<LandingPage demo={Boolean(demoMode)} />} />
+      {demoMode && <Route path="/demo-mode" element={<GuestOnly><DemoEntry /></GuestOnly>} />}
       <Route path="/login" element={<GuestOnly>{demoMode ? <DemoEntry /> : <LoginPage />}</GuestOnly>} />
       <Route path="/signup" element={<GuestOnly>{demoMode ? <DemoEntry /> : <SignupPage />}</GuestOnly>} />
       <Route element={<WorkspaceRoute demoMode={demoMode && import.meta.env.MODE !== "recording"} />}>

@@ -7,6 +7,9 @@ Deploy only the generated static output to the existing Vercel demo project `cit
 
 ## Recording path
 
+The demo opens on the real CiteWise homepage. Try demo leads to Demo Mode (`/demo-mode`); Open demo workspace
+opens the Dashboard, and Back to home returns to the homepage.
+
 1. Open the demo workspace. In Library, open the Neves et al. paper and select Ask this paper.
 2. Ask “How many published findings were used per simulation?” and open the page 14 evidence.
    Two other prepared choices are “How did the authors simulate each experiment?” and

@@ -655,3 +655,23 @@ body::before { content: none; }
 .workspace-page .research-more-suggestions {
   background: transparent; border: 0; color: var(--cw-brand-ink); font: inherit; font-size: .86rem; padding: 4px 0;
 }
+
+/* Active Research conversation: no outer card in either theme, aligned with the paper header and composer. */
+html .workspace-page .research-main.research-active .research-transcript .research-conversation,
+html .workspace-page .research-main.research-active .research-transcript .research-message-list {
+  max-width: 100%; background: transparent; border: 0; box-shadow: none; border-radius: 0;
+}
+html .workspace-page .research-main.research-active .research-transcript .question-recommendations { max-width: 100%; }
+html .workspace-page .research-main.research-active .research-message-answer { padding-inline: 2px; line-height: 1.65; }
+
+/* Library paper detail: one aligned, wrapping action row and compact metadata lines. */
+.workspace-page .paper-preview .paper-studio-actions {
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--workspace-space-sm); margin-block: var(--workspace-space) var(--workspace-space-sm);
+}
+.workspace-page .paper-preview .paper-studio-actions > :is(a,button) {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--workspace-control);
+  padding: 0 var(--workspace-space); border-radius: var(--workspace-control-radius); font-size: .9rem; line-height: 1.2; white-space: nowrap;
+}
+.workspace-page .paper-preview > p { margin-block: .35rem; }
+.workspace-page .paper-preview > p:has(> strong) { margin-block: .75rem; }
+.workspace-page .research-message-answer > small + small::before { content: " · "; }

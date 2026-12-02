@@ -17,6 +17,22 @@ const actions: Action[] = [
   { id: "missing", icon: "warning", label: "Identify missing information", task: "assist", instructions: "Identify what evidence or information is still missing from this section." },
 ];
 
+/** Reveals a prepared answer progressively (recording build only) so it reads like a response being written. */
+function ProgressiveAnswer({ text }: { text: string }) {
+  const [shown, setShown] = useState(recording ? 0 : text.length);
+  useEffect(() => {
+    if (!recording) { setShown(text.length); return; }
+    setShown(0);
+    const step = Math.max(4, Math.ceil(text.length / 60));
+    const id = window.setInterval(() => setShown(count => {
+      if (count + step >= text.length) { window.clearInterval(id); return text.length; }
+      return count + step;
+    }), 25);
+    return () => window.clearInterval(id);
+  }, [text]);
+  return <p className="studio-assistant-answer" aria-busy={shown < text.length}>{text.slice(0, shown)}</p>;
+}
+
 const questionAction = (instructions: string): Action => ({ id: "question", icon: "search", label: "Source question", task: "assist", instructions });
 
 type Result = { base: string; run: OrchestraRun; artifact: OrchestraArtifact; action: string; sectionId: string };
@@ -36,6 +52,8 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState("");
   const latest = useRef(project);
+  const resultRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (result) resultRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [result]);
   latest.current = project;
   const section = project.sections.find(item => item.id === sectionId);
   const approved = project.candidates.filter(source => project.approved.includes(source.id));
@@ -165,11 +183,48 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
     <h3>Research assistant</h3>
     <p>{section ? <>Working on <strong>{section.title || "this section"}</strong>{selection ? " · selected text included" : ""}.</> : "Select a section in the manuscript."}</p>
     {!approved.length && <p role="status">Approve sources with full text to use the assistant.</p>}
-    {(starting || running) && <p role="status">Preparing the assistant result…</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <article className="studio-item studio-stack">
+    <section aria-label="Writing assistance" className="studio-assistant-group">
+      <h4>Writing</h4>{actions.slice(0, 3).map(actionRow)}
+      {section && Boolean(project.sectionHistory?.[section.id]?.length) && <button className="studio-assistant-row" type="button" disabled={disabled}
+        onClick={() => { setResult(undefined); onRestore(section.id); }}><WorkspaceIcon name="clock" size={16} />Restore previous version</button>}
+    </section>
+    <section aria-label="Research assistance" className="studio-assistant-group">
+      <h4>Research</h4>
+      {actions.slice(4).map(actionRow)}
+      <button className="studio-assistant-row" type="button" disabled={!section || generating}
+        onClick={() => section && setSearchingSection(section.id)}><WorkspaceIcon name="search" size={16} />Find additional research</button>
+      {section && !recording && <button className="studio-assistant-row" type="button" disabled={generating}
+        onClick={onResearch}>Open Research stage</button>}
+      {searchingSection === section?.id && <SectionEvidenceSearch project={project} sectionId={searchingSection} update={update}
+        syncProject={syncProject} onClose={() => setSearchingSection("")}
+        onUse={action => {
+          setSearchingSection("");
+          if (recording && action === "expand") void ask(actions[1]);
+          else onSectionAction(searchingSection, action);
+        }} />}
+    </section>
+    <section aria-label="Evidence assistance" className="studio-assistant-group">
+      <h4>Evidence</h4>{actionRow(actions[3])}
+      {section && <button className="studio-assistant-row" type="button" disabled={disabled || !section.body.trim()}
+        onClick={() => onSectionAction(section.id, "review")}><WorkspaceIcon name="shield" size={16} />Review statements</button>}
+    </section>
+    <form className="studio-stack studio-assistant-group" onSubmit={event => {
+      event.preventDefault();
+      if (!disabled && question.trim()) void ask(questionAction(question.trim()));
+    }}>
+      <label>Ask about your sources<textarea rows={2} maxLength={700} value={question} onChange={event => setQuestion(event.target.value)}
+        placeholder="Ask a question about the evidence" /></label>
+      <button type="submit" className="studio-button" disabled={disabled || !question.trim()}>Ask</button>
+      {suggestions.length > 0 && <div className="studio-assistant-suggestions" aria-label="Suggested source questions">
+        {suggestions.map(prompt => <button type="button" key={prompt} disabled={disabled}
+          onClick={() => { setQuestion(prompt); void ask(questionAction(prompt)); }}>{prompt}</button>)}
+      </div>}
+    </form>
+    {(starting || running) && <p role="status" className="studio-assistant-result">Preparing the assistant result…</p>}
+    {result && <article ref={resultRef} className="studio-item studio-stack studio-assistant-result" aria-live="polite">
       <strong>{result.action}</strong>
-      {result.artifact.data.text ? <p className="studio-assistant-answer">{result.artifact.data.text}</p>
+      {result.artifact.data.text ? <ProgressiveAnswer text={result.artifact.data.text} />
         : <p>The available evidence does not answer this request.</p>}
       {result.artifact.data.missing?.length ? <small>Still missing: {result.artifact.data.missing.join("; ")}</small> : null}
       {sources.length > 0 && <details><summary>Supporting sources ({sources.length})</summary>
@@ -191,42 +246,5 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
       </>}
       {result.artifact.data.kind === "assist" && <button type="button" className="studio-button secondary" onClick={() => setResult(undefined)}>Close result</button>}
     </article>}
-    <section aria-label="Writing assistance" className="studio-assistant-group">
-      <h4>Writing assistance</h4>{actions.slice(0, 3).map(actionRow)}
-    </section>
-    <details className="studio-advanced studio-assistant-group"><summary>Evidence and research</summary>
-      <h4>Research</h4>
-      {actions.slice(4).map(actionRow)}
-      <button className="studio-assistant-row" type="button" disabled={!section || generating}
-        onClick={() => section && setSearchingSection(section.id)}><WorkspaceIcon name="search" size={16} />Find additional research</button>
-      {section && !recording && <button className="studio-assistant-row" type="button" disabled={generating}
-        onClick={onResearch}>Open Research stage</button>}
-      {searchingSection === section?.id && <SectionEvidenceSearch project={project} sectionId={searchingSection} update={update}
-        syncProject={syncProject} onClose={() => setSearchingSection("")}
-        onUse={action => {
-          setSearchingSection("");
-          if (recording && action === "expand") void ask(actions[1]);
-          else onSectionAction(searchingSection, action);
-        }} />}
-      <h4>Evidence</h4>{actionRow(actions[3])}
-      {section && <button className="studio-assistant-row" type="button" disabled={disabled || !section.body.trim()}
-        onClick={() => onSectionAction(section.id, "review")}><WorkspaceIcon name="shield" size={16} />Review statements</button>}
-    </details>
-    <form className="studio-stack studio-assistant-group" onSubmit={event => {
-      event.preventDefault();
-      if (!disabled && question.trim()) void ask(questionAction(question.trim()));
-    }}>
-      <label>Ask about your sources<textarea rows={2} maxLength={700} value={question} onChange={event => setQuestion(event.target.value)}
-        placeholder="Ask a question about the evidence" /></label>
-      <button type="submit" className="studio-button" disabled={disabled || !question.trim()}>Ask</button>
-      {suggestions.length > 0 && <div className="studio-assistant-suggestions" aria-label="Suggested source questions">
-        {suggestions.map(prompt => <button type="button" key={prompt} disabled={disabled}
-          onClick={() => { setQuestion(prompt); void ask(questionAction(prompt)); }}>{prompt}</button>)}
-      </div>}
-    </form>
-    {section && Boolean(project.sectionHistory?.[section.id]?.length) && <details className="studio-advanced"><summary>Section review and versions</summary>
-      <button className="studio-assistant-row" type="button" disabled={disabled}
-        onClick={() => { setResult(undefined); onRestore(section.id); }}><WorkspaceIcon name="clock" size={16} />Restore previous version</button>
-    </details>}
   </div>;
 }
