@@ -15,7 +15,7 @@ export type OrchestraArtifact = { role: string; section: string | null; usage?: 
   input_tokens?: number; output_tokens?: number; reasoning_tokens?: number };
   data: { kind: string; text?: string; missing?: string[]; written?: { status: string; sentences?: number };
     claim_count?: number; batch_count?: number; removed?: { sectionId: string; text: string; status: string }[]; claims?: OrchestraClaim[]; withheld?: OrchestraClaim[]; evidence?: OrchestraEvidence[];
-    caption?: string; title?: string; source?: string; chart?: string; units?: string; row_count?: number;
+    caption?: string; title?: string; image_url?: string; source?: string; chart?: string; units?: string; row_count?: number;
     issues?: { section_title: string; excerpt: string; kind: string; suggestion: string }[];
     cells?: { column: string; quote: string; source_id: string; title: string; page: number | null; section: string | null; evidence_id: string }[];
     section_plan?: { title: string; purpose: string; points: string[]; evidence_ids: string[]; figures: string[]; missing: string[] }[] } };

@@ -69,7 +69,7 @@ export default function FigurePanel({ project, accountReady, modelAvailable, syn
     </form>
     {error && <p role="alert">{error}</p>}
     {run?.status === "awaiting_review" && artifact && <figure className="orchestra-figure">
-      <img src={orchestraFigureUrl(project.id, run.id)} width={720} height={430} alt={artifact.data.title ?? "Figure preview"} />
+      <img src={import.meta.env.MODE === "recording" ? artifact.data.image_url : orchestraFigureUrl(project.id, run.id)} width={720} height={430} alt={artifact.data.title ?? "Figure preview"} />
       <figcaption>{artifact.data.caption || artifact.data.title}</figcaption>
       {suggestion && <p><small>Suggested caption: {suggestion}</small></p>}
       <div className="studio-actions">

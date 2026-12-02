@@ -9,9 +9,9 @@ export class StudioApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-async function request<T>(path: string, method = "GET", body?: object): Promise<T> {
+async function request<T>(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<T> {
   const response = await observedFetch("studio", api + path, {
-    method, credentials: "include", headers: body ? { "Content-Type": "application/json" } : undefined,
+    method, signal, credentials: "include", headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
@@ -128,4 +128,10 @@ export type ResearchPreparation = {
 
 export function prepareStudioResearch(id: string, version: number) {
   return request<ResearchPreparation>(`/${encodeURIComponent(id)}/prepare`, "POST", { version });
+}
+
+
+export type RecordingOptions = { topics: string[]; references: string[] };
+export function getRecordingOptions(signal: AbortSignal) {
+  return request<RecordingOptions>("/recording-options", "GET", undefined, signal);
 }

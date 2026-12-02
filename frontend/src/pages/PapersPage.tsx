@@ -367,9 +367,6 @@ export default function PapersPage() {
                     if (event.currentTarget.open && frame && !frame.hasAttribute("src")) frame.src = paperFileUrl(selected.paper.id);
                   }}>
                     <summary>Open PDF viewer</summary>
-                    <div className="paper-studio-actions">
-                      <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Research Paper</Link>
-                    </div>
                     <iframe className="paper-studio-viewer" title="Original PDF viewer" />
                   </details>}
               </section>

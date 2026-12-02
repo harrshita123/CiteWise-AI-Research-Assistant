@@ -1,8 +1,9 @@
 import type { Paper } from "../services/papersApi";
 
-export const localPdfs: Record<string, {url: string; sha256: string; paper?: Paper}> = {
+export const localPdfs: Record<string, {url: string; sha256: string; paper?: Paper; structure?: string}> = {
   "doi:10.3390/bs15050574": {
     "url": "/demo/social-effects.pdf",
+    "structure": "social-effects-structure-v1.json",
     "sha256": "25f908ff5470f0bea1df286c0593c013d6d55d000ac8ac6b61391d556c618768",
     "paper": {
       "id": "doi:10.3390/bs15050574",

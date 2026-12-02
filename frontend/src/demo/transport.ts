@@ -31,7 +31,9 @@ const unsupported = "CiteWise could not replay this action. It has no prepared r
 const resolveAlias = (path: string) => path.split("/").filter(Boolean).map(decodeURIComponent);
 
 function prepared(project: Project, data: Fixture[]) {
-  return data.find(item => topicKey(item.project.topic) === topicKey(project.topic));
+  return data.find(({ project: reference }) => reference.mode === project.mode &&
+    topicKey(reference.topic) === topicKey(project.topic) &&
+    (project.mode !== "similar" || reference.reference?.paperId === project.reference?.paperId));
 }
 function recommendation(source: Source): Recommendation {
   return { id: source.id, paper_id: source.paperId, title: source.title, authors: source.authors.split(", "),
@@ -54,6 +56,18 @@ function paperRows(data: Fixture[]): Paper[] {
 }
 async function getBody(options: RequestInit) {
   return typeof options.body === "string" ? JSON.parse(options.body) : {};
+}
+function recordedSourceSelection(project: Project) {
+  const approved = project.candidates.filter(source => project.approved.includes(source.id));
+  return {
+    id: "selection", chart: "conceptual", nature: "records", title: "Source selection",
+    caption: "Counts from this prepared project’s saved source records.",
+    concepts: [
+      `Found: ${project.candidates.length}`, `Approved: ${approved.length}`,
+      `Indexed: ${approved.filter(source => source.fullTextStatus === "evidence_indexed" || source.paperId).length}`,
+      `Verified references: ${project.references?.filter(ref => ref.verified && project.approved.includes(ref.sourceId)).length ?? 0}`,
+    ].join("\n"), x: "", y: "", units: "", data_csv: "", assisted: false,
+  };
 }
 function getEvidence(project: Project, allowed: string[]) {
   return project.claims.flatMap((claim, index) => {
@@ -242,13 +256,9 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     if (child === "verification") return error("This demo uses the saved publication record. Live checking is unavailable.");
     if (child === "structure") {
       if (paper.id !== sampleId) {
-        const publication = paper.publication_identity;
-        if (!localPdfs[paper.id] || !publication?.abstract) return error(unsupported);
-        return json({ title: publication.title, authors: publication.authors, venue: publication.venue,
-          page_count: paper.page_count, readable_pages: 1, unreadable_pages: [], partial: true,
-          sections: [{ id: "abstract", name: "Abstract", page: 1, kind: "heading", confidence: "clear",
-            excerpt: publication.abstract, words: publication.abstract.split(/\s+/).length }],
-          diagnostics: { multi_column_pages: 0, classifications: {}, truncated: true } });
+        const preparedStructure = localPdfs[paper.id]?.structure;
+        if (!preparedStructure) return error("Template analysis is prepared only for the suggested demo reference.");
+        return json(await asset(preparedStructure));
       }
       return json({ title: sampleTitle, authors: sample.publication_identity?.authors, venue: "PLOS ONE",
         page_count: 18, readable_pages: 18, unreadable_pages: [], partial: false,
@@ -278,6 +288,10 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     const offset = Number(url.searchParams.get("offset") ?? 0);
     return json(state.projects.slice(offset, offset + Number(url.searchParams.get("limit") ?? 25)));
   }
+  if (child === "recording-options") return json({
+    topics: data.filter(({project}) => project.mode === "new").map(({project}) => project.topic),
+    references: data.flatMap(({project}) => project.reference?.paperId ? [project.reference.paperId] : []),
+  });
   if (child === "orchestra" && action === "capabilities") return json({ upstream: "Prepared data", model_transport: true, pdf_export: true, model_provider: "Prepared data" });
   if (child === "reference-topics") {
     const match = data.find(item => item.project.mode === "similar" && action === item.project.reference?.paperId);
@@ -349,13 +363,8 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     ]);
     return json({ tables: rows.length > 1 ? [{ id:"recorded-literature", kind:"literature", title:"Literature comparison",
       caption:"Comparison using excerpts saved in the literature matrix.", columns:["Source","Methods","Findings","Limitations"], rows }] : [],
-      figures: approved.length ? [{ id:"selection", chart:"conceptual", nature:"records", title:"Source selection",
-        caption:"Counts from this prepared project’s saved source records.", concepts:[
-          `Found: ${project.candidates.length}`, `Approved: ${approved.length}`,
-          `Indexed: ${approved.filter(source => source.fullTextStatus === "evidence_indexed" || source.paperId).length}`,
-          `Verified references: ${project.references?.filter(ref => ref.verified && project.approved.includes(ref.sourceId)).length ?? 0}`,
-        ].join("\n"), x:"", y:"", units:"", data_csv:"", assisted:false }] : [],
-      charts_note: "Prepared source counts. Figure files are unavailable for this recording." });
+      figures: approved.length ? [recordedSourceSelection(project)] : [],
+      charts_note: "The demo can render the prepared source-selection diagram from saved records." });
   }
   if (action !== "orchestra") return error(unsupported);
   if (runId === "export") {
@@ -364,7 +373,12 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     const acceptedTables = (p: Project) => (p.tables ?? []).filter(table => table.accepted);
     const sameSections = original.sections.length === project.sections.length &&
       original.sections.every((row, index) => row.title === project.sections[index].title && row.body === project.sections[index].body);
-    if (!body.original_prepared && (body.venue !== "article" || body.citation_style !== "numeric" || body.figures?.length ||
+    const selectedFigures: string[] = body.original_prepared ? [] : (body.figures ?? []);
+    const hasPreparedFigure = selectedFigures.length === 1 && state.runs.some(({projectId, scenario, run}) =>
+      projectId === child && scenario === fixture.kind && run.id === selectedFigures[0] && run.task === "figure" && run.decision === "accepted")
+      && recordedSourceSelection(project).concepts === recordedSourceSelection(original).concepts;
+    if (!body.original_prepared && (body.venue !== "article" || body.citation_style !== "numeric" ||
+      (selectedFigures.length > 0 && !hasPreparedFigure) ||
       JSON.stringify(acceptedTables(project)) !== JSON.stringify(acceptedTables(original)) ||
       !sameSections || project.title !== original.title || body.disclosure !== original.recordingExport?.disclosure ||
       manuscriptReadiness(project).exportEligibility !== "final" ||
@@ -373,7 +387,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     }
     const formats: Record<string, string> = { pdf:"manuscript.pdf",docx:"manuscript.docx",latex:"manuscript.tex",bibtex:"references.bib",archive:"manuscript-source.zip" };
     if (!formats[body.format]) return error(unsupported);
-    const response = await fetch(`/demo/${fixture.kind}-${formats[body.format]}`);
+    const response = await fetch(`/demo/${fixture.kind}${hasPreparedFigure ? "-with-figure" : ""}-${formats[body.format]}`);
     if (!response.ok) return error("The saved export is unavailable.", 404);
     return new Response(await response.arrayBuffer(), { headers: {
       "Content-Type": response.headers.get("Content-Type") ?? "application/octet-stream",
@@ -387,12 +401,43 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   if (id) {
     const entry = state.runs.find(item => item.projectId === child && item.run.id === id);
     if (!entry) return error("Prepared run unavailable.", 404);
+    if (mutate === "review" && entry.run.task === "figure" && method === "POST") {
+      if (entry.run.status !== "awaiting_review" || body.version !== current.version ||
+        !["accepted", "rejected"].includes(body.decision)) return error("The figure review has changed. Reopen the preview.", 409);
+      if (body.decision === "accepted" && state.runs.some(row => row.projectId === child && row.run.task === "figure" && row.run.decision === "accepted")) {
+        return error("This prepared figure is already included.", 409);
+      }
+      entry.run.decision = body.decision;
+      entry.run.status = "completed";
+      store(state);
+      return json(entry.run);
+    }
     if (mutate === "cancel") { entry.run.status = "cancelled"; store(state); }
     if (mutate === "retry") { entry.run.status = "running"; entry.started = Date.now(); store(state); }
     if (method === "GET" && fixture && replayStep(entry, current, fixture.project)) store(state);
     return json(entry.run);
   }
   if (method === "GET") return json(state.runs.filter(item => item.projectId === child).map(item => item.run).reverse());
+  if (body.task === "figure") {
+    if (!fixture || changedDirection || body.version !== current.version) return error(unsupported);
+    const figure = recordedSourceSelection(fixture.project);
+    const fields = ["chart", "title", "caption", "concepts", "assisted"] as const;
+    if (fields.some(key => body.figure?.[key] !== figure[key]) ||
+      recordedSourceSelection(project).concepts !== figure.concepts) {
+      return error("Choose the prepared Source selection diagram with its original counts and caption.");
+    }
+    const existing = state.runs.find(row => row.projectId === child && row.scenario === fixture.kind &&
+      row.run.task === "figure" && row.run.decision !== "rejected");
+    if (existing) return json(existing.run);
+    const run: OrchestraRun = { id: crypto.randomUUID(), project_version: current.version, task: "figure",
+      status: "awaiting_review", cursor: 1, stages: ["figure"], expected_dispatches: 0, dispatches: 0, reserved_tokens: 0,
+      created: stamp(), artifacts: [{ role: "figure", section: null, data: { kind: "figure", title: figure.title,
+        caption: figure.caption, image_url: `/demo/${fixture.kind}-source-selection.png` } }],
+    };
+    state.runs.push({ run, projectId: child, scenario: fixture.kind, applied: 0, sectionIds: [], started: Date.now() });
+    store(state);
+    return json(run, 202);
+  }
   if (!fixture || changedDirection || !["manuscript", "section_action", "verify_manuscript"].includes(body.task)) return error(unsupported);
   if (body.version !== current.version) return error("Save the current project before replaying.", 409);
   const colliding = state.runs.find(item => item.projectId === child && item.run.status === "running");
