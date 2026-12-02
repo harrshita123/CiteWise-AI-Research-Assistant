@@ -383,3 +383,26 @@ span.studio-grow { flex-basis: 0; }
 }
 .studio .studio-assistant-suggestions button:hover:not(:disabled) { background: var(--studio-raised); }
 .studio-assistant article .studio-assistant-answer { max-block-size: 15rem; overflow-y: auto; }
+
+/* The editor owns manuscript width; side panels have their own scrolling at desktop sizes. */
+.studio-editor { gap: var(--workspace-space-sm); }
+.studio-editor .studio-document {
+  max-width: min(100%, 84ch); padding-inline: clamp(10px, 2vw, 24px);
+}
+.studio-editor .studio-document-section + .studio-document-section { margin-top: 10px; }
+.studio-editor .studio-document-section:not(:has(.studio-writing-prose,textarea)) { padding-block: 5px; }
+.studio-editor .studio-section-heading { align-items: center; gap: 6px 9px; }
+.studio-editor .studio-section-heading h2 { min-width: 0; font-size: 1.15rem; }
+.studio-editor .studio-generator { padding: 9px 11px; }
+.studio-editor .studio-generator > .studio-actions:empty { display: none; }
+.studio-editor .studio-assistant-group { padding-block: 6px; }
+.studio-review .studio-readiness { grid-template-columns: repeat(auto-fit,minmax(min(100%, 145px),1fr)); align-items: stretch; }
+.studio-review .studio-readiness-tile { grid-template-rows: auto auto 1fr; }
+
+@container (min-width: 1011px) {
+  .studio-editor > :is(.studio-editor-left,.studio-editor-right) {
+    position: sticky; inset-block-start: var(--workspace-space-sm);
+    max-height: calc(100dvh - var(--masthead-height, 65px) - 24px);
+    overflow-y: auto; scrollbar-gutter: stable;
+  }
+}

@@ -3,13 +3,19 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { transformWithOxc } from "vite";
 
-async function load(path) {
+function moduleUrl(code) { return `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`; }
+
+async function compiled(path) {
   const url = new URL(path, import.meta.url);
   const { code } = await transformWithOxc(await readFile(url, "utf8"), url.pathname);
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  return code;
 }
-const { assistantArtifact, recordingQuestions, reviewExercise } = await load("../src/demo/studioAssistant.ts");
-const { sectionConfidence, manuscriptReadiness } = await load("../src/studio/sectionConfidence.ts");
+const sourceModule = moduleUrl(await compiled("../src/studio/recordingSources.ts"));
+const { manuscriptSources, missingManuscriptSources, matchManuscriptSources } = await import(sourceModule);
+const assistantCode = await compiled("../src/demo/studioAssistant.ts");
+const { assistantArtifact, recordingQuestions, reviewExercise } = await import(moduleUrl(
+  assistantCode.replace("../studio/recordingSources", sourceModule)));
+const { sectionConfidence, manuscriptReadiness } = await import(moduleUrl(await compiled("../src/studio/sectionConfidence.ts")));
 const readProject = async name => JSON.parse(await readFile(new URL(`../public/demo/${name}-project-v3.json`, import.meta.url)));
 
 test("prepared edits preserve saved factual support and source questions are explicitly scoped", async () => {
@@ -49,4 +55,19 @@ test("the review exercise retains real draft eligibility and the checked and unc
     assert.equal(result.counts[key], value);
   assert.equal(manuscriptReadiness(project).exportEligibility, "draft");
   assert.equal(manuscriptReadiness(source).exportEligibility, "final");
+});
+
+test("replay accepts approved indexed attachment aliases and ignores an uncited catalogue record", async () => {
+  const fixture = await readProject("rag");
+  const required = manuscriptSources(fixture);
+  assert.equal(required.length, 4);
+  const [first] = required;
+  const approved = required.map((source, index) => index ? source : { ...source, id: "saved-library-record" });
+  const project = { ...fixture, candidates: approved, approved: approved.map(source => source.id) };
+  assert.equal(missingManuscriptSources(required, project).length, 0);
+  assert.equal(matchManuscriptSources(required, project).get(first.id), "saved-library-record");
+  for (const attachment of [{ paperId: "different-paper" }, { fullTextStatus: "full_text_unavailable" }]) {
+    assert.deepEqual(missingManuscriptSources(required, { ...project, candidates: [{ ...approved[0], ...attachment }, ...approved.slice(1)] }), [first]);
+  }
+  assert.deepEqual(missingManuscriptSources(required, { ...project, approved: project.approved.slice(1) }), [first]);
 });

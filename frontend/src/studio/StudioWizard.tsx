@@ -1,7 +1,8 @@
+import { approveSource as approvePreparedSource } from "./academicDiscovery";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getLibraryPaper, getPaperStructure, uploadPaper, paperFileUrl, retryPublicationVerification, type Paper } from "../services/papersApi";
 import { readinessSummary, sourceReadiness } from "./sourceReadiness";
-import { createOutline, fullTextNote, fullTextReasons, paperTypes, studioLog, suggestedOutline, traceDescription, type Project } from "./model";
+import { createOutline, fullTextNote, fullTextReasons, paperTypes, studioLog, suggestedOutline, traceDescription, type Project, type Source } from "./model";
 import StudioDiscovery from "./StudioDiscovery";
 import ReferencePicker, { type ReferenceChoice } from "./ReferencePicker";
 import { referencePlanFor, type ReferenceTopics, type ResearchDirection } from "./referenceDirections";
@@ -160,9 +161,9 @@ export function Outline({ project, update }: { project: Project; update: Update 
 }
 
 
-export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary, preparedPublications }: {
+export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary, preparedPublications, missingPrepared = [] }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; onWrite: (patch?: Partial<Project>) => void; accountReady: boolean;
-  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void; preparedPublications?: Paper[];
+  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void; preparedPublications?: Paper[]; missingPrepared?: Source[];
 }) {
   const research = useResearchPreparation({ project, update, papers, libraryState, accountReady, syncProject });
   const [recoveringEvidence, setRecoveringEvidence] = useState(false);
@@ -194,7 +195,12 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
       matrixRows ? `${matrixRows} papers compared · ${research.preparation?.opportunities.length ?? 0} possible gaps` : "Waiting for evidence" },
     { label: "Preparing the research outline", done: outline.length > 0, detail: research.preparing ? "Creating your outline…" : outline.length ? `${outline.length} sections planned` : "Waiting for evidence" },
   ];
-  const ready = Boolean(research.preparation && !research.stale && (outline.length || research.preparation.plan));
+  const ready = Boolean(research.preparation && !research.stale && (outline.length || research.preparation.plan)) &&
+    missingPrepared.length === 0;
+  function approveMissingPrepared() {
+    const next = missingPrepared.reduce((draft, source) => ({ ...draft, ...approvePreparedSource(draft, source) }), project);
+    update({ candidates: next.candidates, approved: next.approved, rejectedSources: next.rejectedSources });
+  }
   return <div className="studio-stack">
     <div className="studio-actions studio-stage-header">
       <div className="studio-grow"><h2>Research</h2><p>{project.topic}</p></div>
@@ -203,6 +209,12 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
     </div>
     <ol className="studio-checklist" aria-label="Research progress">{steps.map(step => <li key={step.label} data-done={step.done || undefined}>
       <strong>{step.label}</strong><small>{step.detail}</small></li>)}</ol>
+    {recording && missingPrepared.length > 0 && summary.approved > 0 &&
+      <section className="studio-item studio-stack" aria-label="Required prepared sources">
+        <h3>Required prepared sources</h3>
+        <ul>{missingPrepared.map(source => <li key={source.id}>{source.title}</li>)}</ul>
+        <div><button className="studio-button" type="button" onClick={approveMissingPrepared}>Approve remaining prepared sources</button></div>
+      </section>}
     {!summary.approved && <StudioDiscovery project={project} update={update} papers={papers} />}
     {summary.approved > 0 && <section className="studio-item studio-stack" aria-label="Sources">
       <div className="studio-actions"><h3 className="studio-grow">Sources</h3>

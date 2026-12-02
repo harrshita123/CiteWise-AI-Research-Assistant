@@ -87,7 +87,7 @@ export function approveSource(project: Project, source: Source): Partial<Project
   return {
     candidates: existing ? project.candidates.map(item => item.id === existing.id ? accepted : item) : [...project.candidates, accepted],
     approved: [...new Set([...project.approved, accepted.id])],
-    rejectedSources: project.rejectedSources?.filter(id => id !== source.id) ?? [],
+    rejectedSources: project.rejectedSources?.filter(id => id !== source.id && id !== accepted.id) ?? [],
   };
 }
 

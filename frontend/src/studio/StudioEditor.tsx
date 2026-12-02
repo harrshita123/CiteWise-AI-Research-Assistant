@@ -57,8 +57,8 @@ function SectionMenu({ hasText, disabled, canRestore, onAction }: { hasText: boo
   </details>;
 }
 
-export default function StudioEditor({ project, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview, onGenerationChange }: {
-  project: Project; update: Update; papers: Paper[]; libraryState: string; refresh: () => void; saved: boolean; accountReady: boolean;
+export default function StudioEditor({ project, missingPrepared, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview, onGenerationChange }: {
+  project: Project; missingPrepared?: boolean; update: Update; papers: Paper[]; libraryState: string; refresh: () => void; saved: boolean; accountReady: boolean;
   syncProject: (project: Project) => Promise<number>; adoptServerCopy: (project: Project, version: number) => void;
   onResearch: () => void; onReview: () => void;
   onGenerationChange: (projectId: string) => void;
@@ -123,7 +123,7 @@ export default function StudioEditor({ project, update, papers, libraryState, re
   const approved = project.candidates.filter(source => project.approved.includes(source.id));
 
   const words = project.sections.reduce((sum, section) => sum + countWords(section.body), 0) + countWords(preview?.text ?? "");
-  const panelStyles = { "--studio-left": left ? "220px" : "0px", "--studio-right": right ? "280px" : "0px" } as CSSProperties;
+  const panelStyles = { "--studio-left": left ? "190px" : "0px", "--studio-right": right ? "265px" : "0px" } as CSSProperties;
 
   // Opening Write from Review & Export with a chosen section scrolls straight to it.
   useEffect(() => {
@@ -181,7 +181,7 @@ export default function StudioEditor({ project, update, papers, libraryState, re
         </details>
       </aside>
       <section className="studio-panel studio-editor-main studio-stack" aria-label="Manuscript">
-        <ManuscriptGenerator project={project} accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy}
+        <ManuscriptGenerator project={project} missingPrepared={missingPrepared} accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy}
           onRunChange={onRunChange} onResearch={onResearch} onReview={onReview} request={request}
           onRequestTaken={() => setRequest(undefined)} />
         {!generating && <details className="studio-advanced"><summary>Edit manuscript title</summary>

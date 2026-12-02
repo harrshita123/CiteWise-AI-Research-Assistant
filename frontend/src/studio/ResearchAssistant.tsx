@@ -195,7 +195,8 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
       <h4>Writing assistance</h4>{actions.slice(0, 3).map(actionRow)}
     </section>
     <details className="studio-advanced studio-assistant-group"><summary>Evidence and research</summary>
-      {actions.slice(3).map(actionRow)}
+      <h4>Research</h4>
+      {actions.slice(4).map(actionRow)}
       <button className="studio-assistant-row" type="button" disabled={!section || generating}
         onClick={() => section && setSearchingSection(section.id)}><WorkspaceIcon name="search" size={16} />Find additional research</button>
       {section && !recording && <button className="studio-assistant-row" type="button" disabled={generating}
@@ -207,6 +208,9 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
           if (recording && action === "expand") void ask(actions[1]);
           else onSectionAction(searchingSection, action);
         }} />}
+      <h4>Evidence</h4>{actionRow(actions[3])}
+      {section && <button className="studio-assistant-row" type="button" disabled={disabled || !section.body.trim()}
+        onClick={() => onSectionAction(section.id, "review")}><WorkspaceIcon name="shield" size={16} />Review statements</button>}
     </details>
     <form className="studio-stack studio-assistant-group" onSubmit={event => {
       event.preventDefault();
@@ -220,11 +224,9 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
           onClick={() => { setQuestion(prompt); void ask(questionAction(prompt)); }}>{prompt}</button>)}
       </div>}
     </form>
-    {section && <details className="studio-advanced"><summary>Section review and versions</summary>
-      <button className="studio-assistant-row" type="button" disabled={disabled || !section.body.trim()}
-        onClick={() => onSectionAction(section.id, "review")}><WorkspaceIcon name="shield" size={16} />Review statements</button>
-      {project.sectionHistory?.[section.id]?.length ? <button className="studio-assistant-row" type="button" disabled={disabled}
-        onClick={() => { setResult(undefined); onRestore(section.id); }}><WorkspaceIcon name="clock" size={16} />Restore previous version</button> : null}
+    {section && Boolean(project.sectionHistory?.[section.id]?.length) && <details className="studio-advanced"><summary>Section review and versions</summary>
+      <button className="studio-assistant-row" type="button" disabled={disabled}
+        onClick={() => { setResult(undefined); onRestore(section.id); }}><WorkspaceIcon name="clock" size={16} />Restore previous version</button>
     </details>}
   </div>;
 }

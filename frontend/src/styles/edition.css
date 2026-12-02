@@ -197,7 +197,15 @@ body::before { content: none; }
 
 /* Workspace chrome and pages */
 .workspace-shell { --masthead-height: 65px; background: var(--cw-canvas); color: var(--cw-ink); }
-.workspace-page { color: var(--cw-ink); }
+.workspace-page {
+  --workspace-space-sm: .65rem;
+  --workspace-space: 1rem;
+  --workspace-space-lg: 1.5rem;
+  --workspace-control: 42px;
+  --workspace-control-radius: 8px;
+  --workspace-heading-size: clamp(1.75rem, 2.8vw, 2.6rem);
+  color: var(--cw-ink);
+}
 .workspace-sidebar { padding: 13px 14px 14px; border-color: var(--cw-border); backdrop-filter: none; }
 .workspace-sidebar-header { gap: 3px; justify-content: space-between; margin-bottom: 18px; padding-inline: 4px; }
 .workspace-brand-link { min-width: 0; display: flex; align-items: center; gap: 7px; margin-right: auto; }
@@ -223,7 +231,7 @@ body::before { content: none; }
 .workspace-page :is(.home-main,.workspace-library-main,.studio,.admin-page .admin-main) { padding-top: clamp(23px, 3.7vw, 48px); }
 .workspace-page :is(.home-main,.workspace-library-main,.admin-page .admin-main) { padding-inline: clamp(19px, 3.25vw, 50px); }
 .workspace-page :is(.home-header h1,.paper-main:not(.research-main) h1,.admin-main h1,.research-header h1,.studio h1) {
-  font-family: var(--cw-font-display); font-weight: 400; line-height: .98; letter-spacing: -.02em; font-size: clamp(2.85rem, 5.2vw, 5.25rem); color: var(--cw-ink);
+  font-family: var(--cw-font-display); font-weight: 400; line-height: 1.13; letter-spacing: -.02em; font-size: var(--workspace-heading-size); color: var(--cw-ink);
 }
 .workspace-page :is(.home-card h2,.paper-library-heading h2,.studio-header p,.admin-summary p) { color: var(--cw-ink); }
 .workspace-page :is(.home-stat,.home-card,.paper-list > li,.paper-preview,.studio-panel,.admin-table-wrap) { box-shadow: none; }
@@ -513,12 +521,14 @@ body::before { content: none; }
   padding-bottom: 10px;
 }
 .workspace-page .research-active .research-header {
-  min-height: 48px;
-  margin-bottom: 6px;
+  min-height: 36px;
+  margin-bottom: var(--workspace-space-sm);
 }
 .workspace-page .research-active .research-header > div { min-width: 0; }
-.workspace-page .research-active .research-header h1 { font-size: 1.18rem; line-height: 1.15; }
-.research-active .research-paper-subtitle { margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-page .research-active .research-header h1 {
+  font: 650 1.25rem/1.25 var(--cw-font-sans, system-ui);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .workspace-page .research-active .research-grid { grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .workspace-page .research-active .research-content { height: 100%; min-height: 0; overflow: hidden; }
 .workspace-page .research-active .research-transcript {
@@ -526,7 +536,7 @@ body::before { content: none; }
   min-height: 0;
   max-height: none;
   overflow-y: auto;
-  padding-bottom: 14px;
+  padding: 0 var(--workspace-space-sm) var(--workspace-space);
 }
 .workspace-page .research-active .research-message-question {
   width: fit-content;
@@ -536,7 +546,7 @@ body::before { content: none; }
 }
 .workspace-page .research-active .research-transcript .research-message-answer {
   max-width: 100%;
-  padding: 6px 2px;
+  padding: var(--workspace-space-sm) var(--workspace-space-sm);
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -552,4 +562,60 @@ body::before { content: none; }
 
 @media (max-width: 900px) {
   .workspace-page .research-main.research-active { height: calc(100dvh - var(--masthead-height, 65px) - 44px); }
+}
+
+
+/* Shared workspace spacing and controls */
+.workspace-page :is(.home-main,.workspace-library-main,.studio) { padding-top: var(--workspace-space-lg); }
+.workspace-page .home-header { min-height: auto; padding: var(--workspace-space-lg); }
+.workspace-page .home-header h1 { max-width: 24ch; }
+.workspace-page :is(.library-heading,.studio-header) { margin-block-end: var(--workspace-space); }
+
+.workspace-page .paper-upload.discovery {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--workspace-space);
+  padding: var(--workspace-space-lg);
+  background: var(--cw-surface);
+}
+.workspace-page .discovery-search { gap: var(--workspace-space-sm); }
+.workspace-page .discovery-search :is(input,button) {
+  height: var(--workspace-control); min-height: var(--workspace-control); border-radius: var(--workspace-control-radius);
+}
+.workspace-page .discovery-suggestions { display: flex; flex-wrap: wrap; gap: var(--workspace-space-sm); }
+.workspace-page .discovery-suggestions button { min-height: 30px; padding: 4px 10px; border-radius: 1rem; }
+.workspace-page .discovery-results {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--workspace-space-sm);
+}
+.workspace-page .discovery-result {
+  display: flex;
+  flex-direction: column;
+  padding: var(--workspace-space);
+  min-width: 0;
+}
+.workspace-page .discovery-result p { margin: 0; }
+.workspace-page .discovery-result .discovery-links { margin-block-start: auto; padding-block-start: var(--workspace-space-sm); }
+@container (max-width: 640px) {
+  .workspace-page .discovery-results { grid-template-columns: minmax(0, 1fr); }
+}
+.workspace-page .paper-studio-actions { gap: var(--workspace-space-sm); align-items: stretch; }
+.workspace-page .paper-studio-actions > a {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: var(--workspace-control); padding: 0 var(--workspace-space);
+  margin: 0; border-radius: var(--workspace-control-radius); font-size: .9rem; line-height: 1.2; text-align: center;
+}
+
+.workspace-page .research-active :is(.research-conversation,.research-message-list) {
+  max-width: 74ch; margin-inline: auto; width: 100%; padding: 0; border: 0; box-shadow: none; background: transparent;
+}
+.workspace-page .research-active .research-message-list { gap: var(--workspace-space-lg); }
+.workspace-page .research-active .research-transcript .question-recommendations {
+  max-width: 74ch; width: 100%; margin: var(--workspace-space) auto 0; padding: var(--workspace-space-sm) 0 0;
+  border: 0; border-block-start: 1px solid var(--cw-border); background: transparent; box-shadow: none;
+}
+.workspace-page .research-active .question-recommendation-list { display: grid; gap: .35rem; }
+.workspace-page .research-active .question-recommendation-list > button { min-height: 32px; padding-block: 4px; font-size: .87rem; }
+.workspace-page .research-more-suggestions {
+  background: transparent; border: 0; color: var(--cw-brand-ink); font: inherit; font-size: .86rem; padding: 4px 0;
 }

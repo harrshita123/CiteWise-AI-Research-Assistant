@@ -187,7 +187,10 @@ export default function ResearchPage() {
 
   useEffect(() => {
     const transcript = transcriptRef.current;
-    if (transcript) transcript.scrollTop = retryScrollRef.current ?? transcript.scrollHeight;
+    if (!transcript) return;
+    const latest = transcript.querySelector(pendingQuestion ? ".research-pending" : ".research-message:last-child");
+    const top = latest ? transcript.scrollTop + latest.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 8 : transcript.scrollHeight;
+    transcript.scrollTop = retryScrollRef.current ?? top;
   }, [messages.length, conversationId, result, pendingQuestion]);
 
   useEffect(() => {
@@ -517,6 +520,8 @@ export default function ResearchPage() {
   const conversationActive = Boolean(conversationId || requestedConversation || messages.length || pendingQuestion || failedQuestion || answerResult || result);
   const paper = papers.find(item => item.id === paperId);
 
+  const initialSuggestionLimit = 4;
+  const suggestionLimit = conversationActive ? 3 : initialSuggestionLimit;
   const suggestionPanel = paperId && !busy && !failedQuestion && suggestionView !== "hidden" && <section className="question-recommendations" aria-live="polite">
     <div><h2>{demoMode ? "Suggested research questions" : recommendationLabel}</h2>{recommendationsLoading && <span>Finding useful questions…</span>}</div>
     {demoMode && !demoSample && recommendations.length > 0 &&
@@ -539,11 +544,11 @@ export default function ResearchPage() {
     }}><WorkspaceIcon name="refresh" size={16} /></button>}
     {recommendations.length > 0 && <RecommendationRenderBoundary key={suggestionRun?.requestId}
       requestId={suggestionRun?.requestId} operationId={suggestionRun?.operationId}>
-      <RecommendationCards items={conversationActive && !expandedSuggestions ? recommendations.slice(0, 3) : recommendations} busy={busy}
+      <RecommendationCards items={expandedSuggestions ? recommendations : recommendations.slice(0, suggestionLimit)} busy={busy}
         originalPdfUrl={suggestionRun?.evidence_source === "original_pdf" ? paperFileUrl(paperId) : undefined}
         onSelect={(text) => void submit(submitMode, text)} />
     </RecommendationRenderBoundary>}
-    {conversationActive && recommendations.length > 3 && <button className="research-more-suggestions" type="button"
+    {recommendations.length > suggestionLimit && <button className="research-more-suggestions" type="button"
       aria-expanded={expandedSuggestions} onClick={() => setExpandedSuggestions(value => !value)}>
       {expandedSuggestions ? "See fewer" : "See more"}
     </button>}
@@ -552,10 +557,9 @@ export default function ResearchPage() {
   return <>
     <main className={`paper-main research-main${conversationActive ? " research-active" : ""}`}>
       <header className="research-header">
-        <div><h1>{conversationActive ? "Research" : "Ask your paper"}</h1>
-          {conversationActive ? <p className="research-intro research-paper-subtitle"
-            title={paper?.publication_identity?.title || paper?.filename}>{paper?.publication_identity?.title || paper?.filename}</p>
-            : <p className="research-intro">{demoMode
+        <div><h1 title={conversationActive ? paper?.publication_identity?.title || paper?.filename : undefined}>
+          {conversationActive ? paper?.publication_identity?.title || paper?.filename || "Research conversation" : "Ask your paper"}</h1>
+          {!conversationActive && <p className="research-intro">{demoMode
             ? "Try a sample question on the PLOS ONE paper, or find passages in a PDF you upload."
             : "Get a concise answer, then open its supporting passage when you need to verify it."}</p>}</div>
       </header>

@@ -66,14 +66,14 @@ export function sectionProgress(run: OrchestraRun) {
 }
 
 type Props = {
-  project: Project; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
+  project: Project; missingPrepared?: boolean; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
   adoptServerCopy: (project: Project, version: number) => void; onRunChange: (run: OrchestraRun | undefined) => void;
   onResearch: () => void; onReview: () => void; request?: SectionRequest;
   /** Called once a section request is accepted, so the caller clears it and a re-mount cannot submit it again. */
   onRequestTaken?: () => void;
 };
 
-export default function ManuscriptGenerator({ project, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview, request, onRequestTaken }: Props) {
+export default function ManuscriptGenerator({ project, missingPrepared, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview, request, onRequestTaken }: Props) {
   const [capabilities, setCapabilities] = useState<OrchestraCapabilities>();
   const [run, setRun] = useState<OrchestraRun>();
   const [busy, setBusy] = useState(false);
@@ -168,7 +168,7 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
   const instructions = style.trim() ? `Writing style: ${style.trim()}` : "";
   const lengthTarget = (["concise", "standard", "detailed"].includes(length) ? length : "concise") as "concise" | "standard" | "detailed";
   const empty = project.sections.filter(section => !section.body.trim());
-  const canGenerate = accountReady && Boolean(capabilities?.model_transport) && empty.length > 0 && !active && !busy;
+  const canGenerate = !missingPrepared && accountReady && Boolean(capabilities?.model_transport) && empty.length > 0 && !active && !busy;
   const progress = run ? sectionProgress(run) : undefined;
   const verification = project.verification;
 
@@ -211,6 +211,8 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
           onClick={() => void act(async () => setRun(await performRunAction(id, run.id, "retry")))}>Resume</button>}
       {run?.status === "completed" && <button className="studio-button secondary" type="button" onClick={onReview}>Review &amp; export</button>}
     </div>
+    {missingPrepared && empty.length > 0 && !active && <div className="studio-actions"><p>Some prepared references still need approval.</p>
+      <button type="button" className="studio-button secondary" onClick={onResearch}>Review prepared sources</button></div>}
     {!accountReady && <p role="status">Connect account storage to generate and save your manuscript.</p>}
     {capabilities && !capabilities.model_transport && <p role="status">AI writing is unavailable in this workspace. You can still write and export your manuscript.</p>}
     {!project.sections.length && <p>Your outline is empty. Prepare your research first.</p>}

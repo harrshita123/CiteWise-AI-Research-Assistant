@@ -38,7 +38,7 @@ export default function PaperDiscovery() {
       </label>
       <button className="primary-button" type="submit" disabled={busy}>{busy ? "Searching…" : "Search papers"}</button>
     </form>
-    {recording && <div className="paper-heading-actions">
+    {recording && <div className="discovery-suggestions">
       {["social media", "DuetRAG"].map(term => <button key={term} className="secondary-button small" type="button"
         disabled={busy} onClick={() => { setQuery(term); void search(0, term); }}>{term}</button>)}
     </div>}
