@@ -1,0 +1,37 @@
+[
+  {
+    "question": "Which factors led to more false positives in the simulations?",
+    "page": 1,
+    "excerpt": "the combination of selective publication, bias, low statistical power and unlikely hypotheses",
+    "kind": "findings",
+    "answer": "Selective publication, bias, low statistical power and a low prevalence of true hypotheses together led to more false positives in the simulations."
+  },
+  {
+    "question": "How did the authors simulate each experiment?",
+    "page": 2,
+    "excerpt": "In each experiment, scientists perform t-tests between two experimental groups.",
+    "kind": "methodology",
+    "answer": "Each simulated experiment compared two groups using a t-test."
+  },
+  {
+    "question": "How were continuous and dichotomous effects modeled differently?",
+    "page": 3,
+    "excerpt": "A dichotomous distribution containing only null and large effects makes it trivial to define true and false hypotheses; in reality, however, a real scientific field is likely to have an unknown distribution of continuous effect sizes.",
+    "kind": "comparison",
+    "answer": "The dichotomous model used only null and large effects. The continuous models allowed effect sizes to vary across a range."
+  },
+  {
+    "question": "What assumptions limit how broadly the results apply?",
+    "page": 9,
+    "excerpt": "its assumptions of absolute publication bias, lack of replication and publication of significant findings irrespective of context",
+    "kind": "limitations",
+    "answer": "The authors flag the assumptions that publication depends entirely on statistical significance, that studies are not replicated, and that significant results are published regardless of context."
+  },
+  {
+    "question": "Why should the effect size threshold matter when interpreting true effects?",
+    "page": 3,
+    "excerpt": "a minimum effect size of interest, above which hypotheses are considered true",
+    "kind": "critical_analysis",
+    "answer": "The threshold defines what counts as a true effect in the continuous models. The classification depends on what the model considers a meaningful effect."
+  }
+]
