@@ -180,7 +180,7 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
         <div className="workspace-sidebar-footer">
           <div className="workspace-account">
             <div className="workspace-profile">
-              <span className="workspace-avatar">{initials}</span><span className="workspace-profile-text"><strong>{user.name || user.email}</strong><small>{import.meta.env.MODE === "recording" ? "Demo · Prepared data" : user.role === "admin" ? "Administrator" : "Research workspace"}</small></span>
+              <span className="workspace-avatar">{initials}</span><span className="workspace-profile-text"><strong>{user.name || user.email}</strong><small>{import.meta.env.MODE === "recording" ? "Demo mode · Prepared research data" : user.role === "admin" ? "Administrator" : "Research workspace"}</small></span>
             </div>
           </div>
           {import.meta.env.MODE === "recording" && <button type="button" title="Reset demo" aria-label="Reset demo"

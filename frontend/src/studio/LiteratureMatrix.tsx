@@ -37,7 +37,7 @@ export default function LiteratureMatrix({ project, update, readOnly = false }: 
           <thead><tr><th scope="col">Paper</th>{review.columns.map(column => <th scope="col" key={column.id}>{column.label}</th>)}</tr></thead>
           <tbody>{sources.map(source => <tr key={source.id}>
             <th scope="row"><SourceCard source={source}><PaperActions source={source} /></SourceCard></th>
-            {review.columns.map(column => <td key={column.id}>{readOnly ? review.notes[source.id]?.[column.id] || "—" : <textarea
+            {review.columns.map(column => <td key={column.id}>{readOnly ? review.notes[source.id]?.[column.id] || "Not recorded" : <textarea
               aria-label={`${column.label} for ${source.title}`} value={review.notes[source.id]?.[column.id] ?? ""}
               placeholder="Add a note" maxLength={4000}
               onChange={event => update({ literatureReview: withReviewNote(review, source.id, column.id, event.target.value) })} />}</td>)}

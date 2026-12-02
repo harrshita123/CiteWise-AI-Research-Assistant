@@ -167,7 +167,7 @@ test("zero claims never shows a percentage, and written text is never 'not writt
   const result = sectionConfidence(data, abstract);
   assert.equal(result.coverage, null);
   assert.equal(result.badge, "Needs evidence");
-  assert.equal(result.label, "Written — needs stronger evidence");
+  assert.equal(result.label, "Written, needs stronger evidence");
   assert.equal(result.complete, true);
   assert.equal(result.counts.removed, 3);
   assert.equal(result.generationSupportRate, 0); // all three drafted statements were removed: 0 of 3 survive

@@ -12,7 +12,9 @@ export function mergeRun(current: OrchestraRun | undefined, incoming: OrchestraR
   if (!current || current.id !== incoming.id) return current && isActive(current) ? current : incoming;
   // A terminal state never goes back to active unless the run was resumed (its status is then pending again with
   // the same or a later cursor); a response from before that is stale.
-  if (TERMINAL.has(current.status) && !TERMINAL.has(incoming.status) && incoming.cursor < current.cursor) return current;
+  if (TERMINAL.has(current.status) && !TERMINAL.has(incoming.status) &&
+      (incoming.cursor < current.cursor ||
+        (current.updated && incoming.updated && incoming.updated <= current.updated))) return current;
   if (incoming.cursor < current.cursor && incoming.status === current.status) return current;
   return incoming;
 }

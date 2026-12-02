@@ -23,6 +23,7 @@ export type OrchestraRun = { id: string; project_version: number; task: Orchestr
   "awaiting_review" | "completed" | "failed" | "cancelled"; stages: string[]; cursor: number; reason?: string | null;
   stage_sections?: (string | null)[];
   stage_retries?: boolean[];
+  recording_preview?: { sectionId: string; text: string; phase: "writing" | "checking" };
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
   retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
 export type OrchestraCapabilities = { upstream: string; model_transport: boolean; pdf_export: boolean; model_provider?: string | null; model?: string | null };
@@ -66,7 +67,7 @@ export const startOrchestra = (id: string, body: { version: number; task: Orches
   instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
   length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
-export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review", body: object = {}) =>
+export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review" | "skip_animation", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);
 export const orchestraFigureUrl = (id: string, run: string) => base + runPath(id, run) + "/figure";
 export const orchestraExport = (id: string, body: {version: number; venue: OrchestraVenue;

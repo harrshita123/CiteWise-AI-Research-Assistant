@@ -1,3 +1,4 @@
+import { readinessSummary, sourceReadiness, sourceReadinessText } from "../studio/sourceReadiness";
 import { useEffect, useRef, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import type { ConversationState } from "../components/WorkspaceLayout";
@@ -54,6 +55,8 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const library = useStudioLibrary(operation);
   const paperToAdd = addPaperId ? library.papers.find(paper => paper.id === addPaperId && paper.status === "ready") : undefined;
   const stage = project && stageOf(project);
+  const sourceProgress = project ? sourceReadinessText(readinessSummary(sourceReadiness(project,
+    [...(recordingOptions?.publications ?? []), ...library.papers], import.meta.env.MODE === "recording"), project.candidates.length)) : "";
   const heading = useRef<HTMLHeadingElement>(null);
   const lastStage = useRef<StudioStage>(undefined);
   useEffect(() => {
@@ -163,6 +166,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} onWrite={openWriting} refreshLibrary={library.refresh}
         preparedPublications={recordingOptions?.publications}
         accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
+      {(stage === "Write" || stage === "Review & Export") && <p className="studio-note" aria-label="Source readiness">{sourceProgress}</p>}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
         onGenerationChange={setGeneratingProject}

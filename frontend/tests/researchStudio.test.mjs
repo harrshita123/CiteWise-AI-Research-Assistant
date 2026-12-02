@@ -188,7 +188,7 @@ test("Markdown includes approved cited sources once and preserves unresolved sou
   assert.match(output, /An observation\. \[1\]/);
   assert.match(output, /Another observation\. \[1\]/);
   assert.match(output, /\[@source-retired\]/);
-  assert.match(output, /\[1\] Tree shade · Test Author · 2020 — <https:\/\/example.org\/study>/);
+  assert.match(output, /\[1\] Tree shade · Test Author · 2020 · <https:\/\/example.org\/study>/);
   assert.doesNotMatch(output, /Retired Source/);
 });
 

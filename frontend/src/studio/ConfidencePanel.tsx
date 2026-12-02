@@ -12,6 +12,7 @@ export function ConfidenceBadge({ project, section, onFindEvidence, onReview, on
   const panel = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const result = sectionConfidence(project, section);
+  const assessed = result.counts.supported + result.counts.partial + result.counts.unsupported + result.counts.contradicted;
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent | KeyboardEvent) => {
@@ -25,7 +26,7 @@ export function ConfidenceBadge({ project, section, onFindEvidence, onReview, on
   return <span className="studio-confidence-anchor" ref={anchor}>
     <button type="button" className={`studio-confidence studio-confidence-${result.tone}`} aria-expanded={open} aria-controls={panel}
       aria-label={`${result.label}. How this is calculated`} onClick={() => setOpen(!open)}>
-      {result.badge}<span aria-hidden="true" className="studio-confidence-info">i</span>
+      {result.badge}{result.kind === "assessed" && <span> · {result.counts.supported} of {assessed}</span>}<span aria-hidden="true" className="studio-confidence-info">i</span>
     </button>
     {open && <div id={panel} className="studio-confidence-popover" role="dialog" aria-label={`Evidence for ${section.title}`}>
       <ConfidenceSummary project={project} section={section} result={result} />
@@ -113,7 +114,7 @@ export function ConfidenceReport({ project, section, result }: { project: Projec
       <ul>{result.missing.map(item => <li key={item}><small>{item}</small></li>)}</ul></>}
     {attention.length > 0 && <><strong>Statements needing attention</strong>
       <ul>{attention.map(claim => <li key={claim.id}><small><strong>{claim.status}</strong> · {claim.text}</small></li>)}</ul></>}
-    {supported.length > 0 && <details><summary>Supporting evidence ({supported.length})</summary>
+    {supported.length > 0 && <details><summary>View supporting evidence ({supported.length})</summary>
       <ul>{supported.map(claim => <li key={claim.id}><small>{claim.text}</small>
         {claim.passage && <blockquote><small>{claim.passage}</small></blockquote>}
         <small className="studio-muted">{titles.get(claim.sourceId) ?? "Approved source"}{claim.locator ? ` · ${/^\d+$/.test(claim.locator) ? `p. ${claim.locator}` : claim.locator}` : ""}

@@ -136,12 +136,12 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
     { label: "Completeness", value: `${readiness.sections.withText} of ${readiness.sections.total}`,
       detail: `sections have text · ${readiness.sections.generated} written from evidence, ${readiness.sections.deterministic} built from records`,
       tone: readiness.sections.empty.length ? "warn" : "ok" },
-    { label: "Evidence coverage", value: evidence.coverage === null ? (evidence.unchecked ? "Pending" : "—") : `${evidence.coverage}%`,
+    { label: "Evidence coverage", value: evidence.coverage === null ? (evidence.unchecked ? "Pending" : "Unavailable") : `${evidence.coverage}%`,
       detail: evidence.assessed ? `${evidence.supported} of ${evidence.assessed} checked statements fully supported` : "No statements checked yet",
       tone: evidence.coverage !== null && evidence.coverage >= 85 && !evidence.unchecked ? "ok" : evidence.assessed ? "warn" : "neutral" },
     { label: "Needs attention", value: String(readiness.attention.length), detail: readiness.attention.length === 1 ? "section" : "sections",
       tone: readiness.attention.length ? "warn" : "ok" },
-    { label: "Publication details", value: referenceState.total ? `${referenceState.verified} of ${referenceState.total}` : "—",
+    { label: "Publication details", value: referenceState.total ? `${referenceState.verified} of ${referenceState.total}` : "Unavailable",
       detail: referenceState.total ? "cited sources verified" : "References appear after generation", tone: referenceState.unverified ? "warn" : referenceState.total ? "ok" : "neutral" },
     { label: "Unsupported or removed", value: `${evidence.unresolved} · ${evidence.removed}`,
       detail: `${evidence.unresolved} unresolved in the text · ${evidence.removed} removed during review`, tone: evidence.unresolved ? "warn" : "neutral" },
@@ -263,6 +263,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
           <option value="article">General article</option><option value="cvpr2025">CVPR 2025</option><option value="iclr2025">ICLR 2025</option></select></label>
       </div>
       <label>AI assistance disclosure<textarea rows={2} maxLength={560} value={disclosureBase} onChange={event => { setDisclosure(event.target.value); recordingSettings({ disclosure: event.target.value }); }} /></label>
+      {project.summaryNeedsReview && <div className="studio-note">The manuscript changed. Review the Abstract and Conclusion.
+        <button type="button" className="studio-button secondary" onClick={() => update({ summaryNeedsReview: false })}>Mark summaries reviewed</button>
+      </div>}
       <label className="studio-check"><input type="checkbox" checked={authorReviewed} onChange={event => update({ authorReviewed: event.target.checked })} />
         I have reviewed and edited this manuscript (adds this statement to the disclosure)</label>
       {figures.length > 0 && <label className="studio-check"><input type="checkbox" checked={includeFigures}

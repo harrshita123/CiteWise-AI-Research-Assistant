@@ -16,7 +16,7 @@ const sampleId = "neves-2022";
 const sampleTitle = "Are most published research findings false in a continuous universe?";
 const stamp = () => new Date().toISOString();
 const sample: Paper = {
-  id: sampleId, filename: "Neves et al. (2022) — Continuous universe.pdf", status: "ready",
+  id: sampleId, filename: "Neves et al. (2022) - Continuous universe.pdf", status: "ready",
   page_count: 18, chunk_count: 89, embedding_model: "all-MiniLM-L6-v2", embedding_dimensions: 384,
   created_at: "2026-11-26T00:00:00Z", error: null,
   publication_identity: { title: sampleTitle, status: "verified_published", demo_sample: true,
@@ -121,48 +121,74 @@ function preparedResearch(fixture: Fixture, project: Project): ResearchPreparati
   };
 }
 
-function replayStep(entry: StoredRun, saved: { project: Project; version: number }, source: Project) {
+const SECTION_REPLAY_MS = 1000;
+const WRITING_REPLAY_MS = 780;
+
+function fixtureSection(source: Project, project: Project, sectionId: string) {
+  const target = project.sections.find(section => section.id === sectionId);
+  const fixture = source.sections.find(section => section.id === sectionId || topicKey(section.title) === topicKey(target?.title ?? ""));
+  return { target, fixture };
+}
+
+function replayPreview(entry: StoredRun, project: Project, source: Project): OrchestraRun {
+  const { run } = entry;
+  const sectionId = entry.sectionIds[entry.applied];
+  if (run.status !== "running" || run.task !== "manuscript" || !sectionId) return run;
+  const { target, fixture } = fixtureSection(source, project, sectionId);
+  if (!fixture || target?.body.trim()) return run;
+  const elapsed = Date.now() - entry.started;
+  const phase = elapsed >= WRITING_REPLAY_MS ? "checking" : "writing";
+  const chunks = fixture.body.match(/\S+\s*/g) ?? [];
+  const visible = Math.floor(chunks.length * Math.min(1, Math.max(0, elapsed / WRITING_REPLAY_MS)));
+  return { ...run, recording_preview: { sectionId, text: chunks.slice(0, visible).join(""), phase } };
+}
+
+function replayStep(entry: StoredRun, saved: { project: Project; version: number }, source: Project, skip = false) {
   const run = entry.run;
-  if (run.status !== "running" || Date.now() - entry.started < 450) return false;
+  if (run.status !== "running" || (!skip && Date.now() - entry.started < (run.task === "manuscript" ? SECTION_REPLAY_MS : 450))) return false;
   const project = saved.project;
-  const batchSize = entry.sectionIds.length - entry.applied;
-  for (let index = 0; index < batchSize; index++) {
-  const next = entry.sectionIds[entry.applied++];
-  if (next) {
-    const target = project.sections.find(section => section.id === next);
-    const fixture = source.sections.find(section => section.id === next || topicKey(section.title) === topicKey(target?.title ?? ""));
-    if (target && fixture && (run.task !== "manuscript" || !target.body.trim())) {
-      const original = project.claims.filter(claim => claim.sectionId === target.id);
-      const claims = source.claims.filter(claim => claim.sectionId === fixture.id && (claim.status === "Framing" || project.approved.includes(claim.sourceId)))
-        .map(claim => ({ ...claim, sectionId: target.id }));
-      const before = target.body;
-      const change = run.task !== "verify_manuscript" && run.action !== "review";
-      const canRestore = !before.trim() || before === fixture.body || run.action === "regenerate";
-      const paragraphs = fixture.body.split(/\n\s*\n/).filter(text => text.trim());
-      const additions = paragraphs.filter(text => !before.includes(text.trim()) &&
-        claims.some(claim => paragraphs.length > 1 && text.includes(claim.text) && claim.status === "Supported"));
-      if (run.action === "expand" && additions.length) {
-        project.sectionHistory = { ...project.sectionHistory, [target.id]: [
-          ...(project.sectionHistory?.[target.id] ?? []), { runId: run.id, body: before, generated: target.generated, claims: original },
-        ] };
-        target.body = [before, ...additions].filter(Boolean).join("\n\n");
-      }
-      if (change && canRestore && run.action !== "expand") {
-        project.sectionHistory = { ...project.sectionHistory, [target.id]: [
-          ...(project.sectionHistory?.[target.id] ?? []), { runId: run.id, body: before, generated: target.generated, claims: original },
-        ] };
-        Object.assign(target, { body: fixture.body, generated: fixture.generated });
-      }
-      const matching = claims.filter(claim => target.body.includes(claim.text));
-      for (const claim of original) {
-        if ((claim.status === "Framing" || project.approved.includes(claim.sourceId)) && target.body.includes(claim.text) &&
-            !matching.some(row => row.text === claim.text && row.sourceId === claim.sourceId)) matching.push({ ...claim, sectionId: target.id });
-      }
-      project.claims = [...project.claims.filter(claim => claim.sectionId !== target.id), ...matching];
-      project.updated = stamp();
-      saved.version += 1;
-    }
+  if (run.task === "manuscript" && !source.approved.every(id => project.approved.includes(id))) {
+    Object.assign(run, { status: "failed", reason: "research_context_changed", updated: stamp() });
+    return true;
   }
+  const batchSize = skip || run.task !== "manuscript" ? entry.sectionIds.length - entry.applied : 1;
+  for (let index = 0; index < batchSize; index++) {
+    const next = entry.sectionIds[entry.applied++];
+    if (next) {
+      const { target, fixture } = fixtureSection(source, project, next);
+      if (target && fixture && (run.task !== "manuscript" || !target.body.trim())) {
+        const original = project.claims.filter(claim => claim.sectionId === target.id);
+        const claims = source.claims.filter(claim => claim.sectionId === fixture.id && (claim.status === "Framing" || project.approved.includes(claim.sourceId)))
+          .map(claim => ({ ...claim, sectionId: target.id }));
+        const before = target.body;
+        const change = run.task !== "verify_manuscript" && run.action !== "review";
+        const canRestore = !before.trim() || (run.action === "regenerate" && before !== fixture.body);
+        const paragraphs = fixture.body.split(/\n\s*\n/).filter(text => text.trim());
+        const additions = paragraphs.filter(text => !before.includes(text.trim()) &&
+          claims.some(claim => paragraphs.length > 1 && text.includes(claim.text) && claim.status === "Supported"));
+        if (run.action === "expand" && !additions.length) run.reason = "prepared_expansion_unavailable";
+        if (run.action === "expand" && additions.length) {
+          project.sectionHistory = { ...project.sectionHistory, [target.id]: [
+            ...(project.sectionHistory?.[target.id] ?? []), { runId: run.id, body: before, generated: target.generated, claims: original },
+          ] };
+          target.body = [before, ...additions].filter(Boolean).join("\n\n");
+        }
+        if (change && canRestore && run.action !== "expand") {
+          project.sectionHistory = { ...project.sectionHistory, [target.id]: [
+            ...(project.sectionHistory?.[target.id] ?? []), { runId: run.id, body: before, generated: target.generated, claims: original },
+          ] };
+          Object.assign(target, { body: fixture.body, generated: fixture.generated });
+        }
+        const matching = claims.filter(claim => target.body.includes(claim.text));
+        for (const claim of original) {
+          if ((claim.status === "Framing" || project.approved.includes(claim.sourceId)) && target.body.includes(claim.text) &&
+              !matching.some(row => row.text === claim.text && row.sourceId === claim.sourceId)) matching.push({ ...claim, sectionId: target.id });
+        }
+        project.claims = [...project.claims.filter(claim => claim.sectionId !== target.id), ...matching];
+        project.updated = stamp();
+        saved.version += 1;
+      }
+    }
   }
   entry.started = Date.now();
   run.project_version = saved.version;
@@ -466,10 +492,21 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       store(state);
       return json(entry.run);
     }
-    if (mutate === "cancel") { entry.run.status = "cancelled"; store(state); }
-    if (mutate === "retry") { entry.run.status = "running"; entry.started = Date.now(); store(state); }
+    if (mutate === "cancel" && entry.run.status === "running") {
+      Object.assign(entry.run, { status: "cancelled", updated: stamp() });
+      store(state);
+    }
+    if (mutate === "retry" && ["failed", "cancelled"].includes(entry.run.status)) {
+      Object.assign(entry.run, { status: "running", reason: undefined, updated: stamp() });
+      entry.started = Date.now();
+      store(state);
+    }
+    if (mutate === "skip_animation" && method === "POST" && fixture && entry.run.task === "manuscript") {
+      if (replayStep(entry, current, fixture.project, true)) store(state);
+      return json(entry.run);
+    }
     if (method === "GET" && fixture && replayStep(entry, current, fixture.project)) store(state);
-    return json(entry.run);
+    return json(fixture ? replayPreview(entry, project, fixture.project) : entry.run);
   }
   if (method === "GET") return json(state.runs.filter(item => item.projectId === child).map(item => item.run).reverse());
   if (body.task === "figure") {
@@ -496,10 +533,19 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   if (body.version !== current.version) return error("Save the current project before replaying.", 409);
   const colliding = state.runs.find(item => item.projectId === child && item.run.status === "running");
   if (colliding) return json(colliding.run);
+  if (body.task === "section_action" && body.action === "improve")
+    return error("This section has no separate reviewed rewrite in the demo. You can edit it or restore the prepared version.");
   if (body.task === "section_action" && !["regenerate", "review", "expand"].includes(body.action)) return error(unsupported);
-  const sectionIds = project.sections.filter(section => (body.task === "manuscript" ? !section.body.trim()
+  if (body.task === "section_action" && body.action === "regenerate" && !body.replace) {
+    const { target, fixture: original } = fixtureSection(fixture.project, project, body.section_id);
+    if (target?.body.trim() && target.body !== original?.body)
+      return error("Confirm replacement before restoring the prepared section.", 409);
+  }
+  const planned = project.sections.filter(section => (body.task === "manuscript" ? !section.body.trim()
     : body.task === "section_action" ? section.id === body.section_id : section.body.trim())
-    && fixture.project.sections.some(row => row.title === section.title && row.body.trim())).map(row => row.id);
+    && fixture.project.sections.some(row => row.title === section.title && row.body.trim()));
+  const order = (title: string) => /^references$/i.test(title) ? 3 : /^keywords$/i.test(title) ? 2 : /^abstract$/i.test(title) ? 1 : 0;
+  const sectionIds = (body.task === "manuscript" ? planned.sort((a, b) => order(a.title) - order(b.title)) : planned).map(row => row.id);
   if (!sectionIds.length) return error(unsupported);
   if (body.task === "manuscript" && !fixture.project.approved.every(id => project.approved.includes(id)))
     return error("Approve the prepared source set before replaying this manuscript.");

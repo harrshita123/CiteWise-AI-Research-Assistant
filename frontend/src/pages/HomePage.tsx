@@ -80,9 +80,9 @@ export default function HomePage() {
         {error && <div className="home-error" role="alert">{error} <button type="button" onClick={() => { setError(""); setLoading(true); setAttempt((value) => value + 1); }}>Retry</button></div>}
 
         <section className="home-stats" aria-label="Paper overview">
-              <div className="home-stat"><span className="home-stat-icon lilac"><WorkspaceIcon name="file" size={28} /></span><strong>{summary?.total ?? "—"}</strong><span>Papers</span><Link to="/papers">View library <WorkspaceIcon name="chevron" size={15} /></Link></div>
-              <div className="home-stat"><span className="home-stat-icon blue"><WorkspaceIcon name="check" size={28} /></span><strong>{summary?.ready ?? "—"}</strong><span>Ready to explore</span><Link to="/papers?status=ready">View ready papers <WorkspaceIcon name="chevron" size={15} /></Link></div>
-              <div className="home-stat"><span className="home-stat-icon teal"><WorkspaceIcon name="clock" size={28} /></span><strong>{summary?.processing ?? "—"}</strong><span>Processing</span><Link to="/papers?status=processing">View uploads <WorkspaceIcon name="chevron" size={15} /></Link></div>
+              <div className="home-stat"><span className="home-stat-icon lilac"><WorkspaceIcon name="file" size={28} /></span><strong>{summary?.total ?? "…"}</strong><span>Papers</span><Link to="/papers">View library <WorkspaceIcon name="chevron" size={15} /></Link></div>
+              <div className="home-stat"><span className="home-stat-icon blue"><WorkspaceIcon name="check" size={28} /></span><strong>{summary?.ready ?? "…"}</strong><span>Ready to explore</span><Link to="/papers?status=ready">View ready papers <WorkspaceIcon name="chevron" size={15} /></Link></div>
+              <div className="home-stat"><span className="home-stat-icon teal"><WorkspaceIcon name="clock" size={28} /></span><strong>{summary?.processing ?? "…"}</strong><span>Processing</span><Link to="/papers?status=processing">View uploads <WorkspaceIcon name="chevron" size={15} /></Link></div>
             </section>
 
         <div className="home-columns">
