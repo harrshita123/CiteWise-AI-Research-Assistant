@@ -6,6 +6,7 @@ import WorkspaceIcon from "../components/WorkspaceIcon";
 import StudioWizard, { StudioResearch } from "../studio/StudioWizard";
 import StudioProjectList, { projectTitle } from "../studio/StudioProjectList";
 import StudioReview from "../studio/StudioReview";
+import { getRecordingOptions, type RecordingOptions } from "../studio/studioApi";
 import { useProjectSync } from "../studio/useProjectSync";
 import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
 import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
@@ -20,6 +21,16 @@ export default function ResearchStudioPage() {
 
 function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const [query, setQuery] = useSearchParams();
+  const [recordingOptions, setRecordingOptions] = useState<RecordingOptions>();
+  useEffect(() => {
+    if (import.meta.env.MODE !== "recording") return;
+    const controller = new AbortController();
+    void getRecordingOptions(controller.signal).then(options => {
+      if (!controller.signal.aborted) setRecordingOptions(options);
+    }).catch(() => { /* The idea and reference fields remain available. */ });
+    return () => controller.abort();
+  }, []);
+
   const [operation] = useState(() => crypto.randomUUID());
   const key = storageKey(ownerId);
   const [initial] = useState(() => {
@@ -147,7 +158,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
           onClick={() => changeStage(item)}>{item}</button></li>)}
       </ol></nav>
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
-        pendingReference={pendingReference} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
+        pendingReference={pendingReference} recordingOptions={recordingOptions} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} onWrite={openWriting} refreshLibrary={library.refresh}
         accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}

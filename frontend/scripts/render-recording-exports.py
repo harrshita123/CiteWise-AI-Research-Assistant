@@ -3,6 +3,7 @@
 Run from this worktree with the backend virtual environment. Requires pdfLaTeX and BibTeX.
 This script reads reviewed local fixtures and never starts the backend or calls a provider.
 """
+import base64
 import json
 from pathlib import Path
 import re
@@ -10,13 +11,14 @@ import subprocess
 import sys
 import tempfile
 
+from app.services.orchestra_materials import render_figure
 from app.services.orchestra_docx import manuscript_docx
 from app.services.orchestra_export import archive, manuscript_files, reference_records, with_claim_citations
 
 PUBLIC = Path(__file__).resolve().parents[1] / "public" / "demo"
 
 
-def render(scenario):
+def render(scenario, include_figure=False):
     project = json.loads((PUBLIC / f"{scenario}-project-v3.json").read_text())
     verified = {item["sourceId"] for item in project["references"] if item["verified"]}
     metadata = {
@@ -35,13 +37,30 @@ def render(scenario):
     if list(citations) != [ref["sourceId"] for ref in project["references"]]:
         raise ValueError("Prepared bibliography order differs from in-text citations.")
     disclosure = project["recordingExport"]["disclosure"]
-    files = manuscript_files(project, metadata, "article", disclosure=disclosure)
+    name_prefix = scenario
+    figures = []
+    if include_figure:
+        approved = [s for s in project["candidates"] if s["id"] in project["approved"]]
+        counts = [
+            f"Found: {len(project['candidates'])}", f"Approved: {len(approved)}",
+            f"Indexed: {sum(bool(s.get('fullTextStatus') == 'evidence_indexed' or s.get('paperId')) for s in approved)}",
+            f"Verified references: {len(verified.intersection(project['approved']))}",
+        ]
+        figure = render_figure(dict(chart="conceptual", title="Source selection",
+            caption="Counts from this prepared project’s saved source records.", concepts="\n".join(counts)))
+        png = base64.b64decode(figure["image_png"])
+        (PUBLIC / f"{scenario}-source-selection.png").write_bytes(png)
+        figures = [(figure, png)]
+        name_prefix += "-with-figure"
+    files = manuscript_files(project, metadata, "article", figures=figures, disclosure=disclosure)
     # Keep the general article bibliography in the same order used by native DOCX and Markdown.
     files["manuscript.tex"] = files["manuscript.tex"].replace(b"\\bibliographystyle{plain}", b"\\bibliographystyle{unsrt}")
     with tempfile.TemporaryDirectory(prefix="citewise-recording-tex-") as directory:
         work = Path(directory)
         for name, contents in files.items():
-            (work / name).write_bytes(contents)
+            target = work / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents)
         latex = ["pdflatex", "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "manuscript.tex"]
         for command in (latex, ["bibtex", "manuscript"], latex, latex):
             proc = subprocess.run(command, cwd=work, capture_output=True, text=True)
@@ -50,13 +69,13 @@ def render(scenario):
         log = (work / "manuscript.log").read_text(errors="replace")
         if "undefined citations" in log or "Citation `" in log:
             raise ValueError("Unresolved citations in the compiled PDF.")
-        (PUBLIC / f"{scenario}-manuscript.pdf").write_bytes((work / "manuscript.pdf").read_bytes())
-    (PUBLIC / f"{scenario}-manuscript.docx").write_bytes(manuscript_docx(project, metadata, disclosure=disclosure))
-    (PUBLIC / f"{scenario}-manuscript.tex").write_bytes(files["manuscript.tex"])
-    (PUBLIC / f"{scenario}-references.bib").write_bytes(files["references.bib"])
-    (PUBLIC / f"{scenario}-manuscript-source.zip").write_bytes(archive(files))
+        (PUBLIC / f"{name_prefix}-manuscript.pdf").write_bytes((work / "manuscript.pdf").read_bytes())
+    (PUBLIC / f"{name_prefix}-manuscript.docx").write_bytes(manuscript_docx(project, metadata, figures=figures, disclosure=disclosure))
+    (PUBLIC / f"{name_prefix}-manuscript.tex").write_bytes(files["manuscript.tex"])
+    (PUBLIC / f"{name_prefix}-references.bib").write_bytes(files["references.bib"])
+    (PUBLIC / f"{name_prefix}-manuscript-source.zip").write_bytes(archive(files))
 
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or ("rag", "social"):
-        render(name)
+        render(name, include_figure=True)

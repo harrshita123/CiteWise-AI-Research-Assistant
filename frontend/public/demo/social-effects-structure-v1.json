@@ -1,0 +1,74 @@
+{
+  "title": "Effects of Social Media Use on Youth and Adolescent Mental Health: A Scoping Review of Reviews",
+  "authors": [
+    "Nadine Agyapong-Opoku",
+    "Felix Agyapong-Opoku",
+    "Andrew J. Greenshaw"
+  ],
+  "venue": "Behavioral Sciences",
+  "page_count": 22,
+  "readable_pages": 22,
+  "unreadable_pages": [],
+  "partial": true,
+  "sections": [
+    {
+      "id": "heading-1",
+      "name": "Abstract",
+      "page": 1,
+      "kind": "heading",
+      "confidence": "clear",
+      "excerpt": "Background: The impact of social media on adolescent mental health has become a critical area of research as social media usage has surged among youth. Despite extensive research, findings on this relationship remain inconsistent, with various studies reporting both negative and positive effects. This scoping review aims to clarify the multifaceted nature of this relationship by analyzing the recent literature. Objective: This review aims to analyze the current evidence regarding the effects of social media use on adolescent mental health, identify consistent patterns and discrepancies in the findings, identify gaps in our knowledge, and highlight opportunities for further research. Methods: A scoping review was conducted following Arksey and O’Malley’s five-stage approach. Searches were per- formed in PubMed, MEDLINE, Web of Science, and Scopus for articles published between July 2020 and July 2024. Inclusion criteria were systematic reviews, umbrella reviews, narrative reviews, and meta-analyses written in English focusing on youth/adolescents’ mental health and social media. The search strategy identified 1005 articles, of which 43 relevant articles survived the reviewer selection process, from which data were extracted and analyzed to inform this review. Results: The majority of studies linked social media use to adverse mental health outcomes, particularly depression and anxiety. However, the relationship was complex, with evidence suggesting that problematic use and passive consumption of social media were most strongly associated with adverse effects. In con- trast, some studies highlighted positive aspects, including enhanced social support and reduced isolation. The mental health impact of social media use, specifically during the COVID-19 pandemic, was mixed, with the full range of neutral, negative, and positive effects reported. Conclusions: The nature of social media’s impact on adolescent mental health is highly individualistic and influenced by moderating factors. This review supports the notion that social media’s effects on adolescent mental health can be context specific and may be shaped by patterns of usage. A focus on longitudinal studies in future research will be useful for us to understand long-term effects and develop targeted interventions in this context. Enhancing digital literacy and creating supportive online environments are essential to maximizing the benefits of social media while mitigating its risks.",
+      "words": 353
+    },
+    {
+      "id": "heading-2",
+      "name": "Introduction",
+      "page": 1,
+      "kind": "heading",
+      "confidence": "clear",
+      "excerpt": "Since the inception of social media, the relationship between social media and mental health remains a heavy area of contention, and social media usage and mental illness have both become increasingly prominent amongst youth and adolescents. Research Behav. Sci. 2025, 15, 574",
+      "words": 42
+    },
+    {
+      "id": "heading-3",
+      "name": "Methodology",
+      "page": 3,
+      "kind": "heading",
+      "confidence": "clear",
+      "excerpt": "The design for this review of reviews aligns with Arksey and O’Malley’s five-stage approach to scoping reviews (Arksey & O’Malley, 2005): (1) develop the research question; (2) identify relevant studies; (3) select articles; (4) chart the data; and (5) summarize and report the results.",
+      "words": 44
+    },
+    {
+      "id": "heading-4",
+      "name": "Results",
+      "page": 4,
+      "kind": "heading",
+      "confidence": "clear",
+      "excerpt": "After removal of duplicates through the use of Covidence software, the search strategy yielded 1005 of 1458 studies eligible for primary screening through the search strategy in the electronic databases. From title and abstract screening of those 1005 articles, 63 studies were retained for full-text review. After full-text review, 20 studies were excluded, the",
+      "words": 54
+    },
+    {
+      "id": "heading-5",
+      "name": "Discussion",
+      "page": 15,
+      "kind": "heading",
+      "confidence": "clear",
+      "excerpt": "This review of reviews analyzed the association between use of social media and the mental health of youth and adolescents. The results of this analysis largely affirm what is a variable associative relationship between youth and adolescent social media use and mental health. The nature of this relationship is reported as highly inconsistent between studies",
+      "words": 55
+    },
+    {
+      "id": "heading-6",
+      "name": "Conclusions and Future Directions",
+      "page": 19,
+      "kind": "heading",
+      "confidence": "clear",
+      "excerpt": "This review emphasized the multi-dimensional nature of the relationship between social media and mental health. It is evident that this relationship is highly complex and, therefore, cannot be subject to a straightforward verdict. This is reiterated by the countless articles that have addressed this relationship but, when taken together, have reached",
+      "words": 51
+    }
+  ],
+  "diagnostics": {
+    "multi_column_pages": 0,
+    "classifications": {},
+    "truncated": true
+  }
+}

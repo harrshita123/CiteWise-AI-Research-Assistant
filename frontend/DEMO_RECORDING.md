@@ -54,3 +54,56 @@ The current product checks PDF evidence first and allows external fallback by de
 adapter honors this existing request flag and replays prepared results without contacting a search
 service. The source links identify the original publications. Opening a DOI explicitly navigates to the
 publisher. For other questions, the demo reports when a prepared answer is unavailable.
+
+## Exact Library inputs
+
+**Neves et al. (2022) — Continuous universe.pdf**
+
+- Which factors led to more false positives in the simulations?
+- How did the authors simulate each experiment?
+- How were continuous and dichotomous effects modeled differently?
+- Why would that threshold matter? (Use immediately after the preceding comparison.)
+- Why should the effect size threshold matter when interpreting true effects?
+- What assumptions limit how broadly the results apply?
+- How many published findings were used per simulation?
+- Where did Goodman and Greenland disagree with Ioannidis in the 2007 exchange?
+- What did Ioannidis say in his reply about significant p-values near 0.05?
+- How does Neves’s effect-size threshold differ from the p-value threshold discussed by Ioannidis?
+- How did the simulations define true effects, and what was the false-positive rate at my institution?
+- What was the false-positive rate at my institution in 2025? (Type this to demonstrate insufficient evidence.)
+
+**Effects of Social Media Use on Youth and Adolescent Mental Health: A Scoping Review of Reviews.pdf**
+
+- Which patterns of social media use were most strongly associated with adverse outcomes?
+- Did the review also find any potential benefits of social media use?
+
+**Social Media Use and Depression in Adolescents: A Scoping Review.pdf**
+
+- How many papers did the adolescent depression scoping review analyze?
+
+## Recording the complete writing flows
+
+For **Start New Research**, select the prepared topic **Retrieval-augmented generation for reducing
+factual errors in large language models**, then click **Analyze topic**. This is the sole complete
+prepared Start New manuscript. Continue through source approval, **Approve and open manuscript**,
+and **Generate Full Manuscript**. The editor fills 13 sections. Review shows four verified references.
+
+For **Write Similar Research Paper**, select **Effects of Social Media Use on Youth and Adolescent
+Mental Health: A Scoping Review of Reviews.pdf** in Library. If you removed it, download and upload the
+[exact bundled PDF](https://citewise-research-demo.vercel.app/demo/social-effects.pdf).
+Open **Open PDF viewer**, then use the single **Write Similar Research Paper** action directly above the
+viewer. In Studio, select **Social media use and adolescent mental health: a narrative review of depression
+and anxiety measures** with **Use This Topic**. Review the brief and click **Continue to research**.
+Under **Research tools → Reference paper structure → Advanced Template Trace**, see the reference
+headings and excerpt page links. Approve the remaining recommended source, then **Approve and open
+manuscript → Generate Full Manuscript**. The generated comparative narrative review has 12 sections
+and two verified references.
+
+In **Write**, open an evidence percentage or its information button. For **Review & Export**, open
+**Suggested figures and tables** to inspect the included literature comparison table. For the prepared
+**Source selection** diagram, choose **Edit and preview → Create figure → Add to manuscript export**.
+Choose **PDF** to show the illustrated manuscript or **Source archive** to get the TeX, references
+and image together. The demo can replay this diagram with its original labels and counts.
+
+Return through the **Research Studio** link and select the title in **My Research Projects** to reopen
+the saved manuscript. Use the sidebar **Reset demo** only when you want to clear edits and restart.

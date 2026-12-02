@@ -7,7 +7,7 @@ import ReferencePicker, { type ReferenceChoice } from "./ReferencePicker";
 import { referencePlanFor, type ReferenceTopics, type ResearchDirection } from "./referenceDirections";
 import LiteratureMatrix from "./LiteratureMatrix";
 import { discoveryHandoff, recommendationSource, sameSource, stageReferenceSources } from "./academicDiscovery";
-import { loadReferenceTopics, recoverStudioEvidence, understandTopic, type EvidenceRecovery } from "./studioApi";
+import { loadReferenceTopics, recoverStudioEvidence, understandTopic, type EvidenceRecovery, type RecordingOptions } from "./studioApi";
 import { librarySource, SourceCard, SourceWorkspace } from "./StudioSources";
 import { PreparationSummary, useResearchPreparation } from "./StudioPreparation";
 
@@ -406,9 +406,9 @@ export function ResearchBrief({ project, update, onContinue, busy }: {
   </section>;
 }
 
-export default function StudioWizard({ project, update, papers, libraryState, refresh, pendingReference, onResearch, accountReady, syncProject }: {
+export default function StudioWizard({ project, update, papers, libraryState, refresh, pendingReference, recordingOptions, onResearch, accountReady, syncProject }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; refresh: () => void;
-  pendingReference: string; onResearch: (patch?: Partial<Project>) => void;
+  pendingReference: string; recordingOptions?: RecordingOptions; onResearch: (patch?: Partial<Project>) => void;
   accountReady: boolean; syncProject: (project: Project) => Promise<number>;
 }) {
   const [understanding, setUnderstanding] = useState(false);
@@ -604,7 +604,7 @@ export default function StudioWizard({ project, update, papers, libraryState, re
     <h2>{similar ? "Start with a reference" : "What would you like to research?"}</h2>
     {similar && <>
       <ReferencePicker papers={papers} reference={project.reference} pendingId={pendingId} busy={busy}
-        libraryState={libraryState} refresh={refresh} onChoose={choice => { void analyze(choice); }} />
+        libraryState={libraryState} refresh={refresh} suggestedPapers={recordingOptions?.references} onChoose={choice => { void analyze(choice); }} />
       {busy && <p role="status">Reading your reference PDF…</p>}
       {referenceMessage && <p role="alert">{referenceMessage}</p>}
       {(retryChoice || fallback) && !busy && <div className="studio-actions">
@@ -664,9 +664,14 @@ export default function StudioWizard({ project, update, papers, libraryState, re
       </section>}
     </>}
     {(!similar || available) && <form className="studio-stack" onSubmit={event => { event.preventDefault(); void start(); }}>
+      {!similar && !!recordingOptions?.topics.length && !project.topic && <div className="studio-actions">
+        {recordingOptions.topics.map(topic => <button key={topic} type="button" className="studio-button secondary"
+          onClick={() => update({ topic })}>Prepared topic: {topic}</button>)}
+      </div>}
       <label>Research idea<textarea autoComplete="off" maxLength={300} rows={4} value={project.topic} onChange={event => update({ topic: event.target.value })}
         placeholder={similar ? "Use a suggestion or enter your own research idea." : "For example, how do urban trees affect neighborhood temperatures?"} /></label>
-      <small>CiteWise identifies the research domain, questions, paper type and search keywords, then searches public academic indexes.</small>
+      <small>{recordingOptions ? "The demo uses a prepared brief and saved literature for supported topics."
+        : "CiteWise identifies the research domain, questions, paper type and search keywords, then searches public academic indexes."}</small>
       {understanding && <p role="status">Understanding your topic…</p>}
       {understandError && <p role="status">{understandError} You can continue and edit the plan yourself.</p>}
       <button type="submit" className={briefShown ? "studio-button secondary" : "studio-button"} disabled={project.topic.trim().length < 2 || understanding}>
