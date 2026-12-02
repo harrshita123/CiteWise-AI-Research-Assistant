@@ -57,7 +57,7 @@ publisher. For other questions, the demo reports when a prepared answer is unava
 
 ## Exact Library inputs
 
-**Neves et al. (2022) — Continuous universe.pdf**
+**Neves et al. (2022) - Continuous universe.pdf**
 
 - Which factors led to more false positives in the simulations?
 - How did the authors simulate each experiment?
@@ -140,3 +140,32 @@ supported statements. Both reviewed fixtures have sections where all assessed
 statements were supported; the demo does not alter scores for visual variety.
 An alternate rewrite or expansion is offered only when corresponding reviewed
 text exists. Edited files can still be downloaded as Markdown.
+
+### Full Research Studio recording
+
+1. In **Library**, choose the prepared discovery search **DuetRAG** or **social media**.
+   To demonstrate PDF reading and external research, select the Neves paper, open its
+   viewer, and use **Ask this paper**.
+2. For **Start New Research**, choose **Retrieval-augmented generation for reducing
+   factual errors in large language models**. For **Build on Existing Research**, open
+   **Effects of Social Media Use on Youth and Adolescent Mental Health: A Scoping
+   Review of Reviews** from the Library and choose **Write Similar Research Paper**.
+3. Continue through Research, approve the sources, and choose **Generate Full
+   Manuscript**. Leave the animation running to demonstrate saved section progress.
+4. In Write, select **Introduction** and open the assistant. Use **Improve writing**,
+   **Rewrite section**, or **Expand section** to preview a revision. **Apply changes**
+   saves a new section version, and **Discard** keeps the current text. Restore an
+   applied revision under **Section review and versions**.
+5. Under **Evidence and research**, compare the studies, identify missing information,
+   highlight a passage to explain it, or find additional prepared research. Try
+   **How do the two main studies differ?**, **What limits the conclusions we can draw?**,
+   or **What should a follow-up study measure?**. Open **Supporting sources** to read
+   the retained passages. Typed questions outside these examples receive a limitation
+   message with the same suggested questions.
+6. Open **Review practice: claims about social media and adolescent mental health**
+   from Research Studio to demonstrate draft-only export. In **Comparative Analysis**,
+   the coverage badge shows 2 of 5 assessed statements supported, with one additional
+   statement unchecked. Use the cleared manuscripts for final exports.
+7. Fresh projects use the expanded reviewed manuscripts. Earlier saved projects
+   and user edits are preserved. After editing, Markdown includes the current
+   document. Other formats can download the clearly labeled original prepared file.

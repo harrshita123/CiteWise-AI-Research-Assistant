@@ -47,7 +47,9 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
     return `${label}${section ? ` · ${section.title}` : ""}`;
   }
   const section = project.sections.find(item => item.id === run.stage_sections?.[run.cursor]);
-  if (run.recording_preview?.phase === "checking") return `Checking evidence${section ? ` · ${section.title}` : ""}`;
+  if (run.recording_context) return "Preparing research context";
+  if (section && /^(references|bibliography)$/i.test(section.title) && run.recording_preview) return "Preparing references";
+  if (run.recording_preview?.phase === "checking") return `Reviewing evidence${section ? ` · ${section.title}` : ""}`;
   if (role === "matrix") return "Analyzing literature";
   if (role && DRAFTING.has(role) && run.stage_retries?.[run.cursor]) return `Finding more evidence${section ? ` · ${section.title}` : ""}`;
   if (role && DRAFTING.has(role)) return `Writing manuscript${section ? ` · ${section.title}` : ""}`;

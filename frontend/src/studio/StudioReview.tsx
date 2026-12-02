@@ -79,6 +79,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
         adoptServerCopy(saved.project, saved.version);
         setVerifyRun(next);
         if (next.status !== "completed") setMessage(friendlyReasons[next.reason ?? ""] ?? "Final review could not finish. Try again.");
+        else if (import.meta.env.MODE === "recording") setMessage("Saved checks reviewed. Statements without a prepared check still need review.");
       } catch { /* keep polling */ }
     }, import.meta.env.MODE === "recording" ? 650 : 1500);
     return () => { stopped = true; window.clearInterval(timer); };
@@ -133,7 +134,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
     .catch((failure: unknown) => setRecheck(current => ({ ...current,
       [sourceId]: failure instanceof Error ? failure.message : "Re-check is not available yet." })));
   const tiles: { label: string; value: string; detail: string; tone: "ok" | "warn" | "neutral" }[] = [
-    { label: "Completeness", value: `${readiness.sections.withText} of ${readiness.sections.total}`,
+    { label: "Sections completed", value: `${readiness.sections.withText} of ${readiness.sections.total}`,
       detail: `sections have text · ${readiness.sections.generated} written from evidence, ${readiness.sections.deterministic} built from records`,
       tone: readiness.sections.empty.length ? "warn" : "ok" },
     { label: "Evidence coverage", value: evidence.coverage === null ? (evidence.unchecked ? "Pending" : "Unavailable") : `${evidence.coverage}%`,
@@ -141,10 +142,8 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
       tone: evidence.coverage !== null && evidence.coverage >= 85 && !evidence.unchecked ? "ok" : evidence.assessed ? "warn" : "neutral" },
     { label: "Needs attention", value: String(readiness.attention.length), detail: readiness.attention.length === 1 ? "section" : "sections",
       tone: readiness.attention.length ? "warn" : "ok" },
-    { label: "Publication details", value: referenceState.total ? `${referenceState.verified} of ${referenceState.total}` : "Unavailable",
+    { label: "Verified cited references", value: referenceState.total ? `${referenceState.verified} of ${referenceState.total}` : "Unavailable",
       detail: referenceState.total ? "cited sources verified" : "References appear after generation", tone: referenceState.unverified ? "warn" : referenceState.total ? "ok" : "neutral" },
-    { label: "Unsupported or removed", value: `${evidence.unresolved} · ${evidence.removed}`,
-      detail: `${evidence.unresolved} unresolved in the text · ${evidence.removed} removed during review`, tone: evidence.unresolved ? "warn" : "neutral" },
   ];
   const exportNote = readiness.exportEligibility === "final" ? "Ready for final export."
     : readiness.exportEligibility === "unavailable" ? "Nothing to export yet."
@@ -175,9 +174,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
             version: await syncProject(project), task: "verify_manuscript", instructions: "", venue: "article" })))}>
           {verifying ? "Reviewing research accuracy…" : `Check ${unchecked.length + flagged.length} statement${unchecked.length + flagged.length === 1 ? "" : "s"}`}</button>}
       </div>
-      {!readiness.attention.length && !unverifiedReferences.length ? <p>No open issues. Read the manuscript once more before you export it.</p> :
+      {!readiness.attention.length && !unverifiedReferences.length ? <p>No open issues.</p> :
         <ul className="studio-issues">{readiness.attention.map(row => <li key={row.sectionId}>
-          <div className="studio-grow"><strong>{row.title}</strong><small>{row.reasons.join(" · ")}</small></div>
+          <div className="studio-grow"><strong>{row.title}</strong><small>{row.reasons[0]}</small></div>
           <button type="button" className="studio-button secondary" onClick={() => onWrite(row.sectionId)}>Go to section</button>
         </li>)}
         {unverifiedReferences.map(row => {
@@ -195,7 +194,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
             const row = sectionConfidence(project, section);
             return <tr key={section.id}><th scope="row">{section.title || "Untitled section"}</th><td>{row.label}</td>
               <td>{row.counts.supported}</td><td>{row.counts.partial}</td><td>{row.counts.unsupported + row.counts.contradicted}</td>
-              <td>{row.counts.unchecked + row.counts.changed}</td><td>{row.counts.removed}</td><td>{row.sources.length}</td></tr>;
+              <td>{row.counts.unchecked + row.counts.changed + row.counts.unassessed}</td><td>{row.counts.removed}</td><td>{row.sources.length}</td></tr>;
           })}</tbody></table>
         {evidence.generationSupportRate !== null && <p><small>Across the manuscript, {evidence.supported} of the statements the writer drafted remain
           fully supported ({evidence.generationSupportRate}% of drafted statements, including those removed or dropped by writing checks).</small></p>}
@@ -207,7 +206,8 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
           <ul>{partial.map(claim => <li key={claim.id}><p>{claim.text}</p>{claim.passage && <blockquote>{claim.passage}</blockquote>}</li>)}</ul>
         </details>}
         {flagged.length > 0 && <details><summary>Statements not supported by their source ({flagged.length})</summary>
-          <ul>{flagged.map(claim => <li key={claim.id}><strong>{claim.status}</strong> · {claim.text}</li>)}</ul></details>}
+          <ul>{flagged.map(claim => <li key={claim.id}><strong>{claim.status}</strong> · {claim.text}
+            {claim.reason && <p><small>{claim.reason}</small></p>}</li>)}</ul></details>}
         {revised.length > 0 && <details><summary>Corrected to match the source ({revised.length})</summary>
           <p>These generated statements did not match their cited passage. They were rewritten from that passage and checked again.</p>
           <ul>{revised.map(item => <li key={item.claimId}>{item.text}</li>)}</ul></details>}
@@ -218,13 +218,12 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
       </details>
     </section>
 
-    <section className="studio-item studio-stack" aria-label="References">
-      <h3>References and publication verification</h3>
+    <details className="studio-item"><summary>References and publication verification</summary>
       {referenceSection?.body.trim() ? <>
         <p><small>{referenceState.verified} of {referenceState.total} cited sources have verified publication details. Only sources used in the text are listed.</small></p>
         <pre className="studio-references">{referenceSection.body}</pre></>
         : <p>References appear after the manuscript is generated and reviewed. Only sources used in the text are listed.</p>}
-    </section>
+    </details>
 
     {blocked && <section className="studio-item studio-stack" role="alert" aria-label="References needing verification">
       <h3>References need verification before final export</h3>
@@ -253,16 +252,17 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
 
     <section className="studio-item studio-stack" aria-label="Export">
       <h3>Export</h3>
-      {readiness.exportEligibility === "draft" && <p className="studio-note">{exportNote} Exports are labelled as drafts until these are resolved.</p>}
-      <div className="studio-pair">
-        {originalFormat && <button className="studio-button secondary" type="button"
+      {originalFormat && <button className="studio-button secondary" type="button"
         onClick={() => void act("export", () => exportAs(originalFormat, false, true))}>Download the original prepared file</button>}
+      <details className="studio-advanced"><summary>Export settings</summary>
+      <div className="studio-pair">
       <label>Citations in the text<select value={style} onChange={event => { const next = event.target.value as "numeric" | "none"; setStyle(next); recordingSettings({ style: next }); }}>
           <option value="numeric">Numbered citations [1]</option><option value="none">References list only</option></select></label>
         <label>Publication format<select value={venue} onChange={event => { const next = event.target.value as OrchestraVenue; setVenue(next); recordingSettings({ venue: next }); }}>
           <option value="article">General article</option><option value="cvpr2025">CVPR 2025</option><option value="iclr2025">ICLR 2025</option></select></label>
       </div>
       <label>AI assistance disclosure<textarea rows={2} maxLength={560} value={disclosureBase} onChange={event => { setDisclosure(event.target.value); recordingSettings({ disclosure: event.target.value }); }} /></label>
+      </details>
       {project.summaryNeedsReview && <div className="studio-note">The manuscript changed. Review the Abstract and Conclusion.
         <button type="button" className="studio-button secondary" onClick={() => update({ summaryNeedsReview: false })}>Mark summaries reviewed</button>
       </div>}

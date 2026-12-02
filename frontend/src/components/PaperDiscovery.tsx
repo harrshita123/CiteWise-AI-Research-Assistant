@@ -6,6 +6,7 @@ type Paper = { id: string; title: string; authors: string[]; year: number | null
   publisher: string | null; doi: string | null; arxiv_id: string | null; pmid?: string; pmcid?: string; status: string;
   landing_url: string; pdf_url: string | null; sources: string[]; status_note: string; verified_at: string };
 type SearchResult = { results: Paper[]; provider_errors: Record<string, string>; offset: number; limit: number; has_more: boolean };
+const recording = import.meta.env.MODE === "recording";
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export default function PaperDiscovery() {
@@ -13,11 +14,11 @@ export default function PaperDiscovery() {
   const [result, setResult] = useState<SearchResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function search(offset = 0) {
-    if (busy || !query.trim()) return;
+  async function search(offset = 0, input = query) {
+    if (busy || !input.trim()) return;
     setBusy(true); setError(""); setResult(null);
     try {
-      const params = new URLSearchParams({ query: query.trim(), offset: String(offset), limit: "10" });
+      const params = new URLSearchParams({ query: input.trim(), offset: String(offset), limit: "10" });
       const response = await observedFetch("discovery", `${base}/api/v1/discovery?${params}`, { credentials: "include" });
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Search is unavailable.");
@@ -28,7 +29,8 @@ export default function PaperDiscovery() {
   return <section className="paper-upload discovery" aria-labelledby="discovery-title">
     <header>
       <h2 id="discovery-title">Discover research papers</h2>
-      <p>Search by title, topic, or identifier. For an author search, enter <strong>author:</strong> followed by a name.</p>
+      <p>{recording ? "Search the prepared catalogue by title, author or DOI." :
+        <>Search by title, topic, or identifier. For an author search, enter <strong>author:</strong> followed by a name.</>}</p>
     </header>
     <form className="discovery-search" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void search(); }}>
       <label>Search academic sources
@@ -36,6 +38,10 @@ export default function PaperDiscovery() {
       </label>
       <button className="primary-button" type="submit" disabled={busy}>{busy ? "Searching…" : "Search papers"}</button>
     </form>
+    {recording && <div className="paper-heading-actions">
+      {["social media", "DuetRAG"].map(term => <button key={term} className="secondary-button small" type="button"
+        disabled={busy} onClick={() => { setQuery(term); void search(0, term); }}>{term}</button>)}
+    </div>}
     {busy && <p role="status">Checking academic sources…</p>}
     {error && <p role="alert">Search is unavailable. Please try again.</p>}
     {result && <>

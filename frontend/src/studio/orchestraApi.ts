@@ -1,3 +1,4 @@
+import type { Claim } from "./model";
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
@@ -13,7 +14,7 @@ export type OrchestraClaim = { claim_id: string; text: string; status: string; p
   support: { alias: string; quote: string }[]; opposition?: { alias: string; quote: string }[] };
 export type OrchestraArtifact = { role: string; section: string | null; usage?: { model?: string; dispatch_count?: number;
   input_tokens?: number; output_tokens?: number; reasoning_tokens?: number };
-  data: { kind: string; text?: string; missing?: string[]; written?: { status: string; sentences?: number };
+  data: { kind: string; text?: string; recording_claims?: Claim[]; missing?: string[]; written?: { status: string; sentences?: number };
     claim_count?: number; batch_count?: number; removed?: { sectionId: string; text: string; status: string }[]; claims?: OrchestraClaim[]; withheld?: OrchestraClaim[]; evidence?: OrchestraEvidence[];
     caption?: string; title?: string; image_url?: string; source?: string; chart?: string; units?: string; row_count?: number;
     issues?: { section_title: string; excerpt: string; kind: string; suggestion: string }[];
@@ -23,6 +24,7 @@ export type OrchestraRun = { id: string; project_version: number; task: Orchestr
   "awaiting_review" | "completed" | "failed" | "cancelled"; stages: string[]; cursor: number; reason?: string | null;
   stage_sections?: (string | null)[];
   stage_retries?: boolean[];
+  recording_context?: boolean;
   recording_preview?: { sectionId: string; text: string; phase: "writing" | "checking" };
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
   retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
@@ -65,7 +67,8 @@ export const orchestraRuns = (id: string, signal?: AbortSignal) => json<Orchestr
 export const orchestraRun = (id: string, run: string, signal?: AbortSignal) => json<OrchestraRun>(runPath(id, run), undefined, signal);
 export const startOrchestra = (id: string, body: { version: number; task: OrchestraTask; section_id?: string;
   instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
-  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string }) =>
+  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string;
+  recording_action?: string; recording_selection?: string }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
 export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review" | "skip_animation", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);
