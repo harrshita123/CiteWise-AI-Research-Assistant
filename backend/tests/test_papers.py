@@ -786,15 +786,19 @@ class PaperRepositoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_summary_counts_only_owned_papers(self):
         from unittest.mock import AsyncMock
         collection = AsyncMock()
-        collection.count_documents.side_effect = [5, 3, 1, 1]
-        result = await PaperRepository(collection).summary_for_user("alice")
+        cursor = AsyncMock()
+        cursor.to_list.side_effect = [[{"total": 5, "ready": 3, "processing": 1, "failed": 1}], []]
+        collection.aggregate.return_value = cursor
+        repository = PaperRepository(collection)
+        result = await repository.summary_for_user("alice")
         self.assertEqual(result, {"total": 5, "ready": 3, "processing": 1, "failed": 1})
-        self.assertEqual([call.args[0] for call in collection.count_documents.await_args_list], [
-            {"owner_id": "alice"},
-            {"owner_id": "alice", "status": "ready"},
-            {"owner_id": "alice", "status": "processing"},
-            {"owner_id": "alice", "status": "failed"},
-        ])
+        collection.aggregate.assert_awaited_once()
+        pipeline = collection.aggregate.await_args.args[0]
+        self.assertEqual(pipeline[0], {"$match": {"owner_id": "alice"}})
+        self.assertEqual(set(pipeline[1]["$group"]), {"_id", "total", "ready", "processing", "failed"})
+        self.assertEqual(await repository.summary_for_user("empty-owner"),
+                         {"total": 0, "ready": 0, "processing": 0, "failed": 0})
+        collection.count_documents.assert_not_awaited()
 
     async def test_filtered_list_keeps_owner_constraint(self):
         from unittest.mock import MagicMock
