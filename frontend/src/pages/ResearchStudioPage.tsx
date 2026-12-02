@@ -161,6 +161,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         pendingReference={pendingReference} recordingOptions={recordingOptions} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} onWrite={openWriting} refreshLibrary={library.refresh}
+        preparedPublications={recordingOptions?.publications}
         accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}

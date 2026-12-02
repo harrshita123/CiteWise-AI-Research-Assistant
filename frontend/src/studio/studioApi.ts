@@ -131,7 +131,7 @@ export function prepareStudioResearch(id: string, version: number) {
 }
 
 
-export type RecordingOptions = { topics: string[]; references: string[] };
+export type RecordingOptions = { topics: string[]; references: string[]; publications: import("../services/papersApi").Paper[] };
 export function getRecordingOptions(signal: AbortSignal) {
   return request<RecordingOptions>("/recording-options", "GET", undefined, signal);
 }

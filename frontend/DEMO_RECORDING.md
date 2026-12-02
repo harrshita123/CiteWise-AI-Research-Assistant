@@ -107,3 +107,22 @@ and image together. The demo can replay this diagram with its original labels an
 
 Return through the **Research Studio** link and select the title in **My Research Projects** to reopen
 the saved manuscript. Use the sidebar **Reset demo** only when you want to clear edits and restart.
+
+## Recording evidence recovery
+
+In Research, open the Evidence section. Use **Find more accessible sources** for a manual replay,
+or enable **Automatically find and approve relevant open-access sources when coverage is low**.
+The prepared source, publication, passage and comparison records become part of the saved project.
+Repeating the manual action after the available sources have been added shows an explicit demo
+limit. Recovery expands the research context without rewriting or changing the reviewed manuscript’s
+citations. The existing indexed source target remains eight for a review. Both recording fixtures reach that target after recovery.
+
+Additional passages were checked against the ACL Anthology versions of [FLARE](https://aclanthology.org/2023.emnlp-main.495/),
+[RAGTruth](https://aclanthology.org/2024.acl-long.585/) and [FRAMES](https://aclanthology.org/2025.naacl-long.243/),
+the publisher version of [Keles et al.](https://doi.org/10.1080/02673843.2019.1590851), and the
+full text of [Shannon et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC9052033/),
+[Kelly et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC6537508/) and
+[Nagata et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC12096259/),
+[Fassi et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC11197453/), and
+[Orben et al.](https://doi.org/10.1073/pnas.1902058116).
+The demo bundles their prepared evidence records. Opening an original publisher link explicitly leaves the demo.

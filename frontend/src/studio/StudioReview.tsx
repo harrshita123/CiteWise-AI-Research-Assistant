@@ -80,7 +80,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
         setVerifyRun(next);
         if (next.status !== "completed") setMessage(friendlyReasons[next.reason ?? ""] ?? "Final review could not finish. Try again.");
       } catch { /* keep polling */ }
-    }, 1500);
+    }, import.meta.env.MODE === "recording" ? 650 : 1500);
     return () => { stopped = true; window.clearInterval(timer); };
   }, [adoptServerCopy, project.id, verifyRun, verifying]);
 

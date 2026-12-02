@@ -22,7 +22,7 @@ export type SourceReadiness = {
   nextStep: string;
 };
 
-export function sourceReadiness(project: Project, papers: Paper[]): SourceReadiness[] {
+export function sourceReadiness(project: Project, papers: Paper[], prepared = false): SourceReadiness[] {
   const byId = new Map(papers.map(paper => [paper.id, paper]));
   return project.candidates.filter(source => project.approved.includes(source.id)).map(source => {
     const paper = source.paperId ? byId.get(source.paperId) : undefined;
@@ -32,7 +32,7 @@ export function sourceReadiness(project: Project, papers: Paper[]): SourceReadin
     const status = record?.status ?? "";
     // An indexed source whose Library record has not reached this view yet is still being checked, not unstarted,
     // so the view keeps refreshing until its identity result arrives.
-    const identity: IdentityState = !paper ? (indexed || source.paperId ? "checking" : "not_started") : VERIFIED_IDENTITIES.has(status) ? "verified"
+    const identity: IdentityState = !paper ? (indexed || source.paperId ? prepared ? "unverified" : "checking" : "not_started") : VERIFIED_IDENTITIES.has(status) ? "verified"
       : CHECKING.has(status) || !status ? "checking" : status === "conflicting" ? "conflicting" : "unverified";
     const identityReason = identity === "verified" ? "Publication details match an academic record."
       : identity === "checking" ? "Checking publication details…"

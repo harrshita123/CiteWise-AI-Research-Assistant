@@ -145,7 +145,7 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
       }
       timer = window.setTimeout(poll, 1500);
     }
-    timer = window.setTimeout(poll, 600);
+    timer = window.setTimeout(poll, import.meta.env.MODE === "recording" ? 650 : 600);
     // Returning to the tab checks at once instead of waiting for a throttled background timer.
     const wake = () => { if (document.visibilityState === "visible") { window.clearTimeout(timer); void poll(); } };
     document.addEventListener("visibilitychange", wake);
