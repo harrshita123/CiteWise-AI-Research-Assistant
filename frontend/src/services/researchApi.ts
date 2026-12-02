@@ -10,7 +10,7 @@ export type RetrievedPassage = {
 
 export type AnswerSource = RetrievedPassage & { id: string; highlight_text: string };
 export type ExternalSource = { id: string; title: string; url: string; published_date: string | null; excerpt?: string | null;
-  publisher?: string | null; author?: string | null; verified_publication_date?: string | null };
+  publisher?: string | null; author?: string | null; verified_publication_date?: string | null; relevance?: string };
 export type EvidenceReview = { level: "sufficient" | "partial" | "none"; chunk_ids: string[]; missing_information: string };
 export type ClaimReview = { section: "pdf" | "external"; status: string; supporting: { source_id: string; quote: string }[];
   text?: string; explanation?: string; opposing?: { source_id: string; quote: string }[] };
@@ -34,6 +34,7 @@ export type AskResult = {
 
 export type SavedMessage = {
   id: string;
+  request_id?: string;
   question: string;
   status: AskResult["status"];
   answer: string | null;

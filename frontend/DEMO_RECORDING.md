@@ -39,3 +39,18 @@ Run `render-recording-exports.py` with the backend virtual environment, backend 
 `PYTHONPATH`, and local pdfLaTeX and BibTeX available. The script uses the real backend
 formatters without starting a server or calling providers. The recorded LaTeX bibliography
 uses citation order so its numbering agrees with the DOCX and Markdown.
+
+## External research Q&A
+
+Open the Neves paper in Research. Use the actual recommendation cards or enter one of these prompts:
+
+- “Where did Goodman and Greenland disagree with Ioannidis in the 2007 exchange?” shows the disagreement with separately attributed external citations.
+- “What did Ioannidis say in his reply about significant p-values near 0.05?” uses only the published reply.
+- “How does Neves’s effect-size threshold differ from the p-value threshold discussed by Ioannidis?” shows evidence from the selected PDF and from the published reply.
+- “How did the simulations define true effects, and what was the false-positive rate at my institution?” shows a partial answer and identifies the missing evidence.
+- Ask “How were continuous and dichotomous effects modeled differently?” to reveal “Why would that threshold matter?” as a contextual follow-up.
+
+The current product checks PDF evidence first and allows external fallback by default. The recording
+adapter honors this existing request flag and replays prepared results without contacting a search
+service. The source links identify the original publications. Opening a DOI explicitly navigates to the
+publisher. For other questions, the demo reports when a prepared answer is unavailable.
