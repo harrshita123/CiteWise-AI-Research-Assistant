@@ -96,8 +96,10 @@ export default function StudioEditor({ project, update, papers, libraryState, re
     const section = project.sections.find(item => item.id === sectionId);
     if (!section) return;
     let replace = false;
-    if ((action === "regenerate" || action === "improve") && unmappedSentences(project, section).length) {
-      // Text the author wrote is only replaced with explicit permission.
+    if (recording && action === "regenerate" && section.body.trim()) {
+      if (!window.confirm(`Restore the original prepared text for "${section.title}"? Your current text will remain in section history.`)) return;
+      replace = true;
+    } else if ((action === "regenerate" || action === "improve") && unmappedSentences(project, section).length) {
       if (!window.confirm(`"${section.title}" contains text you wrote. Replace the whole section with a new evidence-based draft?`)) return;
       replace = true;
     }
