@@ -25,6 +25,7 @@ from ..models import UserResponse
 from ..paper_models import ChunkResponse
 from ..providers.answers import (AnswerProvider, AnswerRateLimitError, Evidence, EvidenceAssessment, EvidenceQuote,
                                  EvidenceStatus, ExternalEvidence)
+from ..providers.hosted_deepseek import DeepSeekError, hosted_failure_message
 from ..providers.openrouter_answers import (
     NoEligibleEndpointError, OpenRouterAnswerProvider, ResearchDispatchBudget, model_log_fields, model_runs,
     openrouter_cache_scope, openrouter_request_id, openrouter_trace, research_dispatch_budget,
@@ -73,7 +74,8 @@ def _rate_limit_headers(exc: AnswerRateLimitError, provider: AnswerProvider) -> 
     if not exc.retry_after:
         return None
     headers = {"Retry-After": exc.retry_after}
-    if isinstance(provider, OpenRouterAnswerProvider) and provider.api_key:
+    if (isinstance(provider, OpenRouterAnswerProvider) and provider.api_key
+            and not exc.limit_source.startswith("hosted_")):
         try:
             seconds = int(exc.retry_after)
         except (TypeError, ValueError):
@@ -96,6 +98,8 @@ _RATE_LIMIT_MESSAGES = {
     "account_cooldown": "CiteWise has paused OpenRouter requests after a rate limit.",
     "upstream_provider_shared_pool": "The model providers are temporarily busy.",
     "research_dispatch_cap": "This question reached its model request limit. Try a narrower question.",
+    "hosted_deepseek": "The AI provider is busy. Please try again later.",
+    "hosted_budget_exhausted": hosted_failure_message("provider_budget_exhausted"),
 }
 
 
@@ -1795,8 +1799,12 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         attribution = model_log_fields(call) if call else {"task": stage}
         event("research_provider_failure", **attribution, status=502, failed_stage=stage,
               upstream_status=call.get("status"), safe_error=True, error_type=type(exc).__name__)
-        message = ("No configured free model is currently available under CiteWise’s provider policy."
-                   if isinstance(exc, NoEligibleEndpointError) else "Answer generation is temporarily unavailable.")
+        if isinstance(exc, DeepSeekError):
+            message = hosted_failure_message(exc.category)
+        elif isinstance(exc, NoEligibleEndpointError):
+            message = "No configured free model is currently available under CiteWise’s provider policy."
+        else:
+            message = "Answer generation is temporarily unavailable."
         return with_retrieved_passages(502, "provider_unavailable", message)
 
     sources = {}

@@ -13,3 +13,4 @@ python-multipart>=0.0.20,<1
 tokenizers>=0.20,<1
 cloudinary>=1.46,<2
 jsonschema>=4.26,<5
+httpx>=0.28,<1
