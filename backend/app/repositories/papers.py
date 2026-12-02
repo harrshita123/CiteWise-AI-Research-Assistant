@@ -49,10 +49,17 @@ class PaperRepository:
         return await cursor.to_list(length=limit)
 
     async def summary_for_user(self, owner_id: str) -> dict[str, int]:
-        counts = {"total": await self.collection.count_documents({"owner_id": owner_id})}
-        for status in ("ready", "processing", "failed"):
-            counts[status] = await self.collection.count_documents({"owner_id": owner_id, "status": status})
-        return counts
+        statuses = ("ready", "processing", "failed")
+        cursor = await self.collection.aggregate([
+            {"$match": {"owner_id": owner_id}},
+            {"$group": {"_id": None, "total": {"$sum": 1}, **{
+                status: {"$sum": {"$cond": [{"$eq": ["$status", status]}, 1, 0]}}
+                for status in statuses
+            }}},
+            {"$project": {"_id": 0}},
+        ])
+        rows = await cursor.to_list(length=1)
+        return rows[0] if rows else dict.fromkeys(("total", *statuses), 0)
 
     async def update(self, owner_id: str, paper_id: str, **fields: Any) -> None:
         changed = datetime.now(timezone.utc)

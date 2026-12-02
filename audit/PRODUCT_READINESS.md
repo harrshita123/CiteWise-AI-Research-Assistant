@@ -1,0 +1,68 @@
+# CiteWise independent product readiness audit
+
+December 2, 2026 · macOS arm64 · committed baseline `7994d70` · branch `audit/product-readiness`
+
+## Decision
+
+The committed baseline is suitable for further isolated staging. Production readiness is still open. A Studio Markdown export dropped its evidence references, and deployment-side authentication throttling and request-size controls could not be verified. The separate worktree excludes ongoing uncommitted changes in the original checkout, so the results apply to this baseline and the Dashboard patch recorded here.
+
+## Measured results
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Focused backend fixtures | 367 passed, 1 skipped, 0 failed | Python 3.14.0, sequential unittest, synthetic settings, fake repositories and upstreams. FastAPI auth and readiness tests ran in-process. |
+| Frontend tests | 55 passed | Node 20.19.5, existing tests for research requests, recommendations, theme, Studio, and synchronization. |
+| Production build | Passed | 494.37 kB JS and 167.76 kB CSS raw, 143.98 and 31.20 kB gzip. This is bundle size, with no load-time claim. |
+| Chrome fixture walkthrough | 12 passed, 1 failed | Built frontend, mocked API, all outside requests blocked, 1,400 px desktop and 390 px mobile. All expected API paths were stubbed and no uncaught browser errors were recorded. |
+| Independent application fix | Dashboard expiry test failed before the patch and passed after | Only the paper API error and Dashboard response handling changed. |
+| PDF | Configuration and mocked compiler policy passed | No container started and no PDF was compiled. |
+
+The skipped backend test needs the optional public sample PDF in the worktree. Early setup runs lacked synthetic settings, then set the secure cookie flag for a legacy HTTP fixture and supplied credentials to a test checking their absence. The final runner deliberately isolates those configurations. The final counts above describe the corrected test environment.
+
+### Features exercised
+
+- **Authentication and security.** The real authentication routes passed signup, duplicate registration, invalid and unknown user login, successful login, logout, input validation, absent and expired cookies, and protected API rejection. The cookie attributes were checked on HTTPS and disallowed CORS preflight was refused. An owner-scoped real Studio repository query returned 404 to another authenticated user and 200 to the owner with a simulated collection. Library fixtures cover ownership on upload, view, delete and identity retry. Application telemetry fixtures cover filtering sensitive values. Git inspection found only example environment files among tracked environment files. This was a scoped check of tracked paths and fixture behavior.
+- **Library and Dashboard.** Chrome checked count displays, navigation, a paper deep link, refresh, and protected-route behavior. Backend fixtures exercise PDF signature and type validation, invalid/corrupt and oversized inputs, no usable text, duplicate upload, partial cleanup after processing/storage failures, pagination query ownership, and status reporting. The sidebar's PDF folders are computed from conversations and papers. Custom folder creation, renaming, and deletion are absent from this baseline. Academic search response handling was covered by fixtures. No live search or server-side Library filename search was exercised.
+- **Research Q&A.** Mocked fixtures cover factual and numerical questions, multiple passages, comparison, conflicts, unsupported questions, external fallback, citation and quote validation, timeouts, throttling, failure status and retry reuse. The browser rendered the direct paper URL without triggering answer generation. Concurrent multi-process deduplication was outside this run.
+- **Studio UX.** Chrome entered both workflows, checked the reference picker, entered the empty Research state, saw the disabled approval action, and confirmed that the research plan is collapsed. A saved fixture opened in Write and Review. The review displayed supported, unchecked and removed statement counts. A downloaded Markdown file carried the draft notice. The missing citation is a confirmed failure. Both themes rendered and the theme persisted after refresh. One entry action was exercised by keyboard. A full keyboard, screen reader, and cross-browser audit remains open.
+- **Exports.** Backend fixture tests covered DOCX/LaTeX table placement, verified citations and embedded figures, numbering and bibliography, scientific Unicode conversion, ZIP contents, unverified-source final-export rejection and explicit draft labeling. The Chrome review hid PDF when the fixture reported no compiler. The compiler fixture verifies disabled shell escape, disabled network and a read-only container.
+- **Readiness.** The real health routes returned success with the fixture database reachable, while `/ready` returned 503 when ping failed. The Caddy configuration routes `/api/*`, `/health` and `/ready` to loopback Uvicorn and falls back to the built React entry for SPA navigation. The checked-in systemd unit uses a dedicated account, external environment, and structured console logs. The service requires a compatible Python runtime, MongoDB, persistent storage and correctly configured Google origin. Docker is optional for PDF. This audit did not inspect the live effective configuration or server capacity.
+
+## Findings
+
+| Priority | Status | Location and root cause | Repair and regression |
+| --- | --- | --- | --- |
+| High | Confirmed on baseline, coordinate | `frontend/src/studio/model.ts`, `manuscriptMarkdown`, only turns legacy inline markers into numbered citations. The current editor stores clean text with separate claim mappings. The fixture download omitted the supported statement's citation and source list. | Build Markdown citations from current supported mappings and approved source identities using the same ordering and draft semantics as server exports. Preserve older markers. Add browser and serializer tests for mixed supported, unchecked, stale and unverified mappings and two sources cited in reverse library order. See `artifacts/browser-audit/fixture-draft.md`. |
+| High | Configuration gap, effective server protection unknown | `backend/app/routers/auth.py`, `deploy/Caddyfile`, and `deploy/citewise.service` show no controls for bursts of password login or signup. The routes perform password hashing. | Confirm edge limits in staging or add a shared limiter with per-account and per-client dimensions. Test bounded work and 429 responses without revealing whether an account exists. |
+| High | Configuration gap, effective server protection unknown | `backend/app/routers/papers.py` applies the upload limit after FastAPI has parsed the multipart form. The checked-in proxy has no request-body cap. The existing upload test verifies pre-storage rejection, which leaves proxy/temp-file resource use unmeasured. | Apply a request cap at the upload ingress with room for multipart overhead. Verify a just-over-cap upload is rejected before application parsing in isolated staging. |
+| Medium | Fixed and verified | `frontend/src/pages/HomePage.tsx` treated only `AuthApiError` as session expiry. The papers client discarded HTTP status, so a 401 during summary or list kept the Dashboard visible. | Preserve the response status in `PaperApiError` and use the existing sign-in redirect. Chrome injects a 401 after the session check in the regression scenario. |
+| Medium | Confirmed by browser measurement | `WorkspaceLayout.tsx` and `ResearchPage.tsx` both request `limit=100&offset=0&status=ready` on a fresh Research route. The browser recorded two calls. Both lists also stop at 100 items. | Share one owner-scoped request or resource, preserve loading/error behavior, and allow Library search or pagination for selection beyond that page. Assert a single initial fetch and proper logout invalidation. |
+| Medium | Static finding | `HomePage.tsx` finds a ready paper within the first mixed-status page. It can show the empty featured-card message when the authoritative summary counts ready papers older than that page. The summary performs four sequential counts in `repositories/papers.py`. | Query the latest ready paper only when needed, with a fixture containing 50 newer non-ready records. Measure query execution before changing counts or indexes. |
+| Medium | Static finding | `repositories/papers.py` has an owner/date index and an owner/hash unique index. Status-filtered reads and the publication worker's status/lease query have no purpose-built index. | Capture sanitized explain plans in isolated staging before adding compound indexes. |
+| Medium | Release coverage gap | `.github/workflows/retrieval-ci.yml` has pinned actions and a retrieval holdout, with narrow path filters. There is no checked-in frontend build or authentication/export/browser gate. | Add focused non-live smoke jobs on the actual runtime and run them before release. |
+| Low | UX | On the first-time path, Write and Review are disabled without a nearby reason. The Review screenshot also renders singular counts as “1 statements”. | Explain the source/outline requirement next to locked actions and fix singular copy. Add keyboard focus and status announcements to the usability regression. |
+
+No critical defect was reproduced by these fixtures. The scope excludes a penetration test, hosted CI results, provider availability and load testing.
+
+## Coordination and deferred verification
+
+- Section-level assessed-claim percentage is absent from the committed Studio view. It is deferred for the in-progress implementation. A regression should assert fully supported divided by assessed factual claims, no percentage for a zero denominator, explicit unchecked/removed counts, no full-credit weighting for partial/conflicting statements, and invalidation limited to the edited evidence record. Avoid presenting the metric as a probability or guarantee. Existing research-question coverage and source-target counts are different metrics.
+- Review uses claim-status totals. The fixture proves the UI handles supported, unchecked and removed counts separately. Review with zero claims, section coverage, and stale citation invalidation after an edit should be included in the same follow-up test.
+- Prompt injection was reviewed at a code and fixture level. Acquisition is a separate service, PDF retrieval validates HTTPS and pins the resolved public address, and redirect hops are revalidated. Local mocked DNS checks rejected loopback, private, link-local and IPv4-mapped local results. The writer uses structured results and treats passages as untrusted input. Citation tests reject unsupported answers. Model-specific resistance to instruction-like text in PDFs or Tavily excerpts remains unmeasured. Test that such text cannot alter the answer, cited evidence or request routing when the active provider work permits.
+- The app uses signed session cookies and requires secure cookies in the documented production configuration. External HTTPS/OAuth, TLS and effective security headers, Atlas/storage health, provider quotas and Vultr capacity were deferred. The checked-in Caddyfile has no application security header policy. Confirm applicable headers at the effective edge, with a Google sign-in and PDF viewer smoke test.
+- The Studio progress poll uses a 1.5-second interval while active. Library identity polling spaces requests by 3 seconds with a five-minute bound. Cleanup paths were reviewed. No memory-growth, multi-tab polling, query-plan or rerender profiling was run. No performance improvement is inferred from the bundle build.
+- Production blockers before rollout are citation-preserving Markdown and confirmation of effective authentication and upload limits. Complete public-auth and dedicated staging smoke checks after integrating the current writing changes. Model latency, provider limits, and isolated PDF compiler availability are operational constraints.
+
+## Reproduce and artifacts
+
+From this worktree, use the existing approved local dependencies or install the lockfile dependencies to the worktree. The current local run reused dependencies from the original checkout without installing anything there. The browser harness needs Playwright and installed Chrome. It serves the built files by interception in Chrome with an artificial origin, so it needs no port, database, live provider or production credentials.
+
+```sh
+AUDIT_PYTHON=/path/to/backend/.venv/bin/python sh audit/run-backend-fixtures.sh
+(cd frontend && npm test && npm run build)
+node audit/browser.mjs audit/artifacts/browser-reproduction
+```
+
+The browser runner deliberately exits with status 1 while it reproduces Markdown's citation loss. Its result file labels that check for coordination. Useful artifacts under `audit/artifacts/` are the final backend fixture log, frontend test and build logs, baseline browser results, current browser results, screenshots and the synthetic Markdown. All test data is synthetic or from existing public fixtures. The artifacts stay local.
+
+Application files changed are `frontend/src/pages/HomePage.tsx` and `frontend/src/services/papersApi.ts`. `audit/browser.mjs` contains the browser regression and UI fixtures. `audit/test_auth.py` and `audit/run-backend-fixtures.sh` provide reproducible local security and API checks. No overlapping Studio or provider code changed in the audit branch. The original checkout and ongoing processes were left in place. There were no model calls, Docker runs, pushes, merges, deployments or production writes.

@@ -59,6 +59,10 @@ export type PaperSummary = {
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
+export class PaperApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
 async function request<T>(path: string, options?: RequestInit, correlationId?: string): Promise<T> {
   let response: Response;
   try {
@@ -72,7 +76,7 @@ async function request<T>(path: string, options?: RequestInit, correlationId?: s
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const message = typeof payload?.detail === "string" ? payload.detail : "The paper could not be loaded.";
-    throw new Error(response.status === 401 ? "Your session has expired. Please sign in again." : message);
+    throw new PaperApiError(response.status, response.status === 401 ? "Your session has expired. Please sign in again." : message);
   }
   return payload as T;
 }
@@ -80,6 +84,33 @@ async function request<T>(path: string, options?: RequestInit, correlationId?: s
 export function listPapers(offset = 0, limit = 50, status?: Paper["status"], correlationId?: string) {
   const filter = status ? `&status=${status}` : "";
   return request<Paper[]>(`?limit=${limit}&offset=${offset}${filter}`, undefined, correlationId);
+}
+
+const readyPaperRequests = new Map<string, Promise<Paper[]>>();
+export const papersChanged = "citewise:papers-changed";
+
+export function listReadyPapers(ownerId: string) {
+  const existing = readyPaperRequests.get(ownerId);
+  if (existing) return existing;
+  const pending = listPapers(0, 100, "ready").finally(() => {
+    if (readyPaperRequests.get(ownerId) === pending) readyPaperRequests.delete(ownerId);
+  });
+  readyPaperRequests.set(ownerId, pending);
+  return pending;
+}
+
+export function clearReadyPaperRequests() {
+  readyPaperRequests.clear();
+}
+
+export function invalidateReadyPapers() {
+  clearReadyPaperRequests();
+  window.dispatchEvent(new Event(papersChanged));
+}
+
+function notifyPaperChange<T>(result: T): T {
+  invalidateReadyPapers();
+  return result;
 }
 
 export function getPaperSummary() {
@@ -101,11 +132,11 @@ export function paperFileUrl(id: string) {
 export function uploadPaper(file: File, correlationId?: string) {
   const form = new FormData();
   form.append("file", file);
-  return request<PaperDetail>("", { method: "POST", body: form }, correlationId);
+  return request<PaperDetail>("", { method: "POST", body: form }, correlationId).then(notifyPaperChange);
 }
 
 export function deletePaper(id: string) {
-  return request<null>(`/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return request<null>(`/${encodeURIComponent(id)}`, { method: "DELETE" }).then(notifyPaperChange);
 }
 
 export function retryPublicationVerification(id: string) {
@@ -114,7 +145,8 @@ export function retryPublicationVerification(id: string) {
 
 export function choosePublicationEdition(id: string, key: string) {
   return request<{ publication_identity: NonNullable<Paper["publication_identity"]> }>(
-    `/${encodeURIComponent(id)}/verification/edition`, { method: "POST", body: JSON.stringify({ key }) });
+    `/${encodeURIComponent(id)}/verification/edition`, { method: "POST", body: JSON.stringify({ key }) })
+    .then(notifyPaperChange);  // other views show the newly verified identity
 }
 
 export type PaperStructure = {

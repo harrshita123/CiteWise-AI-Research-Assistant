@@ -1,7 +1,7 @@
 import { Component, FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
-import { getPaper, listPapers, paperFileUrl, Paper } from "../services/papersApi";
+import { getPaper, listReadyPapers, paperFileUrl, Paper, PaperApiError } from "../services/papersApi";
 import ComparePapers from "../components/ComparePapers";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
@@ -65,7 +65,7 @@ function saveResearchDraft(userId: string, draft: ResearchDraft) {
 
 export default function ResearchPage() {
   const [params, setParams] = useSearchParams();
-  const { refreshConversations, demoMode } = useOutletContext<ConversationState>();
+  const { ownerId, refreshConversations, demoMode } = useOutletContext<ConversationState>();
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [paperId, setPaperId] = useState(params.get("paper") ?? "");
@@ -143,7 +143,7 @@ export default function ResearchPage() {
     };
     refreshCapability();
     window.addEventListener("focus", refreshCapability);
-    Promise.all([getCurrentUser(), listPapers(0, 100, "ready")]).then(
+    Promise.all([getCurrentUser(), listReadyPapers(ownerId)]).then(
       ([currentUser, readyPapers]) => {
         if (!active) return;
         setUser(currentUser);
@@ -166,13 +166,13 @@ export default function ResearchPage() {
       },
       (caught: unknown) => {
         if (!active) return;
-        if (caught instanceof AuthApiError && caught.status === 401) setExpired(true);
+        if ((caught instanceof AuthApiError || caught instanceof PaperApiError) && caught.status === 401) setExpired(true);
         else setError(caught instanceof Error ? caught.message : "Research could not be loaded.");
         setLoading(false);
       },
     );
     return () => { active = false; window.removeEventListener("focus", refreshCapability); };
-  }, [attempt]);
+  }, [attempt, ownerId]);
 
   useEffect(() => {
     if (!user || loading) return;

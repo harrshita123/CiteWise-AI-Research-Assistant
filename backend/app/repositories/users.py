@@ -8,10 +8,13 @@ from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 from bson.errors import InvalidId
 
+from ..services.auth_throttle import AuthThrottle, auth_limits
+
 
 class UserRepository:
     def __init__(self, collection: AsyncCollection[dict[str, Any]]):
         self.collection = collection
+        self.auth_throttle = AuthThrottle(collection.database["auth_rate_buckets"])
 
     async def create_demo_guest(self) -> dict[str, Any]:
         now = datetime.now(timezone.utc)
@@ -21,6 +24,8 @@ class UserRepository:
         return {**user, "_id": result.inserted_id}
 
     async def ensure_indexes(self) -> None:
+        auth_limits()
+        await self.auth_throttle.ensure_index()
         indexes = await self.collection.index_information()
         google_index = indexes.get("google_sub_1")
 

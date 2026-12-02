@@ -107,7 +107,7 @@ def model_log_fields(record):
         "model_needed_for": _MODEL_TASK_REASONS.get(record["stage"], record["stage"]),
         "model": model, "model_name": _MODEL_NAMES.get(model, model),
         "api_provider": record.get("api_provider", "OpenRouter"),
-        "developer": _DEVELOPERS.get(model.partition("/")[0]),
+        "developer": record.get("developer") or _DEVELOPERS.get(model.partition("/")[0]),
         "operation_id": record["operation_id"], "attempt": record["attempt"],
         "fallback": bool(record.get("fallback")),
         "model_role": "fallback" if record.get("fallback") else "primary",

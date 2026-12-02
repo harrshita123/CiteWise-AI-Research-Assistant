@@ -39,8 +39,20 @@ class MemorySessions:
             record["revoked_at"] = datetime.now(timezone.utc)
 
 
+class MemoryThrottle:
+    """Same contract as AuthThrottle.admit, kept in memory."""
+
+    def __init__(self):
+        self.counts = {}
+
+    async def admit(self, key, expires_at, limit):
+        self.counts[key] = min(limit + 1, self.counts.get(key, 0) + 1)
+        return self.counts[key] <= limit
+
+
 class Users:
     def __init__(self):
+        self.auth_throttle = MemoryThrottle()
         self.user = {"_id": USER_ID, "email": "reader@example.com", "name": "Reader", "role": "user",
                      "password_hash": hash_password(PASSWORD)}
 
@@ -158,6 +170,16 @@ class SlidingSessionTests(unittest.TestCase):
         response = self.client.get("/poll", headers={ACTIVITY_HEADER: "1"})
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("set-cookie", response.headers)
+
+    def test_throttled_sign_in_creates_no_session(self):
+        from app.services.auth_throttle import auth_limits
+        limit = auth_limits().login_account_network
+        for _ in range(limit):
+            self.sign_in()
+        sessions = len(self.app.state.session_repository.records)
+        refused = self.client.post("/api/v1/auth/login", json={"email": "reader@example.com", "password": PASSWORD})
+        self.assertEqual(refused.status_code, 429)
+        self.assertEqual(len(self.app.state.session_repository.records), sessions)
 
     def test_session_id_from_another_account_is_refused(self):
         claims = self.sign_in()

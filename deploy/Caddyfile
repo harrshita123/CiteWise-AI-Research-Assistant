@@ -1,9 +1,24 @@
 {$CITEWISE_DOMAIN} {
 	encode zstd gzip
 
+	@upload {
+		method POST
+		path /api/v1/papers /api/v1/papers/
+	}
+	request_body @upload {
+		max_size {$CITEWISE_UPLOAD_REQUEST_MAX:27262976}
+	}
+
 	@backend path /api/* /health /ready
 	handle @backend {
-		reverse_proxy 127.0.0.1:8000
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	handle_errors 413 {
+		header Content-Type application/json
+		respond `{"detail":"The upload exceeds this server’s size limit. Choose a smaller PDF."}` 413
 	}
 
 	handle {

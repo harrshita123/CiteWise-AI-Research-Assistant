@@ -5,7 +5,7 @@ import type { ConversationState } from "../components/WorkspaceLayout";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import PaperDiscovery from "../components/PaperDiscovery";
 import { getCurrentUser, SignedInUser } from "../services/authApi";
-import { deletePaper, getLibraryPaper, listPapers, paperFileUrl, Paper, PaperDetail, retryPublicationVerification, choosePublicationEdition, uploadPaper } from "../services/papersApi";
+import { choosePublicationEdition, deletePaper, getLibraryPaper, invalidateReadyPapers, listPapers, paperFileUrl, Paper, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
 
 export default function PapersPage() {
   const { demoMode } = useOutletContext<ConversationState>();
@@ -189,6 +189,7 @@ export default function PapersPage() {
       setHasNextPage(results.length > 50);
       setOffset(pageOffset);
       if (resetUploadForm) {
+        invalidateReadyPapers();
         setError("");
         setFile(null);
         if (uploadInput.current) uploadInput.current.value = "";

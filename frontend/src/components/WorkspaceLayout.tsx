@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { logOut, SignedInUser } from "../services/authApi";
 import WorkspaceIcon from "./WorkspaceIcon";
 import { Conversation, listConversations } from "../services/researchApi";
-import { listPapers, type Paper } from "../services/papersApi";
+import { clearReadyPaperRequests, listReadyPapers, papersChanged, type Paper } from "../services/papersApi";
 import ConversationNavigation from "./ConversationNavigation";
 import { clampSidebarWidth, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, resizedSidebarWidth } from "../utils/sidebarWidth";
 import ThemeToggle from "./ThemeToggle";
@@ -78,8 +78,19 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
         setConversations(items);
       }
     }).catch(() => {});
-    void listPapers(0, 100, "ready").then((items) => { if (active) setPapers(items); }).catch(() => {});
-    return () => { active = false; };
+    let paperLoad = 0;
+    const refreshPapers = () => {
+      const load = ++paperLoad;
+      void listReadyPapers(user.id).then((items) => {
+        if (active && load === paperLoad) setPapers(items);
+      }).catch(() => {});
+    };
+    refreshPapers();
+    window.addEventListener(papersChanged, refreshPapers);
+    return () => {
+      active = false;
+      window.removeEventListener(papersChanged, refreshPapers);
+    };
   }, [user.id]);
   useEffect(() => {
     try { localStorage.setItem(`citewise-sidebar-collapsed:${user.id}`, String(sidebarCollapsed)); }
@@ -134,6 +145,7 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
     setLogoutError("");
     try {
       await logOut();
+      clearReadyPaperRequests();
       navigate("/", { replace: true });
     } catch (error) {
       setLogoutError(error instanceof Error ? error.message : "Could not sign out.");

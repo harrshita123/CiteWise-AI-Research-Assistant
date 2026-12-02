@@ -2,7 +2,7 @@
 
 For the isolated mentor demo, use [the demo setup guide](DEMO-LOCAL.md) and the demo environment template.
 
-The template assumes one Linux VM with systemd, Python 3.13, Node.js 24, Caddy 2, and a public DNS name. Caddy serves the Vite build and proxies `/api/*` and `/health` to Uvicorn on loopback. Use a persistent disk for Chroma, cached models, and any legacy PDFs. Mount or copy the existing storage directory if the demo must include previously uploaded PDFs.
+The template assumes one Linux VM with systemd, Python 3.13, Node.js 24, Caddy 2.10.2 or newer, and a public DNS name. Caddy serves the Vite build and proxies `/api/*`, `/health` and `/ready` to Uvicorn on loopback. Use a persistent disk for Chroma, cached models, and any legacy PDFs. Mount or copy the existing storage directory if the demo must include previously uploaded PDFs.
 
 ## Configuration
 
@@ -21,6 +21,26 @@ Use a dedicated `citewise` service user and a readable checkout at `/opt/citewis
 | `TAVILY_API_KEY` and academic-source credentials | Existing values if those optional integrations are used. |
 | `VITE_API_BASE_URL` | Empty for same-origin API routing. Set before building. |
 | `CITEWISE_DOMAIN` | Hostname in Caddy's service environment. Point DNS to the VM and permit inbound ports 80 and 443. |
+
+### Authentication and uploads
+
+Set the optional `AUTH_RATE_*` variables in the backend service environment. Defaults use a 60-second fixed window with 60 password login requests per client network and 10 per account within that network. Registration allows 15 requests per network, Google sign-in allows 60, and demo workspace creation allows 6. The full variable names are listed below.
+
+| Variable | Default |
+| --- | ---: |
+| `AUTH_RATE_WINDOW_SECONDS` | 60 |
+| `AUTH_RATE_LOGIN_NETWORK` | 60 |
+| `AUTH_RATE_LOGIN_ACCOUNT_NETWORK` | 10 |
+| `AUTH_RATE_SIGNUP_NETWORK` | 15 |
+| `AUTH_RATE_GOOGLE_NETWORK` | 60 |
+| `AUTH_RATE_DEMO_NETWORK` | 6 |
+| `AUTH_RATE_CONCURRENT` | 4 |
+
+The concurrency setting applies per process, to password hashing and Google separately. IPv4 is grouped by address and IPv6 by /64. Counters are shared across processes in MongoDB and expire through the `auth_rate_buckets.expires_at` TTL index. Ensure the backend database role can create that index before rollout. Failed counter access returns 503. Exceeded quotas return 429 with `Retry-After`.
+
+Use the supplied direct-to-Caddy topology. Caddy replaces the incoming forwarded client address and Uvicorn trusts only the loopback proxy. If a CDN or load balancer sits in front of Caddy, independently validate and configure its trusted ranges before rollout. Without that configuration, users behind that proxy share its network bucket. Keep the backend port private.
+
+The file limit stays at 25 MiB by default. The API also limits the entire request to the configured `MAX_PDF_SIZE_MB` plus 1 MiB for multipart framing. Caddy's `CITEWISE_UPLOAD_REQUEST_MAX` is expressed in integer bytes and defaults to 27,262,976 (26 MiB). When lowering the file limit, set Caddy's value to `(MAX_PDF_SIZE_MB + 1) × 1,048,576`. Other API request bodies use their existing rules. Validate the Caddyfile on the target binary and smoke-test HTTP 413 before changing the service.
 
 ## Commands after approval
 

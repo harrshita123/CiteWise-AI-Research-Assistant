@@ -193,6 +193,7 @@ class ResearchWorkflow:
         self.retrieval_pages = None
         self.quota_blocks = {}
         self.openrouter_calls = 0
+        self.deepseek_calls = 0
         self.generative_calls = 0
         self.fallback_calls = 0
         self.fallback_reasons = []
@@ -217,6 +218,12 @@ class ResearchWorkflow:
             self.openrouter_calls += 1
             self.generative_calls += fields.get("task") != "retrieval_reranking"
             self.fallback_calls += bool(fields.get("fallback"))
+        elif name == "hosted_research_outcome":
+            self.deepseek_calls += fields["dispatch_count"]
+            self.generative_calls += fields["dispatch_count"]
+            if len(self.attempts) < 32:
+                self.attempts.append({key: fields[key] for key in _SUMMARY_ATTEMPT_FIELDS
+                                      if fields.get(key) is not None})
         elif name == "tavily_request" and fields.get("phase") == "started":
             self.tavily_calls += 1
         elif name in {"openrouter_outcome", "openrouter_blocked", "openrouter_reused"} and len(self.attempts) < 32:
@@ -236,11 +243,14 @@ class ResearchWorkflow:
     def summary(self, *, status, duration_ms, interrupted):
         outcome = ("interrupted" if interrupted else "failed" if status >= 400 else
                    "simulated" if self.simulated else "verified" if self.result == "VERIFIED" else "completed")
+        providers = {"OpenRouter": self.openrouter_calls}
+        if self.deepseek_calls:
+            providers["DeepSeek"] = self.deepseek_calls
         event("research_summary", status=status, outcome=outcome, duration_ms=duration_ms,
               task=self.classification, answer_state=self.result, cache=self.cache,
               retrieval_ms=self.retrieval_ms, retrieval_passages=self.retrieval_passages,
               retrieval_pages=self.retrieval_pages, openrouter_calls=self.openrouter_calls,
-              dispatches_by_provider={"OpenRouter": self.openrouter_calls}, quota_blocks=self.quota_blocks,
+              dispatches_by_provider=providers, quota_blocks=self.quota_blocks,
               generative_calls=self.generative_calls, fallback_calls=self.fallback_calls,
               tavily_calls=self.tavily_calls,
               stages={stage: self.stages.get(stage, "not_started") for stage in _SUMMARY_STAGES},

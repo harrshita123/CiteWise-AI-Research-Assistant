@@ -669,6 +669,49 @@ class PaperApiTests(unittest.TestCase):
         self.assertEqual(self.upload(b"%PDF-" + b"x" * (1024 * 1024)).status_code, 413)
         self.assertEqual(self.repository.papers, {})
 
+    def test_request_cap_blocks_large_content_length_before_multipart_parsing(self):
+        self.settings.max_pdf_size_mb = 1
+        response = self.client.post("/api/v1/papers", content=b"not parsed", headers={
+            "Content-Length": str(2 * 1024 * 1024 + 1), "Content-Type": "multipart/form-data; boundary=fixture",
+        })
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("1 MB", response.json()["detail"])
+        self.assertEqual(self.repository.papers, {})
+
+    def test_chunked_multipart_cap_closes_partial_spool(self):
+        from tempfile import SpooledTemporaryFile
+        from httpx import ASGITransport, AsyncClient
+
+        self.settings.max_pdf_size_mb = 1
+        spool = SpooledTemporaryFile()
+        prefix = (b'--fixture\r\nContent-Disposition: form-data; name="file"; filename="paper.pdf"\r\n'
+                  b'Content-Type: application/pdf\r\n\r\n%PDF-')
+        async def chunks():
+            yield prefix
+            yield b"x" * (2 * 1024 * 1024)
+
+        async def send():
+            async with AsyncClient(transport=ASGITransport(app=self.app), base_url="http://testserver") as client:
+                return await client.post("/api/v1/papers", content=chunks(),
+                                         headers={"Content-Type": "multipart/form-data; boundary=fixture"})
+
+        with patch("starlette.formparsers.SpooledTemporaryFile", return_value=spool) as spool_factory:
+            response = asyncio.run(send())
+        spool_factory.assert_called_once()
+        self.assertEqual(response.status_code, 413, response.text)
+        self.assertTrue(spool.closed)
+        self.assertEqual(self.repository.papers, {})
+
+    def test_rejects_empty_and_multiple_uploads_and_sanitizes_display_name(self):
+        empty = self.client.post("/api/v1/papers", files={"file": ("empty.pdf", b"", "application/pdf")})
+        self.assertEqual(empty.status_code, 422)
+        two = [("file", ("paper.pdf", self.content, "application/pdf"))] * 2
+        self.assertEqual(self.client.post("/api/v1/papers", files=two).status_code, 400)
+        self.assertEqual(self.repository.papers, {})
+        renamed = self.upload(filename="../../before\u202eafter.pdf")
+        self.assertEqual(renamed.status_code, 201)
+        self.assertEqual(renamed.json()["paper"]["filename"], "beforeafter.pdf")
+
     def test_busy_processor_returns_retry_after(self):
         asyncio.run(self.app.state.upload_lock.acquire())
         response = self.upload()
@@ -764,15 +807,19 @@ class PaperRepositoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_summary_counts_only_owned_papers(self):
         from unittest.mock import AsyncMock
         collection = AsyncMock()
-        collection.count_documents.side_effect = [5, 3, 1, 1]
-        result = await PaperRepository(collection).summary_for_user("alice")
+        cursor = AsyncMock()
+        cursor.to_list.side_effect = [[{"total": 5, "ready": 3, "processing": 1, "failed": 1}], []]
+        collection.aggregate.return_value = cursor
+        repository = PaperRepository(collection)
+        result = await repository.summary_for_user("alice")
         self.assertEqual(result, {"total": 5, "ready": 3, "processing": 1, "failed": 1})
-        self.assertEqual([call.args[0] for call in collection.count_documents.await_args_list], [
-            {"owner_id": "alice"},
-            {"owner_id": "alice", "status": "ready"},
-            {"owner_id": "alice", "status": "processing"},
-            {"owner_id": "alice", "status": "failed"},
-        ])
+        collection.aggregate.assert_awaited_once()
+        pipeline = collection.aggregate.await_args.args[0]
+        self.assertEqual(pipeline[0], {"$match": {"owner_id": "alice"}})
+        self.assertEqual(set(pipeline[1]["$group"]), {"_id", "total", "ready", "processing", "failed"})
+        self.assertEqual(await repository.summary_for_user("empty-owner"),
+                         {"total": 0, "ready": 0, "processing": 0, "failed": 0})
+        collection.count_documents.assert_not_awaited()
 
     async def test_filtered_list_keeps_owner_constraint(self):
         from unittest.mock import MagicMock

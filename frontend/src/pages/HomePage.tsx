@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
-import { getPaperSummary, listPapers, paperFileUrl, Paper, PaperSummary } from "../services/papersApi";
+import { getPaperSummary, listPapers, paperFileUrl, Paper, PaperApiError, PaperSummary } from "../services/papersApi";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -45,7 +45,7 @@ export default function HomePage() {
         }
       } catch (caught) {
         if (!active) return;
-        if (caught instanceof AuthApiError && caught.status === 401) {
+        if ((caught instanceof AuthApiError || caught instanceof PaperApiError) && caught.status === 401) {
           setSessionExpired(true);
         } else {
           setError(caught instanceof Error ? caught.message : "Your dashboard could not be loaded.");

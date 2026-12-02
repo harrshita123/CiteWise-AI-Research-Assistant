@@ -9,7 +9,7 @@ Group=citewise
 WorkingDirectory=/opt/citewise/backend
 Environment=LOG_FORMAT=json LOG_COLOR=false LOG_LEVEL=INFO
 EnvironmentFile=/etc/citewise/backend.env
-ExecStart=/opt/citewise/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+ExecStart=/opt/citewise/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log --proxy-headers --forwarded-allow-ips=127.0.0.1
 Restart=on-failure
 
 [Install]
