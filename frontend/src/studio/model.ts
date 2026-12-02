@@ -80,6 +80,7 @@ export type Project = {
   autoRecoverEvidence?: boolean;
   /** Set only when the author explicitly confirms they reviewed the manuscript. */
   authorReviewed?: boolean;
+  summaryNeedsReview?: boolean;
   /** The topic text the current research brief was prepared for. */
   briefTopic?: string;
   /** Suggested figures the author dismissed. */
@@ -360,7 +361,7 @@ const markdownCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\s+
 export function manuscriptMarkdown(project: Project, disclosure = "", style: "numeric" | "none" = "numeric", recording = false, reviewedRecording = false) {
   const lines = [`# ${project.title.trim() || project.topic.trim() || "Untitled paper"}`];
   if ((recording && !reviewedRecording) || project.verification?.status === "incomplete") {
-    lines.push("", "> DRAFT — final evidence verification is incomplete. Review before submission.");
+    lines.push("", "> DRAFT: Final evidence verification is incomplete. Review before submission.");
   }
   const tables = (project.tables ?? []).filter(table => table.accepted && table.columns.length >= 2);
   const comparative = project.sections.map(section => /comparative analysis|comparison/i.test(section.title)).lastIndexOf(true);
@@ -408,7 +409,7 @@ export function manuscriptMarkdown(project: Project, disclosure = "", style: "nu
       const source = approved.find(item => item.id === id)!;
       const link = safeUrl(source.url);
       const metadata = [source.title, source.authors, source.date, source.venue, source.doi && `DOI ${source.doi}`].filter(Boolean).join(" · ");
-      lines.push(`[${index}] ${metadata}${link ? ` — <${link}>` : ""}`);
+      lines.push(`[${index}] ${metadata}${link ? ` · <${link}>` : ""}`);
     }
   }
   return lines.join("\n") + "\n";

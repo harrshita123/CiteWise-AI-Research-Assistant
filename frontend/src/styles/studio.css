@@ -348,3 +348,13 @@ span.studio-grow { flex-basis: 0; }
 .studio-saved-references ul { list-style: none; margin: 0; padding: 0; }
 .studio-saved-references li { display: grid; gap: .35rem; padding: .7rem 0; border-top: 1px solid var(--line); }
 .studio-saved-references .studio-actions { flex-wrap: wrap; }
+
+.studio-writing-prose { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; color: var(--studio-text); }
+.studio-document-section[data-writing="true"] { border-inline-start: 2px solid var(--studio-accent); padding-inline-start: 12px; }
+.studio .studio-edit-section { padding: 3px 8px; font-size: .8rem; }
+.studio-status-moderate { color: var(--cw-warning, #a26211); }
+
+.workspace-page .studio.studio-wide { padding-top: clamp(16px, 2vw, 26px); }
+.workspace-page .studio.studio-wide .studio-header h1 { font-size: clamp(1.65rem, 2.9vw, 2.45rem); line-height: 1.14; }
+.studio-wide .studio-header { gap: 6px; padding-block-end: 10px; }
+.studio-wide .studio-document { margin-block-start: 2px; padding-block-start: 6px; }

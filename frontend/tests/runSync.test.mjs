@@ -17,6 +17,8 @@ test("a finished run is recorded even when it arrives after progress updates", (
 test("stale responses never overwrite newer run state", () => {
   assert.equal(mergeRun(run("a", "running", 2), run("a", "running", 1)).cursor, 2);
   assert.equal(mergeRun(run("a", "completed", 3), run("a", "running", 2)).status, "completed");
+  assert.equal(mergeRun(run("a", "cancelled", 2, { updated: "2026-12-02T10:00:01Z" }),
+    run("a", "running", 2, { updated: "2026-12-02T10:00:00Z" })).status, "cancelled");
   // A different, older run never replaces the active one being followed.
   assert.equal(mergeRun(run("b", "pending", 0), run("a", "completed", 3)).id, "b");
 });

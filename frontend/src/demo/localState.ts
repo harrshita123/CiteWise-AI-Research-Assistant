@@ -36,6 +36,11 @@ export function asset<T>(name: string): Promise<T> {
   return pending as Promise<T>;
 }
 export const topicKey = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase().replace(/[?!.]+$/, "");
-export const fixtures = () => Promise.all(["social", "rag"].map(async kind =>
-  ({ kind, project: await asset<Project>(`${kind}-project-v3.json`) })));
+export const fixtures = () => Promise.all(["social", "rag"].map(async kind => {
+  const project = await asset<Project>(`${kind}-project-v3.json`);
+  const prose = [project.topic, project.problem, project.objectives, project.direction, project.researchQuestions,
+    ...project.sections.filter(section => section.generated?.state !== "references").map(section => section.body)];
+  if (prose.some(text => text?.includes("\u2014"))) throw new Error("A prepared manuscript contains unsupported punctuation.");
+  return { kind, project };
+}));
 export function record(project: Project, version: number): SavedProject { return { project, version }; }

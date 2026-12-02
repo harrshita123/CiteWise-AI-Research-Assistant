@@ -140,8 +140,8 @@ export function sectionConfidence(project: Project, section: Section): SectionCo
   } else if (!factual.length) {
     // Never a percentage without assessed statements: zero claims is not 100%.
     result = generated
-      ? { kind: "needs_evidence", label: "Written — needs stronger evidence", badge: "Needs evidence", tone: "weak", partiallyAssessed: false }
-      : { kind: "author", label: counts.changed ? "Edited — not assessed" : "Not assessed", badge: "Not assessed", tone: "neutral", partiallyAssessed: false };
+      ? { kind: "needs_evidence", label: "Written, needs stronger evidence", badge: "Needs evidence", tone: "weak", partiallyAssessed: false }
+      : { kind: "author", label: counts.changed ? "Edited, not assessed" : "Not assessed", badge: "Not assessed", tone: "neutral", partiallyAssessed: false };
   } else if (!assessed.length) {
     result = { kind: "pending", label: "Verification pending", badge: "Pending", tone: "pending", partiallyAssessed: false };
   } else {
@@ -213,12 +213,12 @@ export function manuscriptReadiness(project: Project): ManuscriptReadiness {
       ...(row.counts.changed ? [`${row.counts.changed} edited statement(s) need a new check`] : []),
       ...(row.counts.unassessed ? [`${row.counts.unassessed} added sentence(s) not assessed`] : []),
       ...(row.kind === "pending" ? ["Verification pending"] : []),
-      ...(row.kind === "needs_evidence" ? ["Written — needs stronger evidence"] : []),
+      ...(row.kind === "needs_evidence" ? ["Written, needs stronger evidence"] : []),
       ...(row.tone === "weak" && row.kind === "assessed" ? ["Low evidence coverage"] : []),
       ...(!section.body.trim() && !isReferences(section) ? [section.generated?.state === "insufficient_evidence" ? "Not enough evidence to write this section" : "Not written yet"] : []),
       ...row.relevance.notes.filter(note => note !== "Marked as lacking evidence."),
       ...(repetition.some(item => item.sectionId === section.id) ? ["Repeats a statement from another section"] : []),
-      ...(LEAKED_LABEL.test(section.body) ? ["Contains internal evidence labels from an earlier draft — regenerate or edit this section"] : []),
+      ...(LEAKED_LABEL.test(section.body) ? ["Contains internal evidence labels from an earlier draft. Regenerate or edit this section"] : []),
     ];
     return { sectionId: section.id, title: section.title || "Untitled section", reasons };
   }).filter(row => row.reasons.length);

@@ -39,8 +39,8 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
     <div className="studio-actions"><strong className="studio-grow">Find stronger evidence for “{section?.title}”</strong>
       <button type="button" className="studio-button secondary" onClick={onClose}>Close</button></div>
     {state === "idle" && <>
-      <p><small>CiteWise searches academic indexes for what this section is missing: its unsupported statements and noted evidence
-        gaps. Only publications whose full text can be legally retrieved and indexed are offered, and nothing is added until you approve it.</small></p>
+      <p><small>{recording ? "Review additional prepared sources for this topic. Sources are added only after you approve them." :
+        "CiteWise searches academic indexes for unsupported statements and evidence gaps in this section. Only sources with accessible full text are offered."}</small></p>
       <button type="button" className="studio-button" onClick={() => void search()}>Search for this section</button></>}
     {state === "searching" && <p role="status">{recording ? "Checking prepared open-access sources…" :
       "Searching and retrieving accessible full text. This can take a few minutes…"}</p>}
@@ -56,7 +56,7 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
     </> : recording ? <p>No additional prepared sources available in this demo.</p> : <p>No new accessible publications were found for this section{result.attempts.length ? ` (${result.attempts.length} tried)` : ""}.
       You can write this part yourself or add a PDF you have access to in Library.</p>)}
     {result && result.attempts.length > 0 && !added && <details><summary>Search details</summary><ul>{result.attempts.map((row, index) =>
-      <li key={index}><small>{row.title} — {row.status === "evidence_indexed" ? "indexed" : fullTextReasons[row.reason ?? ""] ?? row.status.replaceAll("_", " ")}</small></li>)}</ul></details>}
+      <li key={index}><small>{row.title} · {row.status === "evidence_indexed" ? "indexed" : fullTextReasons[row.reason ?? ""] ?? row.status.replaceAll("_", " ")}</small></li>)}</ul></details>}
     {added > 0 && <>
       <p role="status">{added} {added === 1 ? "source" : "sources"} added. Use the new evidence in this section:</p>
       <div className="studio-actions">

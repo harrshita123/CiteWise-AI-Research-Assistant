@@ -354,7 +354,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
-      <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? " — enough to start writing." :
+      <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? ". Enough to start writing." :
         indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
       {(recording || indexed < target) && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady}
         onClick={() => void recover()}>
@@ -377,7 +377,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       {coverage.map(row => <li key={row.question} data-status={row.status}><span>{{ covered: "Covered", limited: "Limited", missing: "Missing" }[row.status]}</span>
         {" "}{row.question} <small>({row.sources.length} {row.sources.length === 1 ? "source" : "sources"})</small></li>)}</ul>}
     {result && result.attempts.length > 0 && <details><summary>Retrieval details ({result.attempts.length} attempts)</summary><ul>
-      {result.attempts.map((attempt, index) => <li key={index}>{attempt.title} — {attempt.status === "evidence_indexed" ? "indexed" :
+      {result.attempts.map((attempt, index) => <li key={index}>{attempt.title} · {attempt.status === "evidence_indexed" ? "indexed" :
         fullTextReasons[attempt.reason ?? ""] ?? attempt.status.replaceAll("_", " ")}</li>)}</ul></details>}
   </section>;
 }
@@ -619,6 +619,15 @@ export default function StudioWizard({ project, update, papers, libraryState, re
     pendingDirection.current = idea;
   }
 
+  const pendingPreparedTopic = useRef("");
+  useEffect(() => {
+    if (!pendingPreparedTopic.current || project.topic !== pendingPreparedTopic.current || !accountReady || understanding) return;
+    pendingPreparedTopic.current = "";
+    void start();
+  // The prepared topic is saved before analysis so sync and replay use the selected brief.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountReady, project.topic, understanding]);
+
   const pendingDirection = useRef<ResearchDirection | undefined>(undefined);
   useEffect(() => {
     const idea = pendingDirection.current;
@@ -698,7 +707,7 @@ export default function StudioWizard({ project, update, papers, libraryState, re
     {(!similar || available) && <form className="studio-stack" onSubmit={event => { event.preventDefault(); void start(); }}>
       {!similar && !!recordingOptions?.topics.length && !project.topic && <div className="studio-actions">
         {recordingOptions.topics.map(topic => <button key={topic} type="button" className="studio-button secondary"
-          onClick={() => update({ topic })}>Prepared topic: {topic}</button>)}
+          onClick={() => { pendingPreparedTopic.current = topic; update({ topic }); }}>Prepared topic: {topic}</button>)}
       </div>}
       <label>Research idea<textarea autoComplete="off" maxLength={300} rows={4} value={project.topic} onChange={event => update({ topic: event.target.value })}
         placeholder={similar ? "Use a suggestion or enter your own research idea." : "For example, how do urban trees affect neighborhood temperatures?"} /></label>

@@ -60,12 +60,15 @@ export default function StudioEditor({ project, update, papers, libraryState, re
   onGenerationChange: (projectId: string) => void;
 }) {
   const [left, setLeft] = useState(true);
-  const [right, setRight] = useState(true);
+  const [right, setRight] = useState(false);
+  const [editing, setEditing] = useState("");
   const [tool, setTool] = useState<typeof tools[number] | "">("");
   const [run, setRun] = useState<OrchestraRun>();
   const [focused, setFocused] = useState(project.current || project.sections[0]?.id || "");
   const [selection, setSelection] = useState("");
   const generating = run?.status === "pending" || run?.status === "running";
+  const currentWriting = generating ? run?.stage_sections?.[run.cursor] : undefined;
+  const preview = generating ? run?.recording_preview : undefined;
   const [request, setRequest] = useState<SectionRequest>();
   const [evidenceFor, setEvidenceFor] = useState("");
   // Undo of the last section action: the saved previous text, statements and status (no model call).
@@ -107,14 +110,13 @@ export default function StudioEditor({ project, update, papers, libraryState, re
   }, [project, update]);
 
   const approved = project.candidates.filter(source => project.approved.includes(source.id));
-  const indexed = approved.filter(source => source.fullTextStatus === "evidence_indexed" ||
-    (source.paperId && papers.some(paper => paper.id === source.paperId && paper.status === "ready")));
-  const words = project.sections.reduce((sum, section) => sum + countWords(section.body), 0);
-  const panelStyles = { "--studio-left": left ? "250px" : "0px", "--studio-right": right ? "280px" : "0px" } as CSSProperties;
+
+  const words = project.sections.reduce((sum, section) => sum + countWords(section.body), 0) + countWords(preview?.text ?? "");
+  const panelStyles = { "--studio-left": left ? "220px" : "0px", "--studio-right": right ? "280px" : "0px" } as CSSProperties;
 
   // Opening Write from Review & Export with a chosen section scrolls straight to it.
   useEffect(() => {
-    if (project.current) document.getElementById("studio-section-" + project.current)?.scrollIntoView({ block: "start" });
+    if (project.current && project.current !== project.sections[0]?.id) document.getElementById("studio-section-" + project.current)?.scrollIntoView({ block: "start" });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -123,7 +125,11 @@ export default function StudioEditor({ project, update, papers, libraryState, re
     const changed = project.claims.filter(claim => claim.sectionId === sectionId && claim.text && claim.status !== "Not checked"
       && !body.includes(claim.text) && project.sections.find(section => section.id === sectionId)?.body.includes(claim.text));
     const ids = new Set(changed.map(claim => claim.id));
+    const edited = project.sections.find(section => section.id === sectionId);
+    const changesSummaryBasis = edited && !/^(abstract|conclusion|keywords|references|bibliography)$/i.test(edited.title.trim())
+      && project.sections.some(section => /^(abstract|conclusion)$/i.test(section.title.trim()) && section.body.trim());
     update({
+      ...(changesSummaryBasis && { summaryNeedsReview: true }),
       sections: project.sections.map(section => section.id === sectionId ? { ...section, body,
         ...(section.generated && changed.length && section.generated.state !== "references" && { generated: { ...section.generated, state: "pending_verification" as const } }) } : section),
       ...(changed.length && { claims: project.claims.map(claim => ids.has(claim.id) ? { ...claim, status: "Not checked" as const } : claim) }),
@@ -142,32 +148,33 @@ export default function StudioEditor({ project, update, papers, libraryState, re
         <h3>Outline</h3>
         <nav aria-label="Manuscript sections" className="studio-outline-nav">{project.sections.map(section => {
           const confidence = sectionConfidence(project, section);
-          const status = generating && run?.stage_sections?.[run.cursor] === section.id ? { label: "Writing…", tone: "pending" as const }
+          const status = currentWriting === section.id ? { label: preview?.phase === "checking" ? "Checking evidence" : "Writing", tone: "pending" as const }
             : confidence.kind === "assessed" || confidence.kind === "pending" ? { label: confidence.label,
-              tone: confidence.tone === "strong" ? "verified" as const : confidence.tone === "pending" ? "pending" as const : confidence.tone === "weak" ? "warning" as const : "draft" as const }
-            : sectionStatus(section);
-          return <button key={section.id} className="studio-step" type="button" aria-current={focused === section.id ? "true" : undefined}
+              tone: confidence.tone === "strong" ? "verified" as const : confidence.tone === "pending" ? "pending" as const : confidence.tone === "weak" ? "warning" as const : "moderate" as const }
+            : confidence.kind === "empty" ? { label: "Not written", tone: "empty" as const } : sectionStatus(section);
+          return <button key={section.id} className="studio-step" type="button" aria-current={(currentWriting || focused) === section.id ? "true" : undefined}
             onClick={() => { setFocused(section.id); document.getElementById("studio-section-" + section.id)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>
             {section.title || "Untitled section"}<small className={`studio-status studio-status-${status.tone}`}>{status.label}</small></button>;
         })}</nav>
-        <h3>Sources</h3>
-        <p><small>{indexed.length} of {approved.length} approved sources have full-text evidence.</small></p>
+        <details className="studio-advanced"><summary>Sources</summary>
         <ul className="studio-source-list">{approved.map(source => <li key={source.id}>
           <span>{source.title}</span>
           <small>{source.fullTextStatus ? accessLabels[source.fullTextStatus] : source.paperId ? "Library PDF" : "Metadata only"}</small>
         </li>)}</ul>
-        <button type="button" className="studio-button secondary" disabled={generating} onClick={onResearch}>Find more sources</button>
+        <button type="button" className="studio-button secondary" disabled={generating} onClick={onResearch}>Find more sources</button></details>
         <details className="studio-advanced"><summary>Research tools</summary>
           <div className="studio-stack">{tools.map(item => <button key={item} type="button" className="studio-button secondary"
             aria-pressed={tool === item} onClick={() => setTool(tool === item ? "" : item)}>{item}</button>)}</div>
         </details>
       </aside>
       <section className="studio-panel studio-editor-main studio-stack" aria-label="Manuscript">
-        <label><span className="studio-visually-hidden">Paper title</span><input className="studio-paper-title" disabled={generating}
-          placeholder="Untitled paper" value={project.title} onChange={event => update({ title: event.target.value })} /></label>
         <ManuscriptGenerator project={project} accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy}
           onRunChange={onRunChange} onResearch={onResearch} onReview={onReview} request={request}
           onRequestTaken={() => setRequest(undefined)} />
+        {!generating && <details className="studio-advanced"><summary>Edit manuscript title</summary>
+          <label><span className="studio-visually-hidden">Paper title</span><input className="studio-paper-title"
+            placeholder="Untitled paper" value={project.title} onChange={event => update({ title: event.target.value })} /></label>
+        </details>}
         {tool && <section className="studio-item studio-stack" aria-label={tool}>
           <div className="studio-actions"><h3 className="studio-grow">{tool}</h3>
             <button type="button" className="studio-button secondary" onClick={() => setTool("")}>Close</button></div>
@@ -189,15 +196,24 @@ export default function StudioEditor({ project, update, papers, libraryState, re
         <article className="studio-document" aria-label="Manuscript text">
           {project.sections.map(section => {
             const references = /^(references|bibliography)$/i.test(section.title.trim());
-            return <section className="studio-document-section" id={"studio-section-" + section.id} key={section.id}>
+            const writing = currentWriting === section.id;
+            const text = preview?.sectionId === section.id ? preview.text : section.body;
+            const editable = !references && !generating;
+            return <section className="studio-document-section" data-writing={writing || undefined} id={"studio-section-" + section.id} key={section.id}>
               <div className="studio-section-heading"><h2>{section.title || "Untitled section"}</h2>
-                {!generating && <ConfidenceBadge project={project} section={section} onFindEvidence={() => setEvidenceFor(section.id)}
+                {writing && <small className="studio-status studio-status-pending">{preview?.phase === "checking" ? "Checking evidence" : "Writing"}</small>}
+                {!writing && <ConfidenceBadge project={project} section={section} onFindEvidence={() => setEvidenceFor(section.id)}
                   onReview={() => sectionAction(section.id, "review")} onCorrect={excerpt => sectionAction(section.id, "correct", excerpt)} />}
                 {!generating && !references && section.generated?.state !== "deterministic" && section.generated?.state !== "author_supplied" &&
                   <SectionMenu hasText={Boolean(section.body.trim())} disabled={!accountReady}
                     canRestore={Boolean(project.sectionHistory?.[section.id]?.length)}
                     onAction={action => action === "find" ? setEvidenceFor(section.id) : action === "restore" ? restoreSection(section.id)
-                      : sectionAction(section.id, action)} />}</div>
+                      : sectionAction(section.id, action)} />}
+                {editable && <button className="studio-button secondary studio-edit-section" type="button" aria-expanded={editing === section.id}
+                  onClick={() => { setFocused(section.id); setEditing(editing === section.id ? "" : section.id); }}>
+                  {editing === section.id ? "Done editing" : "Edit"}</button>}</div>
+              {project.summaryNeedsReview && /^(abstract|conclusion)$/i.test(section.title.trim()) &&
+                <p className="studio-note">Review this summary after changes to the manuscript.</p>}
               {section.generated?.revision && section.generated.revision.status !== "improved" && !generating &&
                 <p className="studio-muted studio-revision-note" role="status"><small>{section.generated.revision.reverted
                   ? "Improve writing would have removed verified information, so the previous version was kept."
@@ -205,10 +221,17 @@ export default function StudioEditor({ project, update, papers, libraryState, re
               {evidenceFor === section.id && !generating && <SectionEvidenceSearch project={project} sectionId={section.id} update={update}
                 syncProject={syncProject} onClose={() => setEvidenceFor("")}
                 onUse={action => { setEvidenceFor(""); sectionAction(section.id, action); }} />}
-              {references && !section.body.trim() ? <p className="studio-muted">References are added automatically from the sources your manuscript uses.</p> :
-                <SectionText value={section.body} readOnly={generating || references}
-                  onFocus={() => { setFocused(section.id); setSelection(""); }}
-                  onChange={value => edit(section.id, value)} onSelect={setSelection} />}
+              {editable && editing === section.id ? <SectionText value={section.body} readOnly={false}
+                onFocus={() => { setFocused(section.id); setSelection(""); }}
+                onChange={value => edit(section.id, value)} onSelect={setSelection} />
+                : text ? <div className="studio-writing-prose" onMouseUp={event => {
+                  const selected = window.getSelection();
+                  if (selected && event.currentTarget.contains(selected.anchorNode)) {
+                    setFocused(section.id);
+                    setSelection(selected.toString());
+                  }
+                }}>{text}</div>
+                : <p className="studio-muted">{references ? "References are added from the sources your manuscript uses." : writing ? "Preparing this section…" : "Not written"}</p>}
               {section.generated?.missing?.length && !generating ? <details className="studio-advanced studio-missing">
                 <summary>Evidence the sources did not provide ({section.generated.missing.length})</summary>
                 <ul>{section.generated.missing.map(item => <li key={item}>{item}</li>)}</ul>

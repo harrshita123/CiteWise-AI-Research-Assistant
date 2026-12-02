@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Project } from "./model";
+import { countWords, type Project } from "./model";
 import { orchestraCapabilities, orchestraRun, orchestraRuns, performRunAction, startOrchestra,
   type OrchestraCapabilities, type OrchestraRun, type SectionAction } from "./orchestraApi";
 
@@ -27,7 +27,7 @@ export const friendlyReasons: Record<string, string> = {
   truncated: "The model stopped early on one section. Resume to retry it.",
   worker_interrupted: "Generation was interrupted. Resume to continue from where it stopped.",
   stage_unavailable: "A step could not finish. Resume to continue.",
-  budget_exhausted: "This run reached its request limit. Completed sections are saved — continue to write the rest.",
+  budget_exhausted: "This run reached its request limit. Completed sections are saved. Continue to write the rest.",
   transport_disabled: "AI writing is not enabled in this workspace.",
   author_content_present: "This section contains text you wrote. Confirm replacing it to regenerate the section.",
   section_text_required: "Write or generate this section first.",
@@ -47,6 +47,7 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
     return `${label}${section ? ` · ${section.title}` : ""}`;
   }
   const section = project.sections.find(item => item.id === run.stage_sections?.[run.cursor]);
+  if (run.recording_preview?.phase === "checking") return `Checking evidence${section ? ` · ${section.title}` : ""}`;
   if (role === "matrix") return "Analyzing literature";
   if (role && DRAFTING.has(role) && run.stage_retries?.[run.cursor]) return `Finding more evidence${section ? ` · ${section.title}` : ""}`;
   if (role && DRAFTING.has(role)) return `Writing manuscript${section ? ` · ${section.title}` : ""}`;
@@ -81,6 +82,7 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
   latest.current = project;
   const { id } = project;
   const active = isActive(run);
+  const recording = import.meta.env.MODE === "recording";
   const runId = run?.id;
   const adopted = useRef(0);
 
@@ -143,14 +145,14 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
         setRun(current => mergeRun(current, next!));
         if (terminal) return;  // The effect stops polling once the run is no longer active.
       }
-      timer = window.setTimeout(poll, 1500);
+      timer = window.setTimeout(poll, recording ? 120 : 1500);
     }
-    timer = window.setTimeout(poll, import.meta.env.MODE === "recording" ? 650 : 600);
+    timer = window.setTimeout(poll, recording ? 120 : 600);
     // Returning to the tab checks at once instead of waiting for a throttled background timer.
     const wake = () => { if (document.visibilityState === "visible") { window.clearTimeout(timer); void poll(); } };
     document.addEventListener("visibilitychange", wake);
     return () => { stopped = true; window.clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
-  }, [active, id, refreshProject, runId]);
+  }, [active, id, recording, refreshProject, runId]);
 
   async function act(work: () => Promise<void>) {
     if (busy) return;
@@ -182,6 +184,13 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
+  async function skipAnimation() {
+    if (!run) return;
+    const finished = await performRunAction(id, run.id, "skip_animation");
+    await refreshProject();
+    setRun(finished);
+  }
+
   async function generate() {
     const version = await syncProject(latest.current);
     setRun(await startOrchestra(id, { version, task: "manuscript", instructions, venue: "article", prepare_matrix: true, length: lengthTarget }));
@@ -189,8 +198,10 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
 
   return <section className="studio-generator studio-stack" aria-label="Manuscript generation">
     <div className="studio-actions">
-      <button className="studio-button studio-generate" type="button" disabled={!canGenerate} onClick={() => void act(generate)}>
-        {project.sections.some(section => section.body.trim()) && empty.length ? "Write remaining sections" : "Generate Full Manuscript"}</button>
+      {!active && empty.length > 0 && <button className="studio-button studio-generate" type="button" disabled={!canGenerate} onClick={() => void act(generate)}>
+        {project.sections.some(section => section.body.trim()) && empty.length ? "Write remaining sections" : "Generate Full Manuscript"}</button>}
+      {recording && active && run?.task === "manuscript" && <button className="studio-button secondary" type="button"
+        disabled={busy} onClick={() => void act(skipAnimation)}>Skip animation</button>}
       {active && <button className="studio-button secondary" type="button" disabled={busy}
         onClick={() => void act(async () => setRun(await performRunAction(id, run!.id, "cancel")))}>Cancel</button>}
       {run && ["failed", "cancelled"].includes(run.status) && !RETRYABLE_STOP.has(run.reason ?? "") &&
@@ -204,7 +215,10 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
     {run && <div className="studio-progress" role="status" aria-live="polite">
       <strong>{progressLabel(run, project)}</strong>
       {progress && progress.total > 0 && run.task !== "section_action" && <span>{progress.done} of {progress.total} sections written</span>}
+      {active && <span>{project.sections.reduce((total, section) => total + countWords(section.body), 0)
+        + countWords(run.recording_preview?.text ?? "")} words</span>}
       {active && <progress aria-label="Sections written" value={progress?.done ?? 0} max={progress?.total || 1} />}
+      {run.reason === "prepared_expansion_unavailable" && <p>No additional reviewed paragraphs are prepared for this section.</p>}
       {run.reason && run.status !== "completed" && <p>{friendlyReasons[run.reason] ?? "A step could not finish. Your completed sections are saved."}</p>}
       {run.reason === "indexed_evidence_required" && <button className="studio-button secondary" type="button" onClick={onResearch}>Find accessible sources</button>}
     </div>}

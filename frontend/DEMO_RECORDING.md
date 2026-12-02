@@ -126,3 +126,17 @@ full text of [Shannon et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC9052033/)
 [Fassi et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC11197453/), and
 [Orben et al.](https://doi.org/10.1073/pnas.1902058116).
 The demo bundles their prepared evidence records. Opening an original publisher link explicitly leaves the demo.
+
+### Recording manuscript generation
+
+Use **Generate Full Manuscript** once. The demo reveals the saved text in
+dependency order, saves each completed section, and then loads its saved
+evidence checks. The Abstract is written after the main sections; Keywords
+and References come from the prepared project. Use **Skip animation** to
+load the remaining sections immediately. The assistant starts collapsed.
+
+Coverage badges show both the percentage and the number of directly
+supported statements. Both reviewed fixtures have sections where all assessed
+statements were supported; the demo does not alter scores for visual variety.
+An alternate rewrite or expansion is offered only when corresponding reviewed
+text exists. Edited files can still be downloaded as Markdown.

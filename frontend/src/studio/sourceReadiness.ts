@@ -57,3 +57,7 @@ export function readinessSummary(rows: SourceReadiness[], discovered: number) {
     attention: rows.filter(row => row.indexed && (row.identity === "unverified" || row.identity === "conflicting")),
   };
 }
+
+export function sourceReadinessText(summary: ReturnType<typeof readinessSummary>) {
+  return `${summary.discovered} found · ${summary.approved} approved · ${summary.retrieved} full texts retrieved · ${summary.indexed} indexed · ${summary.verified} publications verified · ${summary.ready} ready for writing`;
+}
