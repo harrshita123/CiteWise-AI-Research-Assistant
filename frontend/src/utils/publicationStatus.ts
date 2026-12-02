@@ -1,4 +1,7 @@
 const labels: Record<string, string> = {
+  verified_fulltext: "Verified against full text",
+  corroborated_metadata: "Publication metadata corroborated",
+  not_verified: "Publication identity unverified",
   verified_published: "Verified published record",
   verified_preprint: "Verified preprint record",
   registry_record: "Academic registry record found",
@@ -10,5 +13,5 @@ const labels: Record<string, string> = {
 };
 
 export function publicationStatus(status?: string) {
-  return labels[status ?? ""] ?? "Identity not established";
+  return labels[status ?? ""] ?? "Publication identity unverified";
 }

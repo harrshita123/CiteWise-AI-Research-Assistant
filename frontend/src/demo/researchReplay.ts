@@ -11,8 +11,12 @@ export function preparedRecommendations(paperId: string, messages: SavedMessage[
   const previous = messages.find(message => message.id === replyId);
   const previousCase = cases.find(row => previous && caseKey(row) === topicKey(previous.question));
   const viable = cases.filter(row => row.suggested !== false && !seen.has(caseKey(row)) && (!row.followFrom || row.followFrom === previousCase?.id));
-  // Contextual follow-ups lead, while unanswered starters remain available.
-  return [...viable.filter(row => row.followFrom), ...viable.filter(row => !row.followFrom)].map(row => ({
+  // Keep the external-evidence route visible alongside contextual follow-ups.
+  const external = viable.find(row => row.id === "disagreement") ?? viable.find(row => row.kind === "sample_external");
+  const numerical = !messages.length ? viable.find(row => row.id === "simulation-count") : undefined;
+  const ordered = [...viable.filter(row => row.followFrom), ...(numerical ? [numerical] : []), ...(external ? [external] : []),
+    ...viable.filter(row => !row.followFrom && row !== external && row !== numerical)];
+  return [...new Map(ordered.map(row => [caseKey(row), row])).values()].map(row => ({
     id: row.id, text: row.question, recommendation_type: row.kind, page_number: row.pdf?.page ?? null, chunk_index: null,
   }));
 }

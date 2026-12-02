@@ -1,3 +1,4 @@
+import { manuscriptSources, matchManuscriptSources } from "../studio/recordingSources";
 import type { Claim, Project, Section } from "../studio/model";
 import type { OrchestraArtifact, OrchestraEvidence } from "../studio/orchestraApi";
 
@@ -34,7 +35,9 @@ export function assistantArtifact(kind: string, reference: Project, project: Pro
   const original = reference.sections.find(row => row.title === section.title);
   if (!material || !original) return "Choose a section from one of the prepared manuscripts.";
   const approved = new Map(project.candidates.filter(row => project.approved.includes(row.id)).map(row => [row.id, row]));
-  const saved = reference.claims.filter(claim => claim.status === "Supported" && claim.passage && approved.has(claim.sourceId));
+  const sourceIds = matchManuscriptSources(manuscriptSources(reference), project);
+  const saved = reference.claims.filter(claim => claim.status === "Supported" && claim.passage && sourceIds.has(claim.sourceId))
+    .map(claim => ({ ...claim, sourceId: sourceIds.get(claim.sourceId)! }));
   const inSection = saved.filter(claim => claim.sectionId === original.id);
   if (!saved.length) return "Approve the prepared sources in Research before using the assistant.";
   const data: OrchestraArtifact["data"] = { kind: "assist" };

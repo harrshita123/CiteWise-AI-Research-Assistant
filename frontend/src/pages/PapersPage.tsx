@@ -355,7 +355,7 @@ export default function PapersPage() {
                 {selected.paper.status === "needs_review" && <p>{selected.paper.error}</p>}
                 {(selected.paper.status === "ready" || selected.paper.status === "not_research" || selected.paper.status === "needs_review") ? (
                     <div className="paper-studio-actions">
-                      <a className="secondary-button paper-view-link" href={paperFileUrl(selected.paper.id)} target="_blank" rel="noopener noreferrer">View original PDF</a>
+                      <a className="secondary-button paper-view-link" title="Open the PDF in a new tab" href={paperFileUrl(selected.paper.id)} target="_blank" rel="noopener noreferrer">View original PDF</a>
                       {selected.paper.status === "ready" && <Link className="secondary-button" to={`/research?paper=${encodeURIComponent(selected.paper.id)}`}>Ask this paper</Link>}
                       {!demoMode && selected.paper.status === "ready" && <Link className="secondary-button" to={`/studio?add=${encodeURIComponent(selected.paper.id)}`}>Add to project</Link>}
                       {!demoMode && selected.paper.status !== "not_research" && <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Research Paper</Link>}

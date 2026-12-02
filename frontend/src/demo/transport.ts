@@ -1,3 +1,4 @@
+import { manuscriptSources, matchManuscriptSources, missingManuscriptSources } from "../studio/recordingSources";
 import { assistantArtifact, reviewExercise } from "./studioAssistant";
 /** Local HTTP-contract adapter for the unmodified CiteWise screens. */
 import type { Paper } from "../services/papersApi";
@@ -96,9 +97,10 @@ function preparedResearch(fixture: Fixture, project: Project): ResearchPreparati
   const original = fixture.project;
   const approved = project.candidates.filter(row => project.approved.includes(row.id));
   const sourceFor = (source: Source) => approved.find(row => sameSource(source, row));
-  const mapped = new Map(original.candidates.flatMap(source => {
-    const row = sourceFor(source);
-    return row?.paperId ? [[source.id, row] as const] : [];
+  const exact = matchManuscriptSources(original.candidates, project);
+  const mapped = new Map([...exact].flatMap(([id, approvedId]) => {
+    const row = approved.find(item => item.id === approvedId);
+    return row?.paperId ? [[id, row] as const] : [];
   }));
   const notes = Object.fromEntries(Object.entries(original.literatureReview?.notes ?? {}).flatMap(([id, note]) =>
     mapped.has(id) ? [[mapped.get(id)!.id, note]] : []));
@@ -156,7 +158,9 @@ function replayStep(entry: StoredRun, saved: { project: Project; version: number
   if (run.status !== "running" || (!skip && Date.now() - entry.started < (run.task === "manuscript" ? SECTION_REPLAY_MS : 450))) return false;
   entry.preparing = false;
   const project = saved.project;
-  if (run.task === "manuscript" && !source.approved.every(id => project.approved.includes(id))) {
+  const required = manuscriptSources(source);
+  const sourceIds = matchManuscriptSources(required, project);
+  if (run.task === "manuscript" && sourceIds.size !== required.length) {
     Object.assign(run, { status: "failed", reason: "research_context_changed", updated: stamp() });
     return true;
   }
@@ -167,8 +171,8 @@ function replayStep(entry: StoredRun, saved: { project: Project; version: number
       const { target, fixture } = fixtureSection(source, project, next);
       if (target && fixture && (run.task !== "manuscript" || !target.body.trim())) {
         const original = project.claims.filter(claim => claim.sectionId === target.id);
-        const claims = source.claims.filter(claim => claim.sectionId === fixture.id && (claim.status === "Framing" || project.approved.includes(claim.sourceId)))
-          .map(claim => ({ ...claim, sectionId: target.id }));
+        const claims = source.claims.filter(claim => claim.sectionId === fixture.id && (claim.status === "Framing" || sourceIds.has(claim.sourceId)))
+          .map(claim => ({ ...claim, sectionId: target.id, sourceId: sourceIds.get(claim.sourceId) ?? claim.sourceId }));
         const before = target.body;
         const change = run.task !== "verify_manuscript" && run.action !== "review";
         const canRestore = !before.trim() || (run.action === "regenerate" && before !== fixture.body);
@@ -218,7 +222,10 @@ function replayStep(entry: StoredRun, saved: { project: Project; version: number
         if (!project.title || topicKey(project.title) === topicKey(project.topic)) project.title = source.title;
         project.tables ??= source.tables;
         project.recordingExport ??= source.recordingExport;
-        project.references = source.references?.filter(ref => project.approved.includes(ref.sourceId));
+        project.references = source.references?.flatMap(ref => {
+          const sourceId = sourceIds.get(ref.sourceId);
+          return sourceId ? [{ ...ref, sourceId }] : [];
+        });
       }
     }
   }
@@ -366,7 +373,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
         return [{ id: paper.id, title: identity.title, authors: identity.authors ?? [], year: identity.year ?? null,
           venue: identity.venue, doi: identity.doi, landing_url: identity.source_url, pdf_url: localPdfs[paper.id]?.url ?? null,
           status: identity.status, sources: ["Prepared publication record"],
-          status_note: paper.chunk_count ? "Prepared evidence available" : "Publication metadata available" }];
+          status_note: paper.status === "ready" && paper.page_count ? "PDF and prepared evidence available" : paper.chunk_count ? "Prepared evidence available" : "Publication metadata available" }];
       });
       const unique = [...new Map(found.map(row => [row.doi ?? row.id, row])).values()];
       return json({ results: unique.slice(offset, offset + limit), provider_errors: {}, offset, limit, has_more: offset + limit < unique.length });
@@ -403,6 +410,9 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     topics: data.filter(({project}) => project.mode === "new").map(({project}) => project.topic),
     references: data.flatMap(({project}) => project.reference?.paperId ? [project.reference.paperId] : []),
     publications: paperRows(data),
+    manuscripts: data.map(({ project }) => ({
+      topic: project.topic, mode: project.mode, referenceId: project.reference?.paperId, sources: manuscriptSources(project),
+    })),
   });
   if (child === "orchestra" && action === "capabilities") return json({ upstream: "Prepared data", model_transport: true, pdf_export: true, model_provider: "Prepared data" });
   if (child === "reference-topics") {
@@ -500,7 +510,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       JSON.stringify(acceptedTables(project)) !== JSON.stringify(acceptedTables(original)) ||
       !sameSections || project.title !== original.title || body.disclosure !== original.recordingExport?.disclosure ||
       manuscriptReadiness(project).exportEligibility !== "final" ||
-      original.references?.some(ref => !project.approved.includes(ref.sourceId)))) {
+      missingManuscriptSources(manuscriptSources(original), project).length)) {
       return error("Prepared exports are available for the original saved manuscript in General article format with numbered citations. Use Markdown to include your edits.");
     }
     const formats: Record<string, string> = { pdf:"manuscript.pdf",docx:"manuscript.docx",latex:"manuscript.tex",bibtex:"references.bib",archive:"manuscript-source.zip" };
@@ -608,8 +618,10 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   const order = (title: string) => /^references$/i.test(title) ? 3 : /^keywords$/i.test(title) ? 2 : /^abstract$/i.test(title) ? 1 : 0;
   const sectionIds = (body.task === "manuscript" ? planned.sort((a, b) => order(a.title) - order(b.title)) : planned).map(row => row.id);
   if (!sectionIds.length) return error(unsupported);
-  if (body.task === "manuscript" && !fixture.project.approved.every(id => project.approved.includes(id)))
-    return error("Approve the prepared source set before replaying this manuscript.");
+  if (body.task === "manuscript") {
+    const missing = missingManuscriptSources(manuscriptSources(fixture.project), project);
+    if (missing.length) return error(`In Research, approve the required prepared sources: ${missing.map(item => item.title).join("; ")}.`, 409);
+  }
   const run: OrchestraRun = { id: crypto.randomUUID(), project_version:current.version, task:body.task, action:body.action,
     section_id:body.section_id, status:"running", cursor:0, stages:sectionIds.map(() => "section"), stage_sections:sectionIds,
     expected_dispatches:0, dispatches:0, reserved_tokens:0, created:stamp(), updated:stamp() };
