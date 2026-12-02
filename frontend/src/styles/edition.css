@@ -293,12 +293,25 @@ body::before { content: none; }
   padding: clamp(15px, 2.2vw, 30px); border: 1px solid var(--cw-border); border-radius: 14px; background: var(--cw-brand-grad-soft);
 }
 .workspace-page form.paper-upload {
-  max-inline-size: 42rem;
+  max-inline-size: 40rem;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: clamp(16px, 2vw, 24px);
+  gap: 10px;
+  margin-block-end: 24px;
+  padding: clamp(12px, 1.4vw, 18px);
+  background: var(--cw-surface);
 }
-.workspace-page form.paper-upload > .primary-button { justify-self: start; }
+.workspace-page form.paper-upload .paper-upload-icon { width: 38px; height: 38px; }
+.workspace-page form.paper-upload .paper-file-picker {
+  min-height: 64px;
+  padding: 10px 12px;
+  gap: 10px;
+  background: var(--cw-surface-2);
+}
+.workspace-page form.paper-upload .paper-file-picker:hover,
+.workspace-page form.paper-upload .paper-file-input:focus-visible + .paper-file-picker {
+  background: var(--cw-brand-soft);
+}
+.workspace-page form.paper-upload > .primary-button { justify-self: start; min-height: 42px; padding-inline: 15px; }
 .workspace-page .paper-upload-heading { margin: 0; min-width: 0; }
 .workspace-page .paper-upload-icon { width: 45px; height: 45px; border-radius: 9px; color: var(--cw-brand-ink); background: var(--cw-brand-soft-2); }
 .workspace-page .paper-upload-heading h2 { font-size: 1.16rem; }
