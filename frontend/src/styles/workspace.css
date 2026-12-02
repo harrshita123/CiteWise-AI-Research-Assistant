@@ -300,11 +300,3 @@
     .workspace-page .citewise-demo-banner + .research-main { height: calc(100dvh - 36px); }
   }
 }
-
-
-.recording-demo-banner .secondary-button.small {
-  margin-inline-start: .5rem;
-  min-height: 0;
-  padding: .1rem .45rem;
-  font: inherit;
-}
