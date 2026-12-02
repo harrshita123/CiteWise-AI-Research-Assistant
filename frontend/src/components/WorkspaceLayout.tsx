@@ -183,6 +183,12 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
               <span className="workspace-avatar">{initials}</span><span className="workspace-profile-text"><strong>{user.name || user.email}</strong><small>{user.role === "admin" ? "Administrator" : "Research workspace"}</small></span>
             </div>
           </div>
+          {import.meta.env.MODE === "recording" && <button type="button" title="Reset demo" aria-label="Reset demo"
+            onClick={() => {
+              if (window.confirm("Reset the demo and remove edits made in this browser?")) {
+                void import("../demo/localState").then(module => module.resetDemo());
+              }
+            }}><WorkspaceIcon name="refresh" /><span className="workspace-nav-label">Reset demo</span></button>}
           <button type="button" title="Sign out" aria-label="Sign out" onClick={() => void handleLogout()} disabled={signingOut}><WorkspaceIcon name="logout" /><span className="workspace-nav-label">{signingOut ? "Signing out..." : "Sign out"}</span></button>
           {logoutError && <p role="alert">{logoutError}</p>}
         </div>
@@ -207,10 +213,6 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
           </nav>
           <ThemeToggle className="site-theme-toggle" />
         </header>
-        {import.meta.env.MODE === "recording" && <div className="citewise-demo-banner recording-demo-banner" role="note">
-          <strong>Demo mode</strong> · Prepared research data <button className="secondary-button small" type="button"
-            onClick={() => { if (window.confirm("Reset the demo and remove edits made in this browser?")) void import("../demo/localState").then(module => module.resetDemo()); }}>Reset demo</button>
-        </div>}
         {demoMode && <div className="citewise-demo-banner" role="note">
           <strong>Demo Mode</strong> · Sample AI responses
         </div>}
