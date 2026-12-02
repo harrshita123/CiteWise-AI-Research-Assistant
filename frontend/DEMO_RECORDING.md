@@ -1,34 +1,54 @@
-# CiteWise recording demo
+# CiteWise recording build
 
-The recording build uses the dedicated Vercel project `citewise-mentor-demo` and the public alias
-`citewise-research-demo.vercel.app`. The worktree starts from the existing
-`origin/citewise-hosted-demo` build. The demo uses CiteWise's shared brand, icons, theme, and color
-palette. The entry avoids remote session initialization. Research Q&A and Studio are separate
-lazy-loaded JavaScript chunks. Only the selected scenario JSON is downloaded, and its URL is
-stable for browser caching. The sample PDF downloads when opened. There is no backend, network
-authentication, LLM, or database behind this recording build.
+The recording build uses a read-only snapshot of the actual frontend at main `7994d70`, including its
+in-progress frontend changes as captured December 2, 2026. It runs the shared App routes, workspace,
+Dashboard, Library, Research, Studio wizard, editor, confidence calculations, and review screens.
+The previous demo-only React pages and styles are removed. Product CSS and the same Latin fonts
+are used, with self-hosted fonts, a small demo notice and reset action. Route chunks load as needed.
 
-## Provenance and limits
+The regular app uses the live HTTP transport. Build with `npm run build` on this demo branch to
+select the recording transport. It implements the existing JSON/response contracts, uses static
+fixtures and browser storage, and rejects unsupported routes without making a real API request.
+Direct PDF links resolve only to bundled documents or a local availability notice. Use the
+standard `npm run preview` to verify `dist`. Deploy this output only to `citewise-mentor-demo`
+after authorization.
 
-- The Q&A sample and cited excerpts come from the checked-in Neves et al. (2022) fixture. The license and attribution ship with its PDF.
-- The Start New Research walkthrough replays the saved local social-media narrative review. The similar-paper entry leads into the saved RAG review through a relevant source from that review's source set. The RAG review was originally validated through Start New Research. This demo reuses its manuscript and source evidence without claiming a separate writing run.
-- The two Studio data files contain allowlisted public-source metadata, saved text, supporting excerpts, and verification records. Account IDs, API keys, signed grants, and private storage URLs are excluded.
-- An arbitrary topic opens a manual brief. A local PDF selection can launch the prepared example. The browser does not analyze, retain, or send that PDF. A demo project is stored in the same browser profile and is not synchronized across devices.
-- Evidence badges count the saved assessments for claims still present in the section and cited to approved sources. Replays cover saved regeneration and available revision records. Other section actions can show saved evidence or explain when a validated replay is unavailable.
-- Markdown is assembled from the visible saved draft and its eligible claim citations. RAG PDF, DOCX, LaTeX, BibTeX and source archive and the social DOCX are fixed validation exports. Format or manuscript edits affect Markdown only. The Review screen shows a source-selection diagram derived from saved counts. There are no approved research figure attachments in these two demo fixtures.
+To refresh the UI snapshot, take a consistent copy of the actual frontend, preserve the recording
+hooks in App, WorkspaceLayout, DemoEntry, telemetry, papersApi and Studio exports, and run the
+browser comparisons again. Keep fixture-only behavior in the adapter. The demo does not share
+a live checkout with the product or its backend.
 
-## Build and recording
+## Prepared content and limits
 
-From `frontend`, run `npm ci`, `npm test`, and `npm run build`. Use `npm run preview`
-to serve the tested static output locally. Deploy only `frontend/dist` to the existing
-demo project. Direct page navigations to the Workspace routes need an SPA fallback.
-Keep the previous Vercel deployment available for rollback.
+- The Library includes the CC BY PLOS ONE research reliability paper and two CC BY Behavioral Sciences
+  PDFs. The adapter admits uploads only when their SHA-256 digest matches a bundled PDF. Several
+  additional Studio sources have recorded excerpts and citation metadata without a bundled full PDF.
+- Q&A matches prepared questions exactly after normalization. It includes comparisons, methodology,
+  limitations, a numerical result from PDF page 14, an external-source disagreement fixture and
+  a context-matched follow-up. Unlisted questions return an explicit limitation.
+- The RAG manuscript has 13 populated sections and four saved verified references. The current
+  readiness component still flags claims that require attention. The social-media manuscript is
+  an incomplete draft and remains labeled accordingly. The RAG snapshot is made available through
+  both entry workflows. Its saved manuscript was originally generated in a new-research run.
+- Sections, claims, source IDs and revision history flow through the real Studio editor and the
+  versioned browser store. The adapter supports writing from saved sections, cancel and resume,
+  exact-match review, regeneration and expansion using saved evidence. Excerpts or actions
+  without a validated outcome receive a limitation, including live corrections and semantic rewrites.
+- The review screen uses actual claim-based readiness, publication verification, and deterministic
+  source-count and literature-table suggestions. It displays no invented figure assets.
+- Markdown includes citations from the current approved, verified claim mappings and is labeled draft.
+  PDF, DOCX, LaTeX, BibTeX and source archive are fixed prepared RAG files. The social-media project
+  has a prepared DOCX. The original-file option discloses that custom style, publication formats,
+  manuscript edits and visual attachments are outside those artifacts.
 
-1. Open the demo and enter the browser workspace.
-2. Show Dashboard and Library, then ask how the authors simulated each experiment.
-3. Open the page 2 citation.
-4. Choose Start New Research and begin the social-media example. Edit the objective and approve the research direction.
-5. Replay the manuscript, select Introduction, open the coverage badge, and review a statement. Show regenerate and restore on a section with a saved draft.
-6. Open Review & Export, inspect References and the source-selection diagram, then download Markdown.
-7. Choose Write Similar Research Paper, select the RAG reference from Library, and replay the second manuscript. Download its saved PDF.
-8. Refresh to show restored state and switch themes.
+## Recording sequence
+
+1. Enter Demo Mode, then open Dashboard and the Neves PDF in Library.
+2. Ask “How many published findings were used per simulation?” and open its page 14 citation.
+3. In Studio click Start New Research, enter the exact prepared topic “Retrieval-augmented generation
+   for reducing factual errors in large language models”, and analyze the brief.
+4. Approve the recommended source set and replay the full manuscript. Cancel and resume if desired.
+5. Open the Abstract or Conclusion evidence popover and show the denominators in the real confidence UI.
+6. Open Review & Export, inspect the references and saved gaps, then download Markdown or the saved PDF.
+7. From Library open Write Similar Research Paper on the Neves paper and choose the prepared RAG direction.
+8. Refresh a project and switch themes. Reset demo restores the original fixtures.
