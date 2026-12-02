@@ -74,6 +74,8 @@ export type Version = { id: string; date: string; title: string; sections: Secti
 export type ManuscriptTable = { id: string; kind: string; title: string; caption: string; columns: string[]; rows: string[][];
   sourceIds?: string[]; accepted?: boolean; dismissed?: boolean };
 export type Project = {
+  recordingPreparation?: { key: string; data: import("./studioApi").ResearchPreparation };
+  recordingRecovery?: { key: string; result: import("./studioApi").EvidenceRecovery };
   recordingExport?: { venue?: "article" | "cvpr2025" | "iclr2025"; style?: "numeric" | "none"; disclosure?: string };
   autoRecoverEvidence?: boolean;
   /** Set only when the author explicitly confirms they reviewed the manuscript. */
@@ -446,4 +448,11 @@ export function sectionStatus(section: Section): { label: string; tone: "empty" 
     case "author_supplied": return { label: "Your content", tone: "draft" };
     default: return { label: "Written", tone: "draft" };
   }
+}
+
+
+export function recordingPreparationKey(project: Project) {
+  return JSON.stringify([project.topic, project.candidates.filter(source => project.approved.includes(source.id) && source.paperId)
+    .map(source => [source.id, source.paperId]), project.mode, project.reference?.paperId, project.paperType,
+    project.objectives, project.direction, project.researchQuestions]);
 }

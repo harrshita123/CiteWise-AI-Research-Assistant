@@ -9,6 +9,7 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
   project: Project; sectionId: string; update: (patch: Partial<Project>) => void; syncProject: (project: Project) => Promise<number>;
   onUse: (action: "expand" | "regenerate") => void; onClose: () => void;
 }) {
+  const recording = import.meta.env.MODE === "recording";
   const [state, setState] = useState<"idle" | "searching" | "done">("idle");
   const [result, setResult] = useState<EvidenceRecovery>();
   const [chosen, setChosen] = useState<string[]>([]);
@@ -41,7 +42,8 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
       <p><small>CiteWise searches academic indexes for what this section is missing: its unsupported statements and noted evidence
         gaps. Only publications whose full text can be legally retrieved and indexed are offered, and nothing is added until you approve it.</small></p>
       <button type="button" className="studio-button" onClick={() => void search()}>Search for this section</button></>}
-    {state === "searching" && <p role="status">Searching and retrieving accessible full text. This can take a few minutes…</p>}
+    {state === "searching" && <p role="status">{recording ? "Checking prepared open-access sources…" :
+      "Searching and retrieving accessible full text. This can take a few minutes…"}</p>}
     {error && <p role="alert">{error}</p>}
     {state === "done" && result && !added && (result.sources.length ? <>
       <p>{result.sources.length} accessible {result.sources.length === 1 ? "publication was" : "publications were"} found and indexed.
@@ -51,7 +53,7 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
           ? [...current, source.id] : current.filter(id => id !== source.id))} />
         <span>{source.title}{source.date ? ` (${source.date.slice(0, 4)})` : ""}</span></label></li>)}</ul>
       <button type="button" className="studio-button" disabled={!chosen.length} onClick={approve}>Add {chosen.length} to project</button>
-    </> : <p>No new accessible publications were found for this section{result.attempts.length ? ` (${result.attempts.length} tried)` : ""}.
+    </> : recording ? <p>No additional prepared sources available in this demo.</p> : <p>No new accessible publications were found for this section{result.attempts.length ? ` (${result.attempts.length} tried)` : ""}.
       You can write this part yourself or add a PDF you have access to in Library.</p>)}
     {result && result.attempts.length > 0 && !added && <details><summary>Search details</summary><ul>{result.attempts.map((row, index) =>
       <li key={index}><small>{row.title} — {row.status === "evidence_indexed" ? "indexed" : fullTextReasons[row.reason ?? ""] ?? row.status.replaceAll("_", " ")}</small></li>)}</ul></details>}

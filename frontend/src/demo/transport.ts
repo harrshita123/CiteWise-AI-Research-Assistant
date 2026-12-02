@@ -2,12 +2,15 @@
 import type { Paper } from "../services/papersApi";
 import type { AskResult, Conversation, SavedMessage } from "../services/researchApi";
 import type { Recommendation } from "../studio/academicDiscovery";
-import type { Project, Source } from "../studio/model";
+import { recordingPreparationKey, type Project, type Source } from "../studio/model";
 import type { OrchestraRun } from "../studio/orchestraApi";
 import { asset, demoUser, fixtures, read, record, store, topicKey, type StoredRun } from "./localState";
 import questions from "./questions.json";
 import { manuscriptReadiness } from "../studio/sectionConfidence";
 import { localPdfs } from "./pdfs";
+import { recoveryByFixture } from "./recoveryFixtures";
+import { sameSource } from "../studio/academicDiscovery";
+import type { ResearchPreparation } from "../studio/studioApi";
 
 const sampleId = "neves-2022";
 const sampleTitle = "Are most published research findings false in a continuous universe?";
@@ -43,17 +46,27 @@ function recommendation(source: Source): Recommendation {
     matches: source.matches ?? [], methods: source.methods ?? [], score: 1,
     access: source.paperId ? "library" : source.access, publication_type: source.publicationType };
 }
-function paperRows(data: Fixture[]): Paper[] {
-  return [sample, ...Object.values(localPdfs).filter(entry => entry.paper).map(entry => entry.paper!), ...data.flatMap(({ project }) => project.candidates.filter(source => source.paperId && !localPdfs[source.paperId]).map(source => {
-    const checked = project.references?.find(ref => ref.sourceId === source.id)?.verified;
-    const quotes = project.claims.filter(claim => claim.sourceId === source.id);
-    return { ...sample, id: source.paperId!, filename: source.title + ".pdf", page_count: 0, chunk_count: quotes.length,
-      publication_identity: { title: source.title, status: checked ? "verified_published" : "not_verified",
-        authors: source.authors.split(", "), venue: source.venue, abstract: source.abstract, doi: source.doi,
-        year: Number(source.date.match(/\d{4}/)?.[0]) || null, source: "Saved Studio verification records",
-        source_url: source.url } };
-  }))];
+function recordedPaper(source: Source, status: string, chunkCount: number): Paper {
+  return { id: source.paperId!, filename: source.title, status: source.fullTextStatus === "evidence_indexed" ? "ready" : "needs_review",
+    page_count: 0, chunk_count: chunkCount, embedding_model: "", embedding_dimensions: 0,
+    created_at: sample.created_at, error: null, publication_identity: {
+      title: source.title, status, authors: source.authors.split(", "), venue: source.venue,
+      abstract: source.abstract, doi: source.doi, year: Number(source.date.match(/\d{4}/)?.[0]) || null,
+      source: "Saved publication record", source_url: source.url,
+    } };
 }
+function paperRows(data: Fixture[]): Paper[] {
+  const base = [sample, ...Object.values(localPdfs).filter(entry => entry.paper).map(entry => entry.paper!)];
+  return [...base, ...data.flatMap(({ project, kind }) => [
+    ...project.candidates.filter(source => source.paperId && !localPdfs[source.paperId]).map(source => {
+      const checked = project.references?.some(ref => ref.sourceId === source.id && ref.verified);
+      return recordedPaper(source, checked ? source.venue === "arXiv" ? "verified_preprint" : "verified_fulltext" : "not_verified",
+        project.claims.filter(claim => claim.sourceId === source.id && claim.passage).length);
+    }),
+    ...(recoveryByFixture[kind] ?? []).map(row => recordedPaper(row.source, "verified_published", 1)),
+  ])];
+}
+
 async function getBody(options: RequestInit) {
   return typeof options.body === "string" ? JSON.parse(options.body) : {};
 }
@@ -78,11 +91,41 @@ function getEvidence(project: Project, allowed: string[]) {
       page, section: page ? undefined : claim.locator, text: claim.passage }];
   });
 }
+function preparedResearch(fixture: Fixture, project: Project): ResearchPreparation {
+  const original = fixture.project;
+  const approved = project.candidates.filter(row => project.approved.includes(row.id));
+  const sourceFor = (source: Source) => approved.find(row => sameSource(source, row));
+  const mapped = new Map(original.candidates.flatMap(source => {
+    const row = sourceFor(source);
+    return row?.paperId ? [[source.id, row] as const] : [];
+  }));
+  const notes = Object.fromEntries(Object.entries(original.literatureReview?.notes ?? {}).flatMap(([id, note]) =>
+    mapped.has(id) ? [[mapped.get(id)!.id, note]] : []));
+  const evidence: ResearchPreparation["evidence"] = getEvidence(original, [...mapped.keys()]).map(row => ({
+    ...row, sourceId: mapped.get(row.sourceId)!.id, paperId: mapped.get(row.sourceId)!.paperId!,
+  }));
+  for (const prepared of recoveryByFixture[fixture.kind] ?? []) {
+    const source = sourceFor(prepared.source);
+    if (!source?.paperId) continue;
+    notes[source.id] = prepared.comparison;
+    evidence.push({ ...prepared.evidence, sourceId: source.id, paperId: source.paperId });
+  }
+  return {
+    plan: { domain: original.domain, problem: original.problem, objectives: original.objectives, direction: original.direction,
+      paperType: original.paperType },
+    opportunities: original.gaps.filter(gap => mapped.has(gap.sourceId))
+      .map(gap => ({ ...gap, sourceId: mapped.get(gap.sourceId)!.id })),
+    outline: original.sections.map(row => row.title),
+    matrix: original.literatureReview && { ...original.literatureReview, notes },
+    evidence, origin: "indexed_evidence_only",
+  };
+}
+
 function replayStep(entry: StoredRun, saved: { project: Project; version: number }, source: Project) {
   const run = entry.run;
   if (run.status !== "running" || Date.now() - entry.started < 450) return false;
   const project = saved.project;
-  const batchSize = Math.min(entry.sectionIds.length - entry.applied, Math.max(1, Math.floor((Date.now() - entry.started) / 300)));
+  const batchSize = entry.sectionIds.length - entry.applied;
   for (let index = 0; index < batchSize; index++) {
   const next = entry.sectionIds[entry.applied++];
   if (next) {
@@ -282,7 +325,11 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   if (!child) {
     if (!state.seeded) {
       state.seeded = true;
-      state.projects = data.map(item => record(structuredClone(item.project), 1));
+      state.projects = data.map(item => {
+        const project = structuredClone(item.project);
+        project.recordingPreparation = { key: recordingPreparationKey(project), data: preparedResearch(item, project) };
+        return record(project, 1);
+      });
       state.scenario = Object.fromEntries(data.map(item => [item.project.id, item.kind])); store(state);
     }
     const offset = Number(url.searchParams.get("offset") ?? 0);
@@ -291,6 +338,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   if (child === "recording-options") return json({
     topics: data.filter(({project}) => project.mode === "new").map(({project}) => project.topic),
     references: data.flatMap(({project}) => project.reference?.paperId ? [project.reference.paperId] : []),
+    publications: paperRows(data),
   });
   if (child === "orchestra" && action === "capabilities") return json({ upstream: "Prepared data", model_transport: true, pdf_export: true, model_provider: "Prepared data" });
   if (child === "reference-topics") {
@@ -342,17 +390,23 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   }
   if (action === "prepare") {
     if (!fixture || changedDirection) return error("CiteWise could not replay preparation for this changed research direction.");
-    const p = fixture.project;
-    return json({ plan: { domain:p.domain, problem:p.problem, objectives:p.objectives, direction:p.direction, paperType:p.paperType },
-      opportunities: p.gaps.filter(gap => project.approved.includes(gap.sourceId)), outline: p.sections.map(row => row.title),
-      matrix: p.literatureReview && { ...p.literatureReview, notes: Object.fromEntries(Object.entries(p.literatureReview.notes).filter(([id]) => project.approved.includes(id))) },
-      evidence: getEvidence(p, project.approved), origin: "indexed_evidence_only", model_dispatch_count: 0 });
+    return json(preparedResearch(fixture, project));
   }
   if (action === "recover-evidence") {
-    const sources = fixture?.project.candidates.filter(row => row.paperId && !project.approved.includes(row.id)) ?? [];
-    const indexed = project.candidates.filter(row => row.paperId && project.approved.includes(row.id)).length;
-    return json({ indexed_before:indexed, indexed_after:indexed, target:body.target, met_target:false,
-      version:current.version, approved:false, attempts:[], sources, coverage:[] });
+    if (body.version !== current.version) return error("Save the current project before recovering evidence.", 409);
+    const indexed = project.candidates.filter(row => row.paperId && row.fullTextStatus !== "full_text_unavailable" &&
+      project.approved.includes(row.id)).length;
+    const pool = fixture && !changedDirection ? recoveryByFixture[fixture.kind] ?? [] : [];
+    const alreadyApproved = project.candidates.filter(source => project.approved.includes(source.id) && source.paperId);
+    const sources = pool.map(row => row.source).filter(source => !alreadyApproved.some(row => sameSource(row, source))
+      && !project.candidates.some(row => sameSource(row, source) && project.rejectedSources?.includes(row.id)));
+    // Let the existing progress indicator render once while the prepared results are replayed.
+    if (sources.length) await new Promise(resolve => setTimeout(resolve, 625));
+    const after = indexed + sources.length;
+    return json({ indexed_before: indexed, indexed_after: after, target: body.target, met_target: after >= body.target,
+      version: current.version, approved: false,
+      attempts: sources.map(source => ({ title: source.title, doi: source.doi, status: "evidence_indexed" })),
+      sources, coverage: [] });
   }
   if (action === "acquire") return json({ sources: (body.source_ids ?? []).map((id: string) => ({ source_id:id, status:"full_text_unavailable", reason:"unavailable" })) });
   if (action === "visual-suggestions") {

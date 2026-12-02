@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { paperFileUrl, type Paper } from "../services/papersApi";
-import { paperTypes, studioLog, type Project } from "./model";
+import { paperTypes, studioLog, recordingPreparationKey, type Project } from "./model";
 import { acquireStudioReferences, prepareStudioResearch, type ResearchPreparation } from "./studioApi";
 import { sameSource } from "./academicDiscovery";
 import { librarySource } from "./StudioSources";
@@ -52,7 +52,9 @@ export function useResearchPreparation({ project, papers, libraryState, accountR
   const approvedEvidence = project.candidates
     .filter(source => project.approved.includes(source.id) && source.paperId)
     .map(source => [source.id, source.paperId]);
-  const evidenceKey = JSON.stringify([project.topic, approvedEvidence]);
+  const recording = import.meta.env.MODE === "recording";
+  const evidenceKey = recording ? recordingPreparationKey(project) : JSON.stringify([project.topic, approvedEvidence]);
+  const cached = recording && project.recordingPreparation?.key === evidenceKey ? project.recordingPreparation : undefined;
   const hasAttachedPapers = approvedEvidence.length > 0;
 
   useEffect(() => {
@@ -92,7 +94,7 @@ export function useResearchPreparation({ project, papers, libraryState, accountR
   }, [accountReady, acquiring, acquisitionRetry, libraryState, pendingIds, processingError, reusableKey, syncProject]);
 
   useEffect(() => {
-    if (!accountReady || !hasAttachedPapers || acquiring || (pendingIds !== "[]" && !processingError) ||
+    if (!accountReady || cached || !hasAttachedPapers || acquiring || (pendingIds !== "[]" && !processingError) ||
         !latest.current.project.topic.trim()) return;
     let active = true;
     const timer = window.setTimeout(() => {
@@ -103,16 +105,21 @@ export function useResearchPreparation({ project, papers, libraryState, accountR
         if (!active) return;
         return prepareStudioResearch(snapshot.id, version);
       }).then(data => {
-        if (active && data) setResult({ key: evidenceKey, data, updated: snapshot.updated });
+        if (!active || !data) return;
+        setResult({ key: evidenceKey, data, updated: snapshot.updated });
+        if (recording) latest.current.update({ recordingPreparation: { key: evidenceKey, data } });
       }).catch(() => {
         if (active) setPreparationError("Research preparation didn’t finish. Try again.");
       }).finally(() => { if (active) setPreparing(false); });
-    }, 350);
+    }, recording ? 0 : 350);
     return () => { active = false; window.clearTimeout(timer); setPreparing(false); };
-  }, [accountReady, acquiring, evidenceKey, hasAttachedPapers, pendingIds, preparationRetry, processingError, syncProject]);
+  }, [accountReady, acquiring, cached, evidenceKey, hasAttachedPapers, pendingIds, preparationRetry, processingError, recording, syncProject]);
 
-  const current = result?.key === evidenceKey ? result : undefined;
-  function refresh() { setPreparationRetry(value => value + 1); }
+  const current = cached ? { ...cached, updated: project.updated } : result?.key === evidenceKey ? result : undefined;
+  function refresh() {
+    if (recording) latest.current.update({ recordingPreparation: undefined });
+    setPreparationRetry(value => value + 1);
+  }
   function apply(editedPlan?: ResearchPreparation["plan"], next?: (patch: Partial<Project>) => void) {
     if (!current || latest.current.project.updated !== current.updated) {
       refresh();
@@ -157,11 +164,17 @@ export function PreparationSummary({ preparation, preparing, preparationError, r
     {preparation && <small>{preparation.evidence.length} indexed passages available for preparation</small>}
     {preparation?.plan?.domain && <p><small>Domain · {preparation.plan.domain}{preparation.plan.paperType ? ` · ${preparation.plan.paperType}` : ""}</small></p>}
     {preparation && preparation.evidence.length > 0 && <details><summary>Review source passages</summary>
-      <ul>{preparation.evidence.map(row => <li key={row.id}>
-        <a href={`${paperFileUrl(row.paperId)}#page=${row.page}`} target="_blank" rel="noreferrer">PDF page {row.page}</a>
-        {row.section && <> · {row.section}</> }
-        <blockquote>{row.text}</blockquote>
-      </li>)}</ul>
+      <ul>{preparation.evidence.map(row => {
+        const url = paperFileUrl(row.paperId);
+        const hasPreview = !url.endsWith("/source-preview-unavailable.html");
+        return <li key={row.id}>
+          {row.page && (hasPreview
+            ? <a href={`${url}#page=${row.page}`} target="_blank" rel="noreferrer">PDF page {row.page}</a>
+            : <span>PDF page {row.page}</span>)}
+          {row.section && <>{row.page ? " · " : ""}{row.section}</>}
+          <blockquote>{row.text}</blockquote>
+        </li>;
+      })}</ul>
     </details>}
     {preparation && plan && <details><summary>View or edit proposed plan</summary>
       <div className="studio-stack">{Object.entries(planLabels).map(([field, label]) => {

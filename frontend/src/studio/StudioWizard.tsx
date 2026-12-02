@@ -160,9 +160,9 @@ export function Outline({ project, update }: { project: Project; update: Update 
 }
 
 
-export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary }: {
+export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary, preparedPublications }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; onWrite: (patch?: Partial<Project>) => void; accountReady: boolean;
-  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void;
+  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void; preparedPublications?: Paper[];
 }) {
   const research = useResearchPreparation({ project, update, papers, libraryState, accountReady, syncProject });
   const [recoveringEvidence, setRecoveringEvidence] = useState(false);
@@ -171,22 +171,24 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
     project.pendingReferenceSources?.includes(source.id) && !project.approved.includes(source.id) &&
     !project.rejectedSources?.includes(source.id));
   const [selection, setSelection] = useState<string[]>([]);
-  const rows = sourceReadiness(project, papers);
+  const recording = import.meta.env.MODE === "recording";
+  const publicationPapers = preparedPublications ? [...papers, ...preparedPublications] : papers;
+  const rows = sourceReadiness(project, publicationPapers, recording);
   const summary = readinessSummary(rows, project.candidates.length);
   const matrixRows = Object.keys(research.preparation?.matrix?.notes ?? project.literatureReview?.notes ?? {}).length;
   const outline = research.preparation?.outline ?? [];
   // Publication checks run in the background after a PDF is stored; refresh the Library view until they settle.
   useEffect(() => {
-    if (!refreshLibrary || !summary.checking) return;
+    if (recording || !refreshLibrary || !summary.checking) return;
     const timer = window.setInterval(refreshLibrary, 8000);
     return () => window.clearInterval(timer);
-  }, [refreshLibrary, summary.checking]);
+  }, [recording, refreshLibrary, summary.checking]);
   const steps = [
     { label: "Finding relevant research papers", done: summary.approved > 0,
       detail: summary.approved ? `${summary.discovered} found · ${summary.approved} approved` : "Review the recommended sources below" },
     { label: "Retrieving and verifying sources", done: summary.indexed > 0 && !research.acquiring && !summary.checking,
       detail: research.acquiring ? "Retrieving open-access full text…" : summary.approved
-        ? `${summary.indexed} indexed · ${summary.verified} publication${summary.verified === 1 ? "" : "s"} verified${summary.checking ? ` · ${summary.checking} being checked` : ""}`
+        ? `${summary.retrieved} full texts retrieved · ${summary.indexed} indexed · ${summary.verified} publication${summary.verified === 1 ? "" : "s"} verified${summary.checking ? ` · ${summary.checking} being checked` : ""}`
         : "Waiting for sources" },
     { label: "Analyzing literature and evidence", done: matrixRows > 0, detail: research.preparing ? "Comparing studies and finding gaps…" :
       matrixRows ? `${matrixRows} papers compared · ${research.preparation?.opportunities.length ?? 0} possible gaps` : "Waiting for evidence" },
@@ -207,6 +209,8 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
         <small>{summary.ready} of {summary.approved} ready for writing</small></div>
       <ul className="studio-source-readiness">{rows.map(row => <li key={row.source.id}>
         <div className="studio-grow"><strong>{row.source.title}</strong>
+          {[row.source.authors, row.source.date.match(/\d{4}/)?.[0], row.source.venue, row.source.doi && `DOI ${row.source.doi}`].some(Boolean) &&
+            <small>{[row.source.authors, row.source.date.match(/\d{4}/)?.[0], row.source.venue, row.source.doi && `DOI ${row.source.doi}`].filter(Boolean).join(" · ")}</small>}
           <ol className="studio-source-states" aria-label="Source status">
             <li data-done="true">Found</li>
             <li data-done={row.retrieved || undefined}>Full text retrieved</li>
@@ -218,7 +222,7 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
           {(row.identity !== "verified" || !row.indexed) && <small>{!row.retrieved && row.source.fullTextStatus === "full_text_unavailable"
             ? fullTextNote(row.source) || "Full text is not accessible." : row.identityReason}{recheck[row.source.id] ? ` · ${recheck[row.source.id]}` : ""}</small>}
         </div>
-        {row.indexed && (row.identity === "unverified" || row.identity === "conflicting") && row.source.paperId &&
+        {!recording && row.indexed && (row.identity === "unverified" || row.identity === "conflicting") && row.source.paperId &&
           <button type="button" className="studio-button secondary" disabled={Boolean(recheck[row.source.id])} onClick={() =>
             void retryPublicationVerification(row.source.paperId!).then(() => {
               setRecheck(current => ({ ...current, [row.source.id]: "Check started" }));
@@ -232,7 +236,8 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
       </li>)}</ul>
       {summary.attention.length > 0 && <p className="studio-note">{summary.attention.length} indexed source{summary.attention.length === 1 ? " has" : "s have"} publication
         details CiteWise could not confirm. You can still write with {summary.attention.length === 1 ? "it" : "them"}, but final export stays blocked while
-        {summary.attention.length === 1 ? " it is" : " they are"} cited. Check again, or remove {summary.attention.length === 1 ? "it" : "them"} and find an accessible alternative.</p>}
+        {summary.attention.length === 1 ? " it is" : " they are"} cited. {recording ? "You can remove these sources or find a prepared alternative." :
+          `Check again, or remove ${summary.attention.length === 1 ? "it" : "them"} and find an accessible alternative.`}</p>}
     </section>}
     {summary.approved > 0 && <EvidencePanel project={project} update={update} indexed={summary.indexed}
       accountReady={accountReady} syncProject={syncProject} retrieving={research.acquiring}
@@ -280,9 +285,14 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
   const latest = useRef(project);
   latest.current = project;
   const target = evidenceTarget(project.paperType);
+  const recording = import.meta.env.MODE === "recording";
+  const recoveryKey = (source: Project) => JSON.stringify([source.topic, source.paperType,
+    [...source.approved].sort(), [...(source.rejectedSources ?? [])].sort()]);
+  const completed = recording && project.recordingRecovery?.key === recoveryKey(project) ? project.recordingRecovery.result : undefined;
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<EvidenceRecovery>();
+  const [liveResult, setResult] = useState<EvidenceRecovery>();
+  const result = recording ? completed : liveResult;
   const inFlight = useRef(false);
   const approvedPending = project.candidates.some(source => project.approved.includes(source.id) &&
     source.fullTextGrant && !source.paperId && !source.fullTextStatus);
@@ -296,10 +306,23 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       const version = await syncProject(latest.current);
       const response = await recoverStudioEvidence(latest.current.id, version, target, checkQuestionCoverage);
       const current = latest.current;
-      const fresh = response.sources.filter(source => !current.candidates.some(row => sameSource(row, source)));
-      if (fresh.length) {
-        // Choosing this action approves the relevant, already indexed sources it finds; each can still be removed.
-        update({ candidates: [...current.candidates, ...fresh], approved: [...current.approved, ...fresh.map(source => source.id)] });
+      let candidates = [...current.candidates];
+      const approved = new Set(current.approved);
+      for (const source of response.sources) {
+        const existing = candidates.find(row => sameSource(row, source));
+        if (existing) {
+          if (!recording || current.rejectedSources?.includes(existing.id)) continue;
+          candidates = candidates.map(row => row.id === existing.id ? { ...row, ...source, id: existing.id } : row);
+          approved.add(existing.id);
+        } else {
+          candidates.push(source);
+          approved.add(source.id);
+        }
+      }
+      if (recording || approved.size !== current.approved.length) {
+        const next = { ...current, candidates, approved: [...approved] };
+        update({ candidates, approved: next.approved,
+          ...(recording && { recordingRecovery: { key: recoveryKey(next), result: response } }) });
       }
       setResult(response);
     } catch (problem) {
@@ -309,11 +332,17 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       setRunning(false);
       onRecovering(false);
     }
-  }, [onRecovering, syncProject, target, update]);
+  }, [onRecovering, recording, syncProject, target, update]);
   const autoAttempted = useRef(false);
   useEffect(() => {
     if (!project.autoRecoverEvidence || !accountReady || approvedPending || retrieving ||
         autoAttempted.current) return;
+    if (recording) {
+      if (completed || indexed >= target) return;
+      autoAttempted.current = true;
+      void recover(true);
+      return;
+    }
     const key = `citewise:recovery:${project.id}`;
     try {
       if (sessionStorage.getItem(key)) return;
@@ -321,23 +350,26 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
     } catch { /* Use the in-memory guard when browser storage is unavailable. */ }
     autoAttempted.current = true;
     void recover(true);
-  }, [accountReady, approvedPending, project.autoRecoverEvidence, project.id, recover, retrieving]);
+  }, [accountReady, approvedPending, completed, indexed, project.autoRecoverEvidence, project.id, recording, recover, retrieving, target]);
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
       <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? " — enough to start writing." :
         indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
-      {indexed < target && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady}
+      {(recording || indexed < target) && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady}
         onClick={() => void recover()}>
         {running ? "Searching…" : "Find more accessible sources"}</button>}</div>
     <label className="studio-check"><input type="checkbox" checked={Boolean(project.autoRecoverEvidence)}
       onChange={event => update({ autoRecoverEvidence: event.target.checked })} />
       Automatically find and approve relevant open-access sources when coverage is low</label>
     {retrieving && !running && <p role="status">Retrieving full text for approved sources…</p>}
-    {running && <p role="status">Searching further results and your research questions, then retrieving relevant open-access
-      full text. This can take a few minutes.</p>}
+    {running && <p role="status">{recording ? "Checking prepared open-access sources…" :
+      "Searching further results and your research questions, then retrieving relevant open-access full text. This can take a few minutes."}</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <p role="status">{result.sources.length ? `Added ${result.sources.length} indexed ${result.sources.length === 1 ? "source" : "sources"}. ` :
+    {result && recording && <p role="status">{result.sources.length
+      ? `Added ${result.sources.length} prepared indexed ${result.sources.length === 1 ? "source" : "sources"}.${result.met_target ? " The indexed source target is met." : ""}`
+      : "No additional prepared sources available in this demo."}</p>}
+    {result && !recording && <p role="status">{result.sources.length ? `Added ${result.sources.length} indexed ${result.sources.length === 1 ? "source" : "sources"}. ` :
       result.attempts.length ? "No additional accessible sources were found. " : "Evidence check complete. "}
       {result.met_target ? "The indexed source target is met." :
       "The target was not reached within the search budget. You can continue with a limited draft, or add PDFs you can access in Library."}</p>}

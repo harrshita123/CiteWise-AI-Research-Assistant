@@ -49,3 +49,10 @@ test("an indexed source missing from the Library view is still being checked, so
   assert.equal(rows[0].identity, "checking");
   assert.equal(readinessSummary(rows, 1).checking, 1);
 });
+
+test("prepared indexed sources without a verification record settle as unverified", () => {
+  const rows = sourceReadiness(project, papers.filter(paper => paper.id !== "pc"), true);
+  assert.equal(rows.find(row => row.source.id === "c").identity, "unverified");
+  assert.equal(readinessSummary(rows, project.candidates.length).checking, 0);
+  assert.equal(readinessSummary(rows, project.candidates.length).ready, 1);
+});
