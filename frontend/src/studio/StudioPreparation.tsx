@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { paperFileUrl } from "../services/papersApi";
+import { paperFileUrl, type Paper } from "../services/papersApi";
 import { paperTypes, studioLog, type Project } from "./model";
 import { acquireStudioReferences, prepareStudioResearch, type ResearchPreparation } from "./studioApi";
+import { sameSource } from "./academicDiscovery";
+import { librarySource } from "./StudioSources";
 import { mergeExtractedMatrix } from "./reviewMatrix";
 
 type Props = {
   project: Project;
+  papers: Paper[];
+  libraryState: string;
   accountReady: boolean;
   syncProject: (project: Project) => Promise<number>;
   update: (patch: Partial<Project>) => void;
@@ -16,7 +20,7 @@ const planLabels = {
   direction: "Direction", assumptions: "Assumptions", unknowns: "Unknowns", contribution: "Possible contribution", paperType: "Paper type",
 } as const;
 
-export function useResearchPreparation({ project, accountReady, syncProject, update }: Props) {
+export function useResearchPreparation({ project, papers, libraryState, accountReady, syncProject, update }: Props) {
   const latest = useRef({ project, update });
   latest.current = { project, update };
   const mounted = useRef(false);
@@ -28,6 +32,21 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
   const [preparationError, setPreparationError] = useState("");
   const [preparationRetry, setPreparationRetry] = useState(0);
   const [result, setResult] = useState<{ key: string; data: ResearchPreparation; updated: string }>();
+  const indexed = papers.filter(paper => paper.status === "ready").map(librarySource);
+  const reusable = project.candidates.flatMap(source => {
+    if (!project.approved.includes(source.id) || source.paperId) return [];
+    const match = indexed.find(paper => sameSource(source, paper));
+    return match ? [{ ...source, paperId: match.paperId, fullTextStatus: match.fullTextStatus,
+      fullTextReason: null, identity: match.identity, access: match.access }] : [];
+  });
+  const reusableKey = JSON.stringify(reusable);
+  useEffect(() => {
+    if (reusableKey === "[]") return;
+    const replacements = new Map((JSON.parse(reusableKey) as Project["candidates"]).map(source => [source.id, source]));
+    const current = latest.current.project;
+    latest.current.update({ candidates: current.candidates.map(source => source.paperId ? source : replacements.get(source.id) ?? source) });
+  }, [reusableKey]);
+
   const pendingIds = JSON.stringify(project.candidates.filter(source => project.approved.includes(source.id) &&
     source.fullTextGrant && !source.paperId && !source.fullTextStatus).map(source => source.id).slice(0, 8));
   const approvedEvidence = project.candidates
@@ -42,7 +61,7 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
   }, []);
 
   useEffect(() => {
-    if (!accountReady || pendingIds === "[]" || processingError || inProgress.current) return;
+    if (!accountReady || libraryState === "loading" || reusableKey !== "[]" || pendingIds === "[]" || processingError || inProgress.current) return;
     const timer = window.setTimeout(() => {
       const snapshot = latest.current.project;
       const sourceIds = JSON.parse(pendingIds) as string[];
@@ -70,7 +89,7 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [accountReady, acquiring, acquisitionRetry, pendingIds, processingError, syncProject]);
+  }, [accountReady, acquiring, acquisitionRetry, libraryState, pendingIds, processingError, reusableKey, syncProject]);
 
   useEffect(() => {
     if (!accountReady || !hasAttachedPapers || acquiring || (pendingIds !== "[]" && !processingError) ||

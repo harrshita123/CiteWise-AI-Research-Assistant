@@ -485,3 +485,51 @@ body::before { content: none; }
   .workspace-page .paper-list-row > button:first-child { width: 100%; order: -1; }
   .workspace-page .answer-quality-filters :is(select,input) { max-width: min(100%, 240px); }
 }
+
+/* Active research leaves the composer outside the scrolling transcript. */
+.workspace-page .research-main.research-active {
+  height: calc(100dvh - var(--masthead-height, 65px));
+  min-height: 0;
+  padding-bottom: 10px;
+}
+.workspace-page .research-active .research-header {
+  min-height: 48px;
+  margin-bottom: 6px;
+}
+.workspace-page .research-active .research-header > div { min-width: 0; }
+.workspace-page .research-active .research-header h1 { font-size: 1.18rem; line-height: 1.15; }
+.research-active .research-paper-subtitle { margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-page .research-active .research-grid { grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.workspace-page .research-active .research-content { height: 100%; min-height: 0; overflow: hidden; }
+.workspace-page .research-active .research-transcript {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  padding-bottom: 14px;
+}
+.workspace-page .research-active .research-message-question {
+  width: fit-content;
+  max-width: 85%;
+  padding: 7px 12px;
+  animation: none;
+}
+.workspace-page .research-active .research-transcript .research-message-answer {
+  max-width: 100%;
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+.workspace-page .research-active .research-transcript .question-recommendations {
+  margin: 12px 0 0;
+  max-height: none;
+  overflow: visible;
+}
+.research-more-suggestions { margin-top: .45rem; }
+.workspace-page .research-active .research-composer { position: static; flex: none; }
+
+@media (max-width: 900px) {
+  .workspace-page .research-main.research-active { height: calc(100dvh - var(--masthead-height, 65px) - 44px); }
+}

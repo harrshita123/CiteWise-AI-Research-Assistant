@@ -8,7 +8,9 @@ import StudioProjectList, { projectTitle } from "../studio/StudioProjectList";
 import StudioReview from "../studio/StudioReview";
 import { getRecordingOptions, type RecordingOptions } from "../studio/studioApi";
 import { useProjectSync } from "../studio/useProjectSync";
-import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
+import { librarySource, useStudioLibrary } from "../studio/StudioSources";
+import SavedReferences from "../studio/SavedReferences";
+import { sameSource } from "../studio/academicDiscovery";
 import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
   suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
 import "../styles/studio.css";
@@ -129,7 +131,6 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   }
 
   const ordered = [...projects].sort((first, second) => second.updated.localeCompare(first.updated));
-  const saved = [...new Map(ordered.flatMap(item => item.candidates.filter(source => item.approved.includes(source.id))).map(source => [source.id, source])).values()];
 
   return <main className={`studio ${stage === "Write" ? "studio-wide" : ""}`}>
     <header className="studio-header">
@@ -159,7 +160,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       </ol></nav>
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         pendingReference={pendingReference} recordingOptions={recordingOptions} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
-      {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} onWrite={openWriting} refreshLibrary={library.refresh}
+      {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} onWrite={openWriting} refreshLibrary={library.refresh}
         accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
@@ -177,7 +178,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
             const target = projects.find(item => item.id === targetId);
             if (!target) return;
             const source = librarySource(paperToAdd);
-            if (!target.candidates.some(item => item.id === source.id || item.paperId === paperToAdd.id)) {
+            if (!target.candidates.some(item => sameSource(item, source))) {
               updateProject(target.id, { candidates: [...target.candidates, source],
                 pendingReferenceSources: [...(target.pendingReferenceSources ?? []), source.id] });
             }
@@ -208,10 +209,17 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         <div className="studio-home-lists">
           <StudioProjectList projects={ordered} onRename={(id, title) => updateProject(id, { title })}
             onContinue={id => updateProject(id, { editor: true, stage: "Write" })} onDelete={sync.deleteProject} />
-          {saved.length > 0 && <details className="studio-panel studio-stack">
-            <summary>Saved sources ({saved.length})</summary>
-            {saved.map(source => <SourceCard key={source.id} source={source} />)}
-          </details>}
+          <SavedReferences ownerId={ownerId} projects={ordered} papers={library.papers} onReuse={(id, source) => {
+            setProjects(previous => previous.map(project => project.id !== id ||
+              project.candidates.some(candidate => sameSource(candidate, source)) ? project : {
+                ...project, updated: new Date(Math.max(Date.now(), (Date.parse(project.updated) || 0) + 1)).toISOString(),
+                ...(project.topic.trim() && project.objectives && { stage: "Research" as const }),
+                candidates: [...project.candidates, source],
+                pendingReferenceSources: [...(project.pendingReferenceSources ?? []), source.id],
+                rejectedSources: project.rejectedSources?.filter(rejected => rejected !== source.id),
+              }));
+            setQuery({ project: id });
+          }} />
         </div>
       </>}
   </main>;

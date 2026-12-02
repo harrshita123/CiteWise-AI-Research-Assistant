@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Conversation, deleteConversation, updateConversation } from "../services/researchApi";
 import type { Paper } from "../services/papersApi";
-import { conversationViews } from "../utils/conversationViews";
+import { sidebarConversationViews } from "../utils/conversationViews";
 import WorkspaceIcon from "./WorkspaceIcon";
 
 type Props = {
@@ -26,7 +26,7 @@ export default function ConversationNavigation({ conversations, papers, setConve
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const selectedId = location.pathname === "/research" ? new URLSearchParams(location.search).get("conversation") : null;
-  const { saved, pinned, folders, recents } = conversationViews(conversations, papers);
+  const { saved, pinned, folders, recents } = sidebarConversationViews(conversations, papers);
   const menuConversation = openMenu ? conversations.find((item) => item.id === openMenu.id) : null;
 
   useEffect(() => {

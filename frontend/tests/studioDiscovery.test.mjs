@@ -63,3 +63,15 @@ test("gap and outline context uses only approved sources and reports missing abs
   assert.equal(context.withoutAbstract, 1);
   assert.deepEqual(context.flaggedAbstracts.map(item => item.id), [first.id]);
 });
+
+test("stageReferenceSources recognizes the same publication in Library and discovery", () => {
+  const existing = {
+    id: "owned-uuid", paperId: "owned-uuid", title: "Wetland sampling", authors: "Ada Smith", date: "2024",
+    url: "https://doi.org/10.1234/WETLAND", identity: "verified published", provenance: "Library",
+  };
+  const alias = { ...record, paper_id: undefined, doi: "DOI: 10.1234/wetland" };
+  const result = stageReferenceSources({ ...project, candidates: [existing], approved: [existing.id] }, existing, [alias]);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].paperId, "owned-uuid");
+  assert.deepEqual(result.pendingReferenceSources, []);
+});
