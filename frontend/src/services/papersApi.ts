@@ -51,6 +51,10 @@ export type PaperSummary = {
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
+export class PaperApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
 async function request<T>(path: string, options?: RequestInit, correlationId?: string): Promise<T> {
   let response: Response;
   try {
@@ -64,7 +68,7 @@ async function request<T>(path: string, options?: RequestInit, correlationId?: s
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const message = typeof payload?.detail === "string" ? payload.detail : "The paper could not be loaded.";
-    throw new Error(response.status === 401 ? "Your session has expired. Please sign in again." : message);
+    throw new PaperApiError(response.status, response.status === 401 ? "Your session has expired. Please sign in again." : message);
   }
   return payload as T;
 }
