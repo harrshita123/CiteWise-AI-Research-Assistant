@@ -106,7 +106,7 @@ def model_log_fields(record):
         "task": record["stage"], "task_label": record.get("task_label"),
         "model_needed_for": _MODEL_TASK_REASONS.get(record["stage"], record["stage"]),
         "model": model, "model_name": _MODEL_NAMES.get(model, model),
-        "api_provider": "OpenRouter",
+        "api_provider": record.get("api_provider", "OpenRouter"),
         "developer": _DEVELOPERS.get(model.partition("/")[0]),
         "operation_id": record["operation_id"], "attempt": record["attempt"],
         "fallback": bool(record.get("fallback")),
@@ -256,6 +256,8 @@ def _retry_delay(value: str | None) -> float | None:
 
 class OpenRouterAnswerProvider:
     """Generate an answer from selected evidence using OpenRouter's chat API."""
+
+    API_PROVIDER = "OpenRouter"  # shown in model-call logs; the local subclass reports Ollama
 
     base_url = "https://openrouter.ai/api/v1"
 
@@ -435,7 +437,7 @@ class OpenRouterAnswerProvider:
         preferences["zdr"] = True
         route = self.router.rerank
         started = time.perf_counter()
-        record = {"model_id": route.model, "role": route.role, "provider": "openrouter",
+        record = {"model_id": route.model, "role": route.role, "provider": "openrouter", "api_provider": self.API_PROVIDER,
                   "stage": route.role, "operation_id": uuid4().hex, "attempt": 1}
         try:
             response = self._post("rerank", {"model": route.model, "query": query,
@@ -544,7 +546,7 @@ class OpenRouterAnswerProvider:
         route = route or self.router.for_stage(name)
         generation = name in ("citewise_answer", "citewise_external_answer")
         call = {"stage": name, "model_id": route.model, "operation_id": operation_id,
-                "attempt": 1, "max_tokens": route.max_tokens}
+                "attempt": 1, "max_tokens": route.max_tokens, "api_provider": self.API_PROVIDER}
         if generation:
             complexity = "Simple" if route in (self.router.simple_generation, self.router.simple_external) else "Complex"
             call["task_label"] = f"{complexity} {'PDF' if name == 'citewise_answer' else 'external'} answer"

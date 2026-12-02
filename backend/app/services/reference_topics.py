@@ -197,6 +197,9 @@ def unique_records(records, paper, title):
     return output
 
 
+DIRECTION_REFERENCE_MIN, DIRECTION_SOURCE_MIN, DIRECTION_COMBINED_MIN = .25, .30, .80
+
+
 def screen_directions(directions, embeddings, operation):
     """Check each proposal against both kinds of evidence it actually cites."""
     started, accepted = monotonic(), []
@@ -208,8 +211,16 @@ def screen_directions(directions, embeddings, operation):
         title, *evidence = map(_normalize, embeddings.embed([direction["topic"], *passages, *sources]))
         if len(evidence) != len(passages) + len(sources):
             continue
-        if (max(_similar(title, item) for item in evidence[:len(passages)]) >= .32
-                and max(_similar(title, item) for item in evidence[len(passages):]) >= .45):
+        to_reference = max(_similar(title, item) for item in evidence[:len(passages)])
+        to_source = max(_similar(title, item) for item in evidence[len(passages):])
+        # A direction must relate to both the reference paper and its cited source, with a strong combined link.
+        # Measured on a reference paper: a 0.45 floor on the source alone rejected all three meaningful directions
+        # (extensions to a new task, a combination with the cited method).
+        keep = to_reference >= DIRECTION_REFERENCE_MIN and to_source >= DIRECTION_SOURCE_MIN and to_reference + to_source >= DIRECTION_COMBINED_MIN
+        log("DIRECTION SCREEN", operation, started, "accepted" if keep else "rejected",
+            reference_similarity=round(to_reference, 3), source_similarity=round(to_source, 3), title_words=len(direction["topic"].split()),
+            topic=direction["topic"][:140], source=(direction["sources"][0].get("title") or "")[:100])
+        if keep:
             accepted.append(direction)
     log("RECOMMENDATION VALIDATION", operation, started, "semantic_screened",
         candidate_count=len(directions), rejected_count=len(directions) - len(accepted))

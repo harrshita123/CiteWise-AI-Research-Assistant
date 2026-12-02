@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from uuid import uuid4
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from starlette.concurrency import run_in_threadpool
 
@@ -16,6 +17,8 @@ from ..services.publication_identity import extract_identity_input, extracted_pa
 from ..services.verification_gates import VerificationReport, document_quality
 from ..security import (
     create_session_token,
+    session_cookie_header,
+    session_limit,
     dummy_password_hash,
     hash_password,
     verify_google_credential,
@@ -85,20 +88,17 @@ async def start_demo(request: Request, response: Response, settings: Settings = 
             await run_in_threadpool(ingestion.cleanup, owner, paper_id, "local")
             await users.collection.delete_one({"_id": user["_id"]})
             raise HTTPException(503, "The sample paper could not be prepared. Try again shortly.") from None
-        set_session_cookie(response, owner, settings)
+        await set_session_cookie(request, response, owner, settings)
         return {"user": to_user_response(user), "paper_id": paper_id}
 
 
-def set_session_cookie(response: Response, user_id: str, settings: Settings) -> None:
-    response.set_cookie(
-        key=settings.session_cookie_name,
-        value=create_session_token(user_id, settings),
-        httponly=True,
-        secure=settings.session_cookie_secure,
-        samesite="lax",
-        max_age=settings.session_duration_minutes * 60,
-        path="/",
-    )
+async def set_session_cookie(request: Request, response: Response, user_id: str, settings: Settings) -> None:
+    """Signs the person in: a server-side session record (revocable) plus a short-lived, renewable cookie."""
+    now = datetime.now(timezone.utc)
+    session_id = await request.app.state.session_repository.create(user_id, now, session_limit(now, settings))
+    token = create_session_token(user_id, settings, session_id=session_id, auth_time=now, now=now)
+    name, value = session_cookie_header(token, settings, now)
+    response.raw_headers.append((name, value))
     event("session_created", simulated=settings.citewise_demo_mode)
 
 
@@ -106,6 +106,7 @@ def set_session_cookie(response: Response, user_id: str, settings: Settings) -> 
              dependencies=[Depends(require_live_auth)])
 async def signup(
     payload: SignupRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     user_repository: UserRepository = Depends(get_user_repository),
@@ -119,13 +120,14 @@ async def signup(
             detail="An account with this email already exists.",
         )
 
-    set_session_cookie(response, str(user["_id"]), settings)
+    await set_session_cookie(request, response, str(user["_id"]), settings)
     return AuthenticationResponse(user=to_user_response(user))
 
 
 @router.post("/login", response_model=AuthenticationResponse, dependencies=[Depends(require_live_auth)])
 async def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     user_repository: UserRepository = Depends(get_user_repository),
@@ -145,13 +147,14 @@ async def login(
             detail="Email or password is incorrect.",
         )
 
-    set_session_cookie(response, str(user["_id"]), settings)
+    await set_session_cookie(request, response, str(user["_id"]), settings)
     return AuthenticationResponse(user=to_user_response(user))
 
 
 @router.post("/google", response_model=AuthenticationResponse, dependencies=[Depends(require_live_auth)])
 async def sign_in_with_google(
     payload: GoogleCredentialRequest,
+    request: Request,
     response: Response,
     settings: Settings = Depends(get_settings),
     user_repository: UserRepository = Depends(get_user_repository),
@@ -160,7 +163,7 @@ async def sign_in_with_google(
         profile = await verify_google_credential(payload.credential)
     with stage("auth_database", operation="google_account_write"):
         user = await user_repository.upsert_google_user(profile)
-    set_session_cookie(response, str(user["_id"]), settings)
+    await set_session_cookie(request, response, str(user["_id"]), settings)
 
     return AuthenticationResponse(user=to_user_response(user))
 
@@ -171,7 +174,20 @@ async def get_me(current_user: UserResponse = Depends(get_current_user)) -> User
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(settings: Settings = Depends(get_settings)) -> Response:
+async def logout(request: Request, settings: Settings = Depends(get_settings)) -> Response:
+    """Revokes the server-side session (so a copied cookie stops working) and clears the cookie."""
+    token = request.cookies.get(settings.session_cookie_name)
+    session_id = None
+    if token:
+        try:  # an expired but genuine cookie is still revoked; a forged one is ignored
+            session_id = jwt.decode(token, settings.session_signing_secret, algorithms=["HS256"],
+                                    options={"verify_exp": False}).get("sid")
+        except jwt.InvalidTokenError:
+            session_id = None
+    sessions = getattr(request.app.state, "session_repository", None)
+    if isinstance(session_id, str) and session_id and sessions is not None:
+        await sessions.revoke(session_id)
+        event("session_revoked")
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(
         key=settings.session_cookie_name,

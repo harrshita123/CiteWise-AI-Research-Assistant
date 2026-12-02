@@ -387,3 +387,98 @@ the same 20 dispatches and token totals. The unified run spent five calls on the
 used the remaining budget for drafting, final verification and revisions. This matched case
 shows higher token use and fewer retained words on the unified path. The production-style
 workflow checks and final exports were exercised independently of the reconstructed baseline.
+
+## Validation of 2 December 2026 (orchestra-v11, local deepseek-r1:8b, isolated database)
+
+All runs used local Ollama at temperature 0, the isolated `citewise_e2e_quality` database and one model job at a time.
+No paid provider, production record or deployment was touched.
+
+### Matched manuscript benchmark
+
+All three runs cloned the same prepared project: 5 indexed sources, a 14-section review outline and an empty matrix.
+"Previous" is the engine at commit 7994d70. v10 is the uncommitted engine before this session's changes. v11 is
+the final state. Each column is a single run. Earlier choices change the evidence offered to later sections, so
+run-to-run differences in words and statements are larger than any single change explains.
+
+| Metric | Previous | v10 | v11 |
+| --- | ---: | ---: | ---: |
+| Model calls | 31 | 32 | 28 |
+| Input / output tokens | 40,866 / 11,522 | 36,679 / 12,200 | 33,259 / 11,203 |
+| Total tokens | 52,388 | 48,879 (−6.7%) | 44,462 (−15.1%) |
+| Wall time | 24 min 14 s | 36 min 26 s¹ | 27 min 04 s |
+| Sections with text | 14 / 14 | 14 / 14 | 13 / 14² |
+| Words, all sections incl. References | 1,253 | 1,751 | 1,174 |
+| Words excluding References | 1,098 | 1,564 | 1,019 |
+| Supported / Partially supported | 42 / 1 | 43 / 9 | 36 / 5 |
+| Removed by final verification | 20 | 5 | 12 |
+| Drafted sentences rejected by writing checks | 45 | 53 | 49 |
+| Fully supported / drafted | 39% | 39% | 35% |
+| Reported tokens per fully supported statement | 1,247 | 1,137 | 1,235 |
+| References verified | 5 / 7 | 6 / 8 | 5 / 7 |
+
+¹ v10 included one 150 s+ purpose-review timeout, and decoding fell to 2.4 tokens/s at its slowest (previous run's minimum: 8.05).
+² Comparative Analysis was empty: both drafts used passage IDs as sentence subjects ("p20 highlights…"), which are rejected.
+
+Purpose review produced no result in either current-engine run (v10 timeout, v11 truncated output after 2,366 tokens).
+The token reduction appears in both current-engine runs. A writing-quality improvement is not established by these single runs.
+
+### Verifier accuracy (false acceptance and false rejection)
+
+Every verifier decision in the v10 manuscript (52 accepted, 5 removed) was compared with the full cited passage.
+The reviewer was Claude, not a domain expert. Labels are in the session record.
+
+| Verifier status | Reviewer: Supported | Reviewer: Partial | Reviewer: Unsupported |
+| --- | ---: | ---: | ---: |
+| Supported (43) | 29 | 12 | 2 |
+| Partially supported (9) | 2 | 4 | 3 |
+| Removed as Unsupported (5) | 0 | 0 | 5 |
+
+- Strict false acceptance (kept but unsupported by the cited passage): 5 of 52 (9.6%).
+- Statements marked Supported that the reviewer judged fully supported: 29 of 43 (67%). Most of the other 12 add a clause, drop a
+  hedge or chain two source sentences.
+- False rejection: 0 of 5 against the cited passage. Two removed statements had support in another indexed passage, so the
+  failure was in passage mapping, not verification. Writing-check rejections store only counts and could not be reviewed.
+- Effect on the displayed figure: the manuscript-level evidence coverage was 83% (43 of 52). Reviewer-adjusted, it would be 60% (31 of 52).
+
+### Improve Writing, Undo and Correct from Evidence (live browser)
+
+- Improve Writing now counts a rewrite as carrying a verified statement only if it keeps every number, a hedge, a negation
+  and any named attribution (`manuscript_engine.retains_details`). A weakened rewrite is replaced in place by the
+  verified original.
+- A writer bug was fixed: bracketed trailing pointers such as "…, as stated in the research (p9)." made the whole sentence count as
+  leaked and be discarded. In the first live Improve run, 8 of 10 rewrites were lost this way.
+- Live Improve runs: 3 (two on a copy of the benchmark Introduction, one inside the Write Similar journey). Verified
+  statements lost: 0. Sections improved: 0. All three reverted, carrying 1/9, 3/9 and fewer than two thirds respectively.
+  The 8B model re-drafts rather than edits: it changes hedges, drops list items and invents attributions.
+- Correct from Evidence (controlled overstatement "… in all cases"): corrected to the supported wording, finished without reload,
+  and left other sections unchanged. Restore was not offered after a correction. `correct_issue` now snapshots the section. A live
+  restore brought back the exact 198-word text and its statements, and saved them.
+- On a real review issue in the Write Similar manuscript, Correct found no supported revision within 6 s. The UI does not explain this.
+
+### Write Similar Research Paper (full browser journey)
+
+Reference: a CC-BY PLOS Medicine trial follow-up (pedometer walking interventions).
+- Understand: 1 suggested direction, which stays very close to the reference topic. Paper type was set to "Theoretical".
+- Research: 6 found and approved, 5 indexed, 5 identities verified, a 12-section outline. The run included a refresh,
+  a cancel and a resume during generation.
+- Manuscript: 34 calls, 46,421 input / 13,787 output tokens, about 38 min, 11 / 11 sections with text (about 1,430 words),
+  42 Supported / 14 Partially supported, 28 removed, 5 / 5 references verified.
+- Originality checks: statements come from all five sources (14 / 13 / 13 / 9 / 7). 4 of 63 sentences share an 8-word run with the
+  reference PDF, all as attributed reports of its trial. No experiments or data were generated.
+
+### Final export
+
+Write Similar project, fresh browser session, no draft allowance: DOCX, LaTeX, BibTeX, ZIP and PDF all returned HTTP 200 with
+`X-CiteWise-Verification: complete` and no draft fallback. DOCX and ZIP pass integrity checks. The DOCX has 62 numbered citations and the
+disclosure. The PDF has 8 pages. Two LaTeX escaping defects were fixed and re-verified: U+2010 hyphens in registry author names, and the "›"
+locator separator, both previously printed as `[U+…]`. The bibliography style still lowercases proper nouns in titles ("uk").
+
+An earlier export attempt in the same journey failed because the browser session had expired. Sessions last a fixed 60 minutes
+(`session_duration_minutes`), and a full local-model workflow takes longer. Saves returned 401 and no export request was sent.
+Authentication was not changed.
+
+### Regression
+
+Backend: 722 tests, all passing with 6 skipped (explicit live-model trials and Groq) on the second full run, using a scratch MongoDB
+and the public PDF fixtures. The first full run had the known intermittent Research Q&A mock failure. It passed 3/3 alone; no Q&A file
+changed. Frontend: 81/81 tests and the production build pass.

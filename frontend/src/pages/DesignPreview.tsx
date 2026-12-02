@@ -178,7 +178,7 @@ function Library() {
 function Studio() {
   return (
     <main className="workspace-page"><div className="studio studio-wide">
-      <div className="studio-header"><p className="label">Research Studio</p><h1>Write original research, grounded in evidence</h1><p>From idea to manuscript — discover references, build context, and draft with citations.</p></div>
+      <div className="studio-header"><p className="label">Research Studio</p><h1>Write original research, grounded in evidence</h1><p>From idea to manuscript: discover references, build context, and draft with citations.</p></div>
       <div className="studio-pair studio-entry">
         {([["Start new research", "Begin from an idea. CiteWise finds references and builds your plan.", "edit"], ["Write a similar paper", "Start from an existing paper and develop an original contribution.", "library"]] as const).map(([t, d, ic]) => (
           <div className="studio-panel" key={t}><span className="studio-entry-icon"><WorkspaceIcon name={ic} size={21} /></span><h2>{t}</h2><p>{d}</p><button className="studio-button">Get started</button></div>

@@ -150,3 +150,20 @@ class EvidenceCoverageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MeasuredQuestionShapes(unittest.TestCase):
+    """Question shapes from the local Q&A evaluation of 2 December 2026."""
+
+    def test_participants_as_the_subject_of_a_verb_are_not_requested(self):
+        self.assertEqual(requested_coverage("How long after the interventions were participants followed up?")[1], ["duration"])
+        self.assertIn("participants", requested_coverage("How many participants were in the sample?")[1])
+
+    def test_numeric_and_comparative_results_count_as_findings(self):
+        passages = [CoveragePassage("c1", "At 3 years both groups did more steps/day than controls: postal +627, nurse +670.")]
+        question = "How many additional steps per day did the postal group take compared with the control group?"
+        self.assertEqual(missing_coverage(question, [item.text for item in passages]), [])
+
+    def test_listed_or_described_participants_stay_requested(self):
+        self.assertIn("participants", requested_coverage("What design and participants did Trial Meridian use?")[1])
+        self.assertIn("participants", requested_coverage("How many participants were recruited and enrolled?")[1])

@@ -19,7 +19,8 @@ DIMENSIONS = {
                  r"\b(?:duration|periods?|semesters?|years?|months?|weeks?|follow.up)\b"),
     "findings": (r"\b(?:findings?|results?|outcomes?|effects?|impact|integrity|privacy|anxiety)\b",
                  r"\b(?:findings?|results?|outcomes?|effects?|impact|misconduct|privacy|anxiety|integrity|"
-                 r"increas\w*|decreas\w*|reduc\w*|higher|lower|improv\w*)\b"),
+                 r"increas\w*|decreas\w*|reduc\w*|higher|lower|improv\w*|more|fewer|less|greater|smaller)\b"
+                 r"|(?<![\w.])[+\u2212]\d"),
     "limitations": (r"\b(?:limitations?|generaliz\w*|bias|caveats?|uncertaint\w*)\b",
                     r"\b(?:limitations?|generaliz\w*|bias|caveats?|uncertaint\w*|non.significant|non.randomiz\w*|cannot|may not|volunteer)\b"),
 }
@@ -49,7 +50,12 @@ def requested_coverage(question: str, passages: list[str] | None = None) -> tupl
                                r"(?:participants?|students?|subjects?|patients?)\b", intent, re.I)
         acting = re.search(r"\b(?:participants?|students?|subjects?|patients?)\s+"
                            r"(?:report\w*|said|found|experienced|observed|described)\b", intent, re.I)
-        if (not explicit_count and (contextual or acting
+        # Participants as the subject of a verb ("were participants followed up") are only mentioned, not requested
+        # (measured: such a question demanded a participant description).
+        subject_of_verb = re.search(r"\b(?:participants?|students?|subjects?|patients?)\s+"
+                                    r"(?!(?:recruited|selected|enrolled|included|excluded|sampled|described|characterized)\b)\w+ed\b",
+                                    intent, re.I)
+        if (not explicit_count and (contextual or acting or subject_of_verb
                 or not re.search(r"\bparticipants?\b", intent, re.I))):
             dimensions.remove("participants")
     if "duration" in dimensions and not re.search(
@@ -125,10 +131,13 @@ def _information_present(question: str, dimension: str, text: str) -> bool:
                               r"qualitative|quantitative|controlled trial|observational|"
                               r"systematic review|meta.analysis)\b", text, re.I))
     if dimension == "findings":
+        # A comparative or signed result ("more steps/day than controls", "+627") is a finding too (measured: it was
+        # not recognised, so a correct numerical answer was rejected).
         return bool(re.search(r"\b(?:increas\w*|decreas\w*|reduc\w*|higher|lower|improv\w*|"
                               r"no (?:significant )?(?:difference|effect|change)|not significant|"
                               r"statistically significant|associated|correlat\w*)\b"
-                              r"|\b\d+(?:\.\d+)?\s*%", text, re.I))
+                              r"|\b(?:more|fewer|less|greater|smaller)\b[^.;]{0,60}?\bthan\b"
+                              r"|\b\d+(?:\.\d+)?\s*%|(?<![\w.])[+\u2212]\d", text, re.I))
     if dimension == "limitations":
         return bool(re.search(r"\b(?:limitation\w*|limits? generaliz\w*|not generaliz\w*|"
                               r"may not generaliz\w*|selection bias|may bias|cannot|may not|"

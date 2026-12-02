@@ -1,0 +1,19 @@
+{"note": "Expected answers were read from each paper by the reviewer (Claude) before the run. Judge citations against the cited page text.",
+ "papers": {"plos": "plos.pdf", "hta": "A pedometer-based walking intervention in 45- to 75-year-olds", "cochrane": "Workplace pedometer interventions",
+            "steps": "The association between daily steps and health"},
+ "questions": [
+  {"id": "q1", "paper": "plos", "category": "simple", "question": "How long after the walking interventions were participants followed up?", "expected": "3-4 years (PACE-UP at 3 years, PACE-Lift at 4 years)"},
+  {"id": "q2", "paper": "plos", "category": "numerical", "question": "How many additional steps per day did the postal intervention group take compared with the control group at three years?", "expected": "about 630 steps/day"},
+  {"id": "q3", "paper": "plos", "category": "numerical", "question": "How many more minutes per week of moderate-to-vigorous activity in bouts did the nurse-supported group in 60-75-year-olds have at four years?", "expected": "about 33 minutes/week"},
+  {"id": "q4", "paper": "plos", "category": "comparison", "question": "How did the nurse-supported and postal interventions compare with each other and with control at the three-year follow-up?", "expected": "both higher than control; nurse about 670 steps and 28 min/week, postal about 630 steps and 24 min/week; similar effects"},
+  {"id": "q5", "paper": "plos", "category": "unsupported", "question": "What effect did the interventions have on HbA1c levels?", "expected": "not reported in the paper"},
+  {"id": "q6", "paper": "hta", "category": "numerical", "question": "What proportion of invited people were recruited into the trial?", "expected": "about 10%"},
+  {"id": "q7", "paper": "hta", "category": "numerical", "question": "What was the incremental cost per step for the nurse support intervention?", "expected": "19p per step"},
+  {"id": "q8", "paper": "hta", "category": "unsupported", "question": "Which smartphone app was used to deliver the intervention?", "expected": "none; pedometers, walking programmes and diaries, by post or nurse consultations"},
+  {"id": "q9", "paper": "cochrane", "category": "conflicting", "question": "Do workplace pedometer interventions increase physical activity in the long term?", "expected": "not enough / very uncertain evidence; may have no effect at follow-up"},
+  {"id": "q10", "paper": "cochrane", "category": "numerical", "question": "What was the effect of pedometer interventions on body mass index, and how certain is it?", "expected": "BMI -0.64 (95% CI -1.45 to 0.18), low-certainty evidence"},
+  {"id": "q11", "paper": "cochrane", "category": "simple", "question": "Why is this the final update of the review?", "expected": "pedometers are being largely replaced by accelerometers and smartphone apps"},
+  {"id": "q12", "paper": "steps", "category": "numerical", "question": "How many participants were in the sample and what was their mean age?", "expected": "N = 312, 37 +/- 9 years"},
+  {"id": "q13", "paper": "steps", "category": "conflicting", "question": "Were the findings for intensity-based step categories consistent across health measures?", "expected": "conflicting findings; only percentage body fat and diastolic blood pressure differed after adjustment"},
+  {"id": "q14", "paper": "steps", "category": "unsupported", "question": "Did the study measure sleep duration?", "expected": "not reported"}
+ ]}

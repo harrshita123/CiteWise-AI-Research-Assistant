@@ -118,6 +118,35 @@ class ReviewIssue(StrictResult):
     suggestion: str = Field(min_length=1, max_length=350)
 
 
+class PurposeIssue(StrictResult):
+    section_id: str
+    kind: Literal["off_purpose", "repetition", "unsupported_causality", "hypothesis_as_finding", "simulated_as_observed",
+                  "misattribution", "summary_mismatch"]
+    excerpt: str = Field(min_length=1, max_length=240)
+    suggestion: str = Field(min_length=1, max_length=240)
+
+
+class PurposeReview(StrictResult):
+    issues: list[PurposeIssue] = Field(max_length=8)
+
+
+class PurposeFinding(StrictResult):
+    """Compact review finding: the exact text, what is wrong and what to do. Suggestions are worded by CiteWise."""
+    section_id: str
+    kind: Literal["off_purpose", "repetition", "unsupported_causality", "hypothesis_as_finding", "simulated_as_observed",
+                  "misattribution", "summary_mismatch"]
+    # No length cap: measured local excerpts ran from one sentence (185 characters) to a whole paragraph, and a cap
+    # discarded the entire group's review. The merge reduces a long excerpt to its first sentence and keeps it only if
+    # that sentence occurs exactly in the section; the reply itself is bounded by three findings and the output limit.
+    excerpt: str = Field(min_length=12)
+    action: Literal["rewrite_for_purpose", "remove_repetition", "state_as_association", "state_as_hypothesis",
+                    "label_as_simulated", "check_attribution", "align_with_body"]
+
+
+class PurposeGroupReview(StrictResult):
+    issues: list[PurposeFinding] = Field(max_length=3)
+
+
 class ManuscriptReview(StrictResult):
     issues: list[ReviewIssue] = Field(max_length=8)
 
@@ -147,16 +176,46 @@ def candidate_extracts(claim, extracts):
             if passage_id in claim["passages"] and has_proposition_overlap(claim["text"], [quote])]
 
 
-def _numbered_extracts(passages, max_chars):
+# A supporting quote must be a statement. Titles, keyword lines, reference entries, bylines and affiliations can share
+# a claim's words (measured: reference-list titles and "Keywords:" lines were accepted as support) but state nothing.
+NOT_A_STATEMENT = {"bibliography", "affiliation", "author_list", "administrative_text", "title_case_heading_or_citation",
+                   "glued_heading"}
+
+
+def _statement(quote):
+    from .literature_matrix import rejected
+    return not re.match(r"\s*key ?words?\s*:", quote, re.I) and rejected(quote) not in NOT_A_STATEMENT
+
+
+_GLUED_TAIL = re.compile(r"\s*(?:,\s*)?\b(?:key ?words?|figure|fig\.|table|abstract|introduction|references)\b\s*:?.*$", re.I)
+
+
+def is_incomplete_quote(quote):
+    """A quote that does not end its sentence (cut at an index chunk boundary)."""
+    return not re.search(r'[.!?][)"”\]]*$', (quote or "").strip())
+
+
+def _numbered_extracts(passages, max_chars, incomplete=False):
+    """Complete source sentences, numbered per passage. With ``incomplete``, a passage's last sentence that an index
+    chunk boundary cut off is offered too (trimmed of a glued heading), so a claim it may support is assessed instead
+    of being rejected unseen. Support from such a sentence is capped at partial by the caller; a sentence cut
+    mid-word still fails the original-PDF page check."""
     extracts = {}
     for passage in passages:
         sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", passage["text"])
         for index, quote in enumerate(sentences, 1):
             quote = quote.strip()
+            last = index == len(sentences)
+            if incomplete and last and is_incomplete_quote(quote):
+                quote = _GLUED_TAIL.sub("", quote).rstrip(" ,;:")
+                if 60 <= len(quote) <= max_chars and len(quote.split()) >= 8 and _statement(quote):
+                    extracts[f"{passage['id']}.{index}"] = (passage["id"], quote)
+                continue
             # Chunk boundaries often cut the last sentence mid-word. A figure/table label alone is not a claim.
             if (20 <= len(quote) <= max_chars
                     and re.search(r'[.!?][)"”\]]*$', quote)
-                    and not re.search(r"\b(?:figure|fig\.?|table)\s+\d+[a-z]?\s*\.$", quote, re.I)):
+                    and not re.search(r"\b(?:figure|fig\.?|table)\s+\d+[a-z]?\s*\.$", quote, re.I)
+                    and _statement(quote)):
                 extracts[f"{passage['id']}.{index}"] = (passage["id"], quote)
     return extracts
 
@@ -176,13 +235,32 @@ INPUT_BYTES_LIMIT = 48_000
 MODELS = GeminiStudioModels()
 LOCAL_BRIEFS = {
     "outline": "Propose three to five manuscript sections from the research idea and approved evidence. Use supplied passage IDs only. List missing evidence rather than inventing it.",
-    "literature": "Write at most three short literature-review sentences, one per segment. Each sentence must paraphrase a single exact passage from the same work. Never transfer examples or findings across works. Reference only the passage that directly states every factual detail. Omit details that need another passage. Follow the instructions in the input. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
-    "section": "Write the section named in the input for an academic manuscript, following section_purpose. Write the number of complete academic sentences given in sentence_target (four to seven when it is absent), one per segment, in a logical order that forms coherent paragraphs: open with the section's main point, then develop and compare it. Each sentence must paraphrase only what its cited passage states, cite that passage ID, and keep the passage's key terms (named methods, materials, measures, populations, numbers) so it can be checked. Never write about this manuscript, its research problem or its aims, never call something essential, crucial or comprehensive unless the passage does, and never refer to 'the same review' or 'the above study'. Use written_sections only to avoid repeating points already covered elsewhere. Do not mention 'the passage' or 'the study' vaguely; name what was studied. Omit unsupported prose. In missing, list only short phrases (under fifteen words) naming evidence the section needed but the passages lack; never put section sentences there. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
+    "literature": "Write at most three short literature-review sentences, one per segment. Each sentence must paraphrase a single exact passage from the same work. Never transfer examples or findings across works. Reference only the passage that directly states every factual detail. Omit details that need another passage. Follow the instructions in the input. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually. A passage may carry design (the source's study design) and secondary (it reports other publications' work). Describe evidence by its design (for example 'a simulation study', 'a cross-sectional survey', 'a review of earlier trials'); never present simulated or hypothetical results as observed data, a hypothesis or proposal as a finding, or work cited in a secondary passage as the source's own experiment. Keep the passage's certainty: an association stays an association, never a cause, and hedges such as 'may' or 'suggests' stay in the sentence.",
+    "section": "Write the section named in the input for an academic manuscript, following section_purpose. Write the number of complete academic sentences given in sentence_target (four to seven when it is absent), one per segment, in a logical order that forms coherent paragraphs: open with the section's main point, then develop and compare it. Each sentence must paraphrase only what its cited passage states, cite that passage ID, and keep the passage's key terms (named methods, materials, measures, populations, numbers) so it can be checked. Never write about this manuscript, its research problem or its aims, never call something essential, crucial or comprehensive unless the passage does, and never refer to 'the same review' or 'the above study'. Use written_sections only to avoid repeating points already covered elsewhere. Do not mention 'the passage' or 'the study' vaguely; name what was studied. Omit unsupported prose. In missing, list only short phrases (under fifteen words) naming evidence the section needed but the passages lack; never put section sentences there. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually. A passage may carry design (the source's study design) and secondary (it reports other publications' work). Describe evidence by its design (for example 'a simulation study', 'a cross-sectional survey', 'a review of earlier trials'); never present simulated or hypothetical results as observed data, a hypothesis or proposal as a finding, or work cited in a secondary passage as the source's own experiment. Keep the passage's certainty: an association stays an association, never a cause, and hedges such as 'may' or 'suggests' stay in the sentence. Never present a study's stated aims, objectives or planned scope as its findings; write only what a passage reports was found or argued. When writing_plan is given, write one paragraph per plan entry from its passage IDs: 'compare' sets the two sources' findings side by side and states how they agree or differ, 'interpret' explains what the findings mean together, 'limitation' and 'open question' state the limitation or unanswered question the passage reports. already_discussed lists statements other sections already make: do not restate them. If the passages support fewer sentences than sentence_target, write fewer.",
     "refine": "Revise the supplied section and follow the author's instructions (improve, expand or rewrite). Preserve scope and qualifications. Return up to seven complete factual sentences, each citing the supplied passage ID that states it. Omit unsupported prose. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
     "assist": "Answer the author's request about the selected text or section using only the supplied passages. Write up to five clear sentences, each citing the passage ID that supports it. If the passages do not answer the request, say what evidence is missing instead.",
     "revise": "Each claim below was not supported by its source extracts. Rewrite each claim as one complete academic sentence that states only what its listed extract_ids say, and return the extract IDs you used. Keep the claim's topic, but correct or narrow facts, numbers, scope and direction to match the extracts. Never add information that the extracts do not state. Return empty text and no extract IDs when the extracts do not support any version of the claim.",
-    "verify": "Evaluate each claim against the numbered extracts from its listed passages. Select support_id or opposition_id from the supplied extracts, using an empty string when none applies. Mark claims unsupported when scope, facts or numbers do not match. A topic match alone is insufficient. Return one judgment per claim.",
+    "verify": "Evaluate each claim against the numbered extracts from its listed passages. Select support_id or opposition_id from the supplied extracts, using an empty string when none applies. Mark claims unsupported when scope, facts or numbers do not match. A topic match alone is insufficient. A claim with a context field is one part of a longer sentence: judge only its own text, reading it in that context. Return one judgment per claim.",
 }
+
+
+LOCAL_WRITING_ROLES = {"section", "literature", "refine", "assist"}
+# The local writer cites supplied passage IDs only (its output schema allows nothing else), so bibliographic records,
+# empty author materials and plan fields it is told not to write about are not sent to it.
+LOCAL_IDEA_FIELDS = ("topic", "researchQuestions", "objectives", "paperType", "domain", "direction")
+
+
+def local_writing_context(context):
+    trimmed = {key: value for key, value in context.items() if key not in {"citation_bank", "citation_library", "figure_context"}}
+    if isinstance(context.get("idea"), dict):
+        trimmed["idea"] = {key: context["idea"][key] for key in LOCAL_IDEA_FIELDS if context["idea"].get(key)}
+    materials = context.get("materials")
+    if isinstance(materials, dict):
+        kept = {key: value for key, value in materials.items() if value and value != "unspecified"}
+        trimmed["materials"] = kept
+        if not kept:
+            trimmed.pop("materials")
+    return trimmed
 
 
 class OrchestraAgents:
@@ -202,6 +280,8 @@ class OrchestraAgents:
     def run(self, role, context, operation):
         if self.transport is None:
             raise WritingProviderError("transport_disabled")
+        if getattr(self.transport, "name", None) == "Ollama" and role in LOCAL_WRITING_ROLES:
+            context = local_writing_context(context)
         if role == "outline":
             upstream = OutlineAgent(lambda prompt, values, schema: self._call(role, prompt, values, schema, operation),
                                     date.today().strftime("%Y-%m"))
@@ -216,7 +296,7 @@ class OrchestraAgents:
             return result
         if role == "literature":
             prompt = literature_review_agent_writter_prompt.format(
-                paper_count=len(context["citation_bank"]), min_cite_paper_count=0, cutoff_date=date.today().strftime("%Y-%m"))
+                paper_count=len(context.get("citation_bank") or {}), min_cite_paper_count=0, cutoff_date=date.today().strftime("%Y-%m"))
             return self._call(role, prompt + "\nCompare findings and limitations around the research question.", context, DraftResult, operation)
         if role == "understand":
             return self._call(role, "Analyse the research topic before any literature search. Return: the academic "
@@ -228,20 +308,40 @@ class OrchestraAgents:
                 context, UnderstandResult, operation)
         if role == "assist":
             writer = SectionWritingAgent()
-            context = {**context, "citation_library": writer._format_citation_library(context["citation_bank"])}
+            if "citation_bank" in context:
+                context = {**context, "citation_library": writer._format_citation_library(context["citation_bank"])}
             return self._call(role, "Answer the author's request using only the supplied passages. Cite passage IDs "
                 "for every factual sentence. Say what evidence is missing when the passages do not answer it.",
                 context, DraftResult, operation)
         if role in {"section", "refine"}:
             writer = SectionWritingAgent()
-            context = {**context, "citation_library": writer._format_citation_library(context["citation_bank"]),
-                       "figure_context": writer._format_figures_context(context.get("figures", []))}
+            if "citation_bank" in context:
+                context = {**context, "citation_library": writer._format_citation_library(context["citation_bank"]),
+                           "figure_context": writer._format_figures_context(context.get("figures", []))}
             prompt = section_writing_agent_prompt if role == "section" else content_refinement_agent_system_prompt
             return self._call(role, prompt, context, DraftResult, operation)
         if role == "figure_plan":
             prompt = DIAGRAM_PLANNER_AGENT_SYSTEM_PROMPT if context.get("diagram") else PLOT_PLANNER_AGENT_SYSTEM_PROMPT
             return self._call(role, prompt + "\nSelect a chart and caption only. Do not return code or invented values.",
                               context, FigurePlan, operation)
+        if role == "purpose_review" and "group" in context:
+            aliases = list(context["sections"])
+            return self._call(role, "Check each supplied section against its stated purpose. Report at most three clear "
+                "problems: text that does not serve the purpose, a point repeated from another supplied section, a cause "
+                "claimed where only an association is described, a hypothesis or plan stated as a finding, simulated "
+                "results stated as observed, work attributed to the wrong study, or (abstract and conclusion only) a "
+                "statement that body_points do not contain. Copy the excerpt exactly from that section's text, at most "
+                "one sentence. Return no issues when the sections are fine.",
+                context, PurposeGroupReview, operation, enums={("PurposeFinding", "section_id"): aliases})
+        if role == "purpose_review":
+            aliases = list(context["sections"])
+            return self._call(role, "Review the manuscript sections together. For each section check that its text fulfils "
+                "the stated purpose. Report only clear problems: text that does not serve the section's purpose, a point "
+                "repeated from another section, a cause claimed where only an association is described, a hypothesis or "
+                "proposal stated as a finding, simulated or hypothetical results stated as observed, a cited study's work "
+                "attributed to the wrong authors, or an abstract or conclusion that states something the body does not. "
+                "Quote the exact excerpt from that section. Report nothing when the sections are fine.",
+                context, PurposeReview, operation, enums={("PurposeIssue", "section_id"): aliases})
         if role == "manuscript_review":
             return self._call(role, "Review the supplied excerpts together for coherence, repetition, terminology and structure. "
                 "For each issue quote an exact excerpt and the supplied section ID. Suggest what the author should review. "
@@ -293,11 +393,14 @@ class OrchestraAgents:
         if role != "verify":
             raise WritingProviderError("unknown_agent")
         if getattr(self.transport, "name", None) == "Ollama":
-            extracts = _numbered_extracts(context["passages"], 480)
+            extracts = _numbered_extracts(context["passages"], 480, incomplete=True)
             claims, unanswerable = [], []
             for claim in context["claims"]:
-                candidates = candidate_extracts(claim, extracts)
-                (claims if candidates else unanswerable).append({**claim, "candidate_extract_ids": candidates})
+                close = set(claim.get("semantic_quotes") or [])
+                candidates = candidate_extracts(claim, extracts) or [
+                    extract_id for extract_id, (passage_id, quote) in extracts.items() if passage_id in claim["passages"] and quote in close]
+                model_claim = {key: value for key, value in claim.items() if key != "semantic_quotes"}  # not sent to the model
+                (claims if candidates else unanswerable).append({**model_claim, "candidate_extract_ids": candidates})
             # A claim with no candidate extract can only be judged unsupported (support and opposition must
             # quote a candidate), so it is decided here without spending a model call on it.
             reviews = [{"claim_id": claim["claim_id"], "status": "unsupported", "source_id": None, "quote": None,

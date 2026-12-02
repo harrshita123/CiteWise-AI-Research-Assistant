@@ -79,6 +79,30 @@ def recovery_queries(project, body_type, pages=(2, 3), focus=()):
     return question_queries + queries if focus else queries + question_queries
 
 
+def section_focus(project, section_id, limit=4):
+    """Search phrases for one manuscript section: what its unsupported or removed statements and its noted
+    missing evidence asked for, anchored to the topic. Empty when the section does not exist."""
+    section = next((row for row in project.get("sections", []) if row.get("id") == section_id), None)
+    if section is None:
+        return ()
+    topic = " ".join(str(project.get("topic") or "").split())[:160]
+    texts = [str(item) for item in ((section.get("generated") or {}).get("missing") or [])]
+    texts += [claim["text"] for claim in project.get("claims", []) if claim.get("sectionId") == section_id
+              and claim.get("status") in {"Unsupported", "Conflicting", "Partially supported", "Insufficient evidence"} and claim.get("text")]
+    texts += [row["text"] for row in (project.get("verification") or {}).get("removed", []) if row.get("sectionId") == section_id
+              and row.get("text")]
+    if not texts:
+        # Nothing recorded as missing: search for the section's subject within each research question.
+        texts = [f"{section['title']} {question}" for question in research_questions(project, limit=2)] or [section["title"]]
+    phrases = []
+    for text in texts:
+        words = [word for word in re.findall(r"[^\W_][\w'-]*", text) if len(word) > 3][:12]
+        if words:
+            phrases.append(" ".join(words))
+    queries = [f"{topic} {phrase}"[:300] for phrase in dict.fromkeys(phrases)]
+    return tuple(queries[:limit])
+
+
 def coverage_recovery_target(indexed, target, coverage):
     if indexed >= target and any(row["status"] == "missing" for row in coverage):
         return max(target, min(indexed + 2, 20))

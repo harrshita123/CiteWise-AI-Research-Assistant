@@ -154,6 +154,7 @@ class StartupLoggingTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(main, "MongoClient", return_value=MagicMock()) as coordination,
                     patch.object(main, "run_worker", new_callable=AsyncMock),
                     patch.object(main, "UserRepository", return_value=repository),
+                    patch.object(main, "SessionRepository", return_value=repository),
                     patch.object(main, "PaperRepository", return_value=repository),
                     patch.object(main, "ConversationRepository", return_value=repository),
                     patch.object(main, "EvaluationRepository", return_value=repository),
@@ -181,7 +182,7 @@ class StartupLoggingTests(unittest.IsolatedAsyncioTestCase):
                     coordination.assert_not_called()
                 else:
                     self.assertEqual(names[-1], "api_ready")
-                    self.assertEqual(repository.ensure_indexes.await_count, 6)
+                    self.assertEqual(repository.ensure_indexes.await_count, 7)  # includes the sign-in session store
                     providers = next(item for item in events if item["event"] == "provider_configuration")
                     self.assertEqual((providers["openrouter"], providers["tavily"]), ("configured", "configured"))
                     coordination.return_value.close.assert_called_once()

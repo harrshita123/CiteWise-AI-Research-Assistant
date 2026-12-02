@@ -108,7 +108,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
     if (!project?.topic.trim()) return;
     const sections = project.sections.length ? project.sections : createOutline({ ...project, ...patch });
     if (!project.sections.length) studioLog("OUTLINE GENERATION", "completed", project.id, crypto.randomUUID(), { sections: sections.length });
-    update({ ...patch, stage: "Write", editor: true, sections, title: project.title || project.topic, current: project.current || sections[0]?.id || "" });
+    update({ ...patch, stage: "Write", editor: true, sections, title: project.title || project.topic, current: patch.current || project.current || sections[0]?.id || "" });
   }
 
   function changeStage(next: StudioStage) {
@@ -121,7 +121,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const saved = [...new Map(ordered.flatMap(item => item.candidates.filter(source => item.approved.includes(source.id))).map(source => [source.id, source])).values()];
 
   return <main className={`studio ${stage === "Write" ? "studio-wide" : ""}`}>
-    <header className="studio-header">
+    <header className={`studio-header${project ? " studio-header-project" : ""}`}>
       {project && <Link to="/studio">← Research Studio</Link>}
       <h1 ref={heading} tabIndex={-1}>{project ? project.title || (stage !== "Understand" ? projectTitle(project) : project.mode === "new" ? "Start New Research" : "Build on Existing Research") : "Research Studio"}</h1>
       {!project && <p>Bring an idea or a reference paper. Find sources and build your manuscript in one place.</p>}
@@ -148,13 +148,13 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       </ol></nav>
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         pendingReference={pendingReference} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
-      {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} onWrite={openWriting}
+      {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} onWrite={openWriting} refreshLibrary={library.refresh}
         accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
         onGenerationChange={setGeneratingProject}
         onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")} />}
-      {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={() => openWriting()} accountReady={sync.status === "ready"}
+      {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} />}
     </> :
       <>

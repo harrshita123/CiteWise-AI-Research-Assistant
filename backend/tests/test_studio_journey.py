@@ -430,6 +430,8 @@ class StagingJourney(unittest.TestCase):
             blocked = client.post(f"{url}/orchestra/export", json={"version": version, "format": "docx"})
             self.assertEqual((blocked.status_code, blocked.json()["detail"]["code"]), (422, "unverified_export_reference"))
             self.assertTrue(blocked.json()["detail"]["references"])  # the affected sources are named
+            status = client.get(f"{url}/orchestra/reference-status").json()["references"]
+            self.assertTrue(status and not any(row["verified"] for row in status.values()))
             # Populate this isolated fixture with publisher/registry metadata after
             # proving that the export does not accept unchecked Library identities.
             identities = [
@@ -442,6 +444,9 @@ class StagingJourney(unittest.TestCase):
             for source, identity in zip(draft["candidates"], identities):
                 self.mongo[self.db]["papers"].update_one({"_id": source["paperId"]},
                     {"$set": {"publication_identity": {"title": source["title"], **identity}}})
+            # The review reads the current Library status, not the status saved when the bibliography was written.
+            status = client.get(f"{url}/orchestra/reference-status").json()["references"]
+            self.assertTrue(all(row["verified"] for row in status.values()), status)
             exported = client.post(f"{url}/orchestra/export", json={"version": version, "format": "docx"})
             self.assertEqual(exported.status_code, 200, exported.headers.get("content-type"))
             self.assertTrue(exported.content.startswith(b"PK"))

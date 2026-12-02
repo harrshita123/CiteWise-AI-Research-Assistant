@@ -39,7 +39,18 @@ export type Trace = {
 };
 export type SectionState = "pending_verification" | "verified" | "needs_review" | "insufficient_evidence" | "draft" |
   "deterministic" | "author_supplied" | "references";
-export type Section = { id: string; title: string; body: string; generated?: { runId: string; state: SectionState; missing?: string[] } };
+/** tally: cumulative counts of statements the writer drafted, dropped before verification (rejected), removed by
+ *  final verification and rewritten from their source (revised). role: the section's semantic purpose. */
+export type SectionTally = { drafted: number; rejected: number; removed: number; revised: number };
+export type Section = { id: string; title: string; body: string; generated?: { runId: string; state: SectionState; missing?: string[];
+  tally?: SectionTally; role?: string;
+  /** Outcome of an evidence-preserving Improve Writing run. */
+  revision?: { runId: string; status: string; verified_before: number; carried: number; restored: number; reverted: boolean;
+    /** Fingerprint of the kept text after a reverted Improve; the server refuses another Improve on it. */
+    bodyHash?: string;
+    /** The author's decision on an applied Improve: kept or discarded. Undecided revisions show a review panel. */
+    decided?: "kept" | "discarded" } } };
+export type SectionSnapshot = { runId: string; body: string; generated?: Section["generated"] | null; claims: Claim[] };
 export type Gap = { id: string; description: string; sourceId: string;
   kind: "Observation" | "Mock AI suggestion" | "Local suggestion" | "Potential gap" | "Documented limitation";
   page?: number | null; section?: string; evidenceIds?: string[] };
@@ -48,7 +59,7 @@ export type ClaimStatus = typeof claimStatuses[number] | "Insufficient evidence"
 export type Claim = { passageId?: string | null; identity?: string | null; sectionId?: string; contextVersion?: number;
   origin?: "generated"; runId?: string; supportingQuote?: string | null; reason?: string | null; hash?: string;
   sourceFormat?: "pdf" | "xml"; evidenceVersion?: string[]; id: string; text: string;
-  sourceId: string; locator: string; passage: string; status: ClaimStatus };
+  sourceId: string; locator: string; passage: string; status: ClaimStatus; revisedFrom?: string };
 export type Verification = { status: "complete" | "incomplete"; runId: string; counts: Record<string, number>;
   removed: { sectionId: string; text: string; status: string; reason?: string | null }[]; emptySections: string[]; failedBatches: number;
   revised?: { claimId: string; text: string }[] };
@@ -68,6 +79,18 @@ export type ManuscriptTable = { id: string; kind: string; title: string; caption
   sourceIds?: string[]; accepted?: boolean; dismissed?: boolean };
 export type Project = {
   autoRecoverEvidence?: boolean;
+  /** Set only when the author explicitly confirms they reviewed the manuscript. */
+  authorReviewed?: boolean;
+  /** The topic text the current research brief was prepared for. */
+  briefTopic?: string;
+  /** Suggested figures the author dismissed. */
+  dismissedVisuals?: string[];
+  /** Previous versions of sections changed by section actions (most recent last). */
+  sectionHistory?: Record<string, SectionSnapshot[]>;
+  /** Advisory whole-manuscript purpose review: problems quoted from each section, never rewritten automatically. */
+  review?: { runId: string; sections: string[]; issues: { sectionId: string; kind: string; excerpt: string; suggestion: string }[];
+    /** complete | partial | failed. Older saved reviews have no status. Sections in failedSections were not reviewed. */
+    status?: "complete" | "partial" | "failed"; failedSections?: string[] };
   tables?: ManuscriptTable[];
   id: string; mode: Mode; step: number; stage?: StudioStage; planningTopic?: string;
   localReferencePlan?: { sourceId: string; topic: string; direction: string; contribution: string; gap: string; paperType?: string }; updated: string; editor: boolean; title: string; topic: string;
@@ -338,7 +361,7 @@ const markdownCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\s+
 export function manuscriptMarkdown(project: Project, disclosure = "") {
   const lines = [`# ${project.title.trim() || project.topic.trim() || "Untitled paper"}`];
   if (project.verification?.status === "incomplete") {
-    lines.push("", "> DRAFT — final evidence verification is incomplete. Review before submission.");
+    lines.push("", "> DRAFT: final evidence verification is incomplete. Review before submission.");
   }
   const tables = (project.tables ?? []).filter(table => table.accepted && table.columns.length >= 2);
   const comparative = project.sections.map(section => /comparative analysis|comparison/i.test(section.title)).lastIndexOf(true);
@@ -365,7 +388,7 @@ export function manuscriptMarkdown(project: Project, disclosure = "") {
       const source = approved.find(item => item.id === id)!;
       const link = safeUrl(source.url);
       const metadata = [source.title, source.authors, source.date, source.venue, source.doi && `DOI ${source.doi}`].filter(Boolean).join(" · ");
-      lines.push(`[${index}] ${metadata}${link ? ` — <${link}>` : ""}`);
+      lines.push(`[${index}] ${metadata}${link ? ` <${link}>` : ""}`);
     }
   }
   return lines.join("\n") + "\n";

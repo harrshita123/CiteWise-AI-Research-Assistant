@@ -703,3 +703,42 @@ class PassageAliasTests(unittest.TestCase):
         for text in ("About 10% of binaries escape, according to p27.", "Kicks hinder binaries, a concern raised in passage p14."):
             self.assertEqual(clean_generated_sentence(text)[1], "meta_reference")
         self.assertIsNone(clean_generated_sentence("Masses near 85 solar masses lie in the pair-instability gap.")[1])
+
+
+class ClauseLevelVerificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_each_assertion_is_verified_and_the_verdicts_are_merged(self):
+        # A supported first clause must not carry an unsupported second clause into "Supported".
+        text = "Seedling survival was 80 percent in the shaded plots after two seasons, which doubled timber yields in later decades."
+        project = project_with([(text, ["p1"])], [SOURCE_A])
+        seen = []
+
+        def generate(_, data):
+            reviews = []
+            for claim in payload_of(data)["claims"]:
+                seen.append((claim["text"], claim.get("context", "")))
+                supported = "timber" not in claim["text"]
+                reviews.append({"claim_id": claim["claim_id"], "status": "supported" if supported else "unsupported",
+                                "source_id": "e1" if supported else None, "quote": SOURCE_A if supported else None})
+            return reply({"reviews": reviews})
+
+        app, job, agents, store, saved, _ = harness(project, generate)
+        await final_verification(app, job, agents, store)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[1][1], "Seedling survival was 80 percent in the shaded plots after two seasons.")
+        claim = saved["project"]["claims"][0]
+        self.assertEqual((claim["status"], claim["text"]), ("Partially supported", text))
+        self.assertIn(text, saved["project"]["sections"][0]["body"])
+
+    async def test_a_single_assertion_is_sent_once(self):
+        project = project_with([("Seedling survival was 80 percent in the shaded plots after two seasons.", ["p1"])], [SOURCE_A])
+        seen = []
+
+        def generate(_, data):
+            claims = payload_of(data)["claims"]
+            seen.extend(claims)
+            return reply({"reviews": [{"claim_id": claim["claim_id"], "status": "supported", "source_id": "e1", "quote": SOURCE_A}
+                                      for claim in claims]})
+
+        app, job, agents, store, saved, _ = harness(project, generate)
+        await final_verification(app, job, agents, store)
+        self.assertEqual((len(seen), saved["project"]["claims"][0]["status"]), (1, "Supported"))

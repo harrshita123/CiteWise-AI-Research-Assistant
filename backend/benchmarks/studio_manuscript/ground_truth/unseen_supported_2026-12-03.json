@@ -1,0 +1,339 @@
+{
+ "set": "unseen_supported_2026-12-03",
+ "role": "test: Supported statements from the sleep and urban manuscripts never sampled before; labelled by Claude (AI reviewer) before any 2026-12-03 rule was applied",
+ "reviewer": "Claude (AI), not human-validated",
+ "items": [
+  {
+   "set": "sleep",
+   "section": "Introduction",
+   "claim": "Tempesta et al. (2017) indicate that emotional working memory components have been examined less frequently, with only one study addressing valence after a full night of sleep deprivation.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "quote does not support; finding misattributed to Tempesta"
+  },
+  {
+   "set": "sleep",
+   "section": "Introduction",
+   "claim": "Working memory capacity and filtering efficiency are two specific components that have been identified as being affected by sleep deprivation.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "components named are the study aim, not identified effects"
+  },
+  {
+   "set": "sleep",
+   "section": "Neural Mechanisms of Sleep Deprivation Effects",
+   "claim": "A general detrimental effect of both total and PSD on accuracy of detection was observed and to a lesser extent, a slowing of the speed of responding on the different tasks. This overall effect is best explained by the often-reported inability to sustain attention following sleep loss.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Neural Mechanisms of Sleep Deprivation Effects",
+   "claim": "The effect of sleep deprivation was similar for both high and low working memory loads.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Discussion",
+   "claim": "The structured representation of cognitive vulnerability highlights the cumulative nature of chronic sleep deprivation and its implications for cognitively demanding work environments.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Discussion",
+   "claim": "Understanding which cognitive domains are most affected provides a conceptual basis for targeted occupational risk assessment and the development of preventive strategies aimed at mitigating performance decrements associated with prolonged sleep insufficiency.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Discussion",
+   "claim": "While the effects of total sleep deprivation (TSD) have been extensively studied, acute partial sleep deprivation (PSD), a more frequent form of sleep loss, has been studied much less often.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Discussion",
+   "claim": "Within working memory, for example, some component processes are more vulnerable to sleep deprivation than others.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "claim text belongs to another source; quote unrelated"
+  },
+  {
+   "set": "sleep",
+   "section": "Limitations",
+   "claim": "The reliance on global working memory measures in many studies may contribute to inconsistent findings regarding the impact of sleep deprivation.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Limitations",
+   "claim": "Many cognitive studies fail to account for the fatigue and sleepiness that often result from partial sleep loss, which can confound findings.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "secondary citation of Waters and Bucks; 'fail to account' inferred"
+  },
+  {
+   "set": "sleep",
+   "section": "Research Gaps and Future Directions",
+   "claim": "Considering the intertwined relationship between emotion and cognition in stimuli processing, there could be further implications of sleep deprivation in high‐complex emotional situations.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Research Gaps and Future Directions",
+   "claim": "Although studied separately, this interaction between emotion and cognitive processes has been neglected in sleep research.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Research Gaps and Future Directions",
+   "claim": "Performance in the perceptual speed test was also impaired but to a lesser extent.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Research Gaps and Future Directions",
+   "claim": "When being debriefed subjects reported having had more difficulties with the more complex tasks because of interruptions of their cognitive processes due to fatigue.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Research Gaps and Future Directions",
+   "claim": "In contrast, this is the first study to examine component processes of both verbal and spatial working memory in both older and younger adults with a sleep deprivation challenge.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Conclusion",
+   "claim": "Working memory deficits following sleep loss can be exacerbated by emotional factors and other types of insufficient sleep, as highlighted in the discussion section.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "source says more research needed / could be; claim asserts exacerbation"
+  },
+  {
+   "set": "sleep",
+   "section": "Conclusion",
+   "claim": "Acute partial sleep deprivation has been understudied compared to total sleep deprivation, despite being a common form of sleep loss.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Conclusion",
+   "claim": "Further research is needed to address the dissociation between executive and non-executive components of emotional working memory after sleep deprivation.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "quote does not mention the dissociation"
+  },
+  {
+   "set": "sleep",
+   "section": "Abstract",
+   "claim": "The reliance on global working memory measures in most studies may contribute to inconsistent findings regarding the effects of sleep deprivation.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Abstract",
+   "claim": "Sleep deprivation can have specific effects on the component processes of working memory, including verbal and spatial tasks.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "quote states the study's novelty, not a finding"
+  },
+  {
+   "set": "sleep",
+   "section": "Abstract",
+   "claim": "The impact of sleep deprivation on working memory is influenced by the type and duration of sleep loss, with acute partial sleep deprivation being less studied than total sleep deprivation.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first clause (type and duration) not stated"
+  },
+  {
+   "set": "sleep",
+   "section": "Comparative Analysis",
+   "claim": "Specifically, visual working memory involves maintaining and manipulating objects regardless of complexity, and controlling information flow into working memory based on current goals.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first part from a truncated, secondarily cited fragment"
+  },
+  {
+   "set": "sleep",
+   "section": "Background",
+   "claim": "The neural mechanisms underlying sleep deprivation's effects on working memory are complex and not fully understood. Some studies suggest that impairments in working memory accuracy and omission rate are common following sleep loss.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first sentence not in source"
+  },
+  {
+   "set": "sleep",
+   "section": "Background",
+   "claim": "Chronic sleep restriction over extended periods, such as 12 weeks, leads to a significant decline in working memory performance, as evidenced by reduced digit span total scores in student populations.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "sleep",
+   "section": "Background",
+   "claim": "The impact of sleep deprivation on cognitive performance varies depending on the specific process being examined. For instance, spatial orientation and complex attention tasks show performance reductions due to decreased work quantity.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first sentence not in quote"
+  },
+  {
+   "set": "urban",
+   "section": "Introduction",
+   "claim": "The effectiveness of green spaces in mitigating UHI is influenced by factors such as the size, type, and distribution of vegetation, as well as the overall green coverage in urban areas.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Introduction",
+   "claim": "Urban green spaces are also able to influence the surrounding area, and this phenomenon is called the urban green space cooling effect.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Introduction",
+   "claim": "Scholarly articles were retrieved from academic databases such as Scopus, PubMed, and Web of Science, providing comprehensive coverage of the literature on urban green spaces and their cooling effects.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'comprehensive coverage' replaces 'high-quality research'"
+  },
+  {
+   "set": "urban",
+   "section": "Background",
+   "claim": "Studies have established that low income and minority areas are denied access to aesthetically attractive and functional green spaces.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Background",
+   "claim": "This inequality not only worsens health differences but also hampers the possibility of some groups of people to take advantage of the physical and mental health promotional effects of green spaces.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Urban Heat Island Effect",
+   "claim": "Evidence indicates that urban green spaces effectively counteract the urban heat island effect by reducing ambient temperatures, as observed in studies following the greening of vacant urban land.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "quote is about crime, not temperature"
+  },
+  {
+   "set": "urban",
+   "section": "Urban Heat Island Effect",
+   "claim": "These environmental functions collectively help in building urban climates that resist the impacts of climate change.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "claim": "The cooling potential of these spaces varies, with temperature reductions typically ranging from 2°C to 4°C, as reported by the same studies.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "claim": "Green spaces enhance the quality of the urban environment by improving air quality, reducing noise, and providing storm water attenuation, as indicated in the focus on health section.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "storm water not in quote"
+  },
+  {
+   "set": "urban",
+   "section": "Health Impact Assessment",
+   "claim": "Urban green spaces, including parks, street trees, and other vegetated urban areas, demonstrate significant co-benefits beyond thermal regulation, such as improved air quality and social connectivity.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Health Impact Assessment",
+   "claim": "Urban overheating is the most documented phenomenon of climate change, closely linked to increased thermal discomfort, higher energy consumption for cooling, and elevated environmental stress in cities.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "second clause comes from another source"
+  },
+  {
+   "set": "urban",
+   "section": "Discussion",
+   "claim": "Healthcare savings from green space investments are a key outcome, emphasizing the need for collaborative efforts between health and urban planning sectors.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'collaborative efforts' not stated"
+  },
+  {
+   "set": "urban",
+   "section": "Discussion",
+   "claim": "The findings indicate that equitable access to green spaces is essential for addressing climate-related health disparities effectively.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "recommendation presented as a finding"
+  },
+  {
+   "set": "urban",
+   "section": "Discussion",
+   "claim": "The evidence points to the importance of localized advocacy by health professionals to ensure the development of green spaces that specifically target vulnerable populations.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'target vulnerable populations' not stated"
+  },
+  {
+   "set": "urban",
+   "section": "Conclusion",
+   "claim": "Urban green spaces, including parks, green roofs, street trees, vertical greenery systems, and community gardens, have been investigated for their role in mitigating urban heat island effects and providing thermal comfort through mechanisms such as shade, evapotranspiration, and albedo change.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "set": "urban",
+   "section": "Abstract",
+   "claim": "Moreover, green space investment has been shown to offer healthcare savings and environmental gains, necessitating a shift in perception towards viewing them as essential for urban living.",
+   "verifier_status": "Supported",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  }
+ ],
+ "joins": {
+  "sleep": "storage/e2e/benchmarks/2026-12-02_v12/review-sleep.json",
+  "urban": "storage/e2e/benchmarks/2026-12-02_v12/review-v12.json"
+ }
+}

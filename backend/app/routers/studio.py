@@ -30,7 +30,7 @@ from ..services.orchestra_materials import version as source_version
 from ..services.orchestra_runs import stable_hash
 from ..services.manuscript_plan import clean_keywords, valid_domain
 from ..services.reference_topics import ReferenceCache, gather_context, recommend_reference
-from ..services.evidence_recovery import (coverage_recovery_target, eligible, known_keys, measure_coverage, record_keys, recovery_queries,
+from ..services.evidence_recovery import (coverage_recovery_target, section_focus, eligible, known_keys, measure_coverage, record_keys, recovery_queries,
                                           research_questions, source_from_record)
 from ..services.reference_topics import screen_literature
 from ..services.manuscript_visuals import suggestions as visual_suggestions
@@ -65,6 +65,8 @@ class RecoverEvidence(BaseModel):
     max_attempts: int = Field(default=12, ge=0, le=20)
     auto_approve: bool = False
     check_question_coverage: bool = False
+    # Find evidence for one manuscript section (its unsupported statements and missing evidence) instead of the whole topic.
+    section_id: str | None = Field(default=None, max_length=128)
 
 
 RECOVERY_SECONDS = 240
@@ -385,8 +387,14 @@ async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Req
     questions = research_questions(project)
     coverage, focus = None, ()
     target = body.target
+    if body.section_id:
+        focus = section_focus(project, body.section_id)
+        if not focus:
+            raise HTTPException(404, "Manuscript section not found.")
+        # A few new sources for this section, not a new evidence base for the whole review.
+        target = len(before) + min(3, body.target)
     async with lock:
-        if body.check_question_coverage and project.get("autoRecoverEvidence") is True and len(before) >= target:
+        if not body.section_id and body.check_question_coverage and project.get("autoRecoverEvidence") is True and len(before) >= target:
             coverage = await run_in_threadpool(measure_coverage, request.app.state.ingestion_service, user.id,
                                                before, questions)
             focus = tuple(row["question"] for row in coverage if row["status"] == "missing")
@@ -406,8 +414,9 @@ async def recover_evidence(project_id: UUID, body: RecoverEvidence, request: Req
                 for record in found["results"]:
                     if eligible(record, known) and not any(record_keys(record) & record_keys(other) for other in pool.values()):
                         pool[record["id"]] = record
+            focus_texts = list(focus) if body.section_id else []
             context = {"title": project["topic"], "passages": [{"role": "objective", "text": value[:850]}
-                       for value in (project.get("objectives"), project.get("problem"), *research_questions(project)) if value]}
+                       for value in (*focus_texts, project.get("objectives"), project.get("problem"), *research_questions(project)) if value]}
             ranked, _ = await run_in_threadpool(screen_literature, context, list(pool.values()),
                                                 getattr(request.app.state.ingestion_service, "embeddings", None), operation, 20)
             ranked = attach_full_text_grants(ranked, user.id, settings.session_signing_secret)

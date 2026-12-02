@@ -120,4 +120,46 @@ class UnicodeEscapeTests(unittest.TestCase):
         self.assertEqual(escape("α ≤ 0.5"), "$\\alpha$ $\\leq$ 0.5")
         self.assertEqual(escape("CO₂ m²"), "CO$_{2}$ m\\textsuperscript{2}")
         self.assertEqual(escape("Lazić — “ok”"), "Lazić — “ok”")
-        self.assertEqual(escape("漢"), "[U+6F22]")
+        # Braced, so a marker opening a table row after "\\" is not read as a spacing argument (live draft PDF failure).
+        self.assertEqual(escape("漢"), "{[}U+6F22{]}")
+        self.assertEqual(escape("pre\ufb01x \ufb02ow"), "prefix flow")
+        # Registry author names and units use typographic hyphens and thin spaces (seen in a live final PDF export).
+        self.assertEqual(escape("Freak\u2010Poli, 5\u2009mm, a\u2011b, x\u200by"), "Freak-Poli, 5\\,mm, a-b, xy")
+        self.assertEqual(escape("Methods \u203a Data analysis"), "Methods \\textgreater{} Data analysis")
+
+
+class MarkdownExportTests(unittest.TestCase):
+    """Markdown goes through the server export with the same citation and verification rules as DOCX and LaTeX."""
+
+    def project(self):
+        return UnverifiedReferenceTests.project(self)
+
+    def test_clean_text_gets_claim_level_citations_and_numbered_references(self):
+        from app.services.orchestra_export import manuscript_markdown
+        meta = {"p1": {"publication_identity": {"status": "verified_published", "title": "Shade and seedlings",
+                                                "authors": ["Ana Ruiz"], "year": 2021, "doi": "10.1/abc"}}}
+        text = manuscript_markdown(self.project(), meta, disclosure="Drafted with AI assistance.").decode()
+        self.assertIn("Shade raised survival [1].", text)
+        self.assertIn("## References", text)
+        self.assertIn("[1] ", text)
+        self.assertIn("## AI assistance disclosure", text)
+        self.assertNotIn("DRAFT", text)
+        self.assertNotIn("[@source-", text)
+
+    def test_unverified_publication_blocks_final_and_marks_the_draft(self):
+        from app.services.orchestra_export import UnverifiedReferences, manuscript_markdown
+        meta = {"p1": {"publication_identity": {"status": "not_verified", "title": "Shade and seedlings"}}}
+        with self.assertRaises(UnverifiedReferences):
+            manuscript_markdown(self.project(), meta)
+        draft = manuscript_markdown(self.project(), meta, allow_unverified=True).decode()
+        self.assertIn("DRAFT", draft)
+        self.assertIn("(publication metadata not yet verified)", draft)
+
+    def test_unverified_statement_makes_a_draft_and_no_citation_style_removes_markers(self):
+        from app.services.orchestra_export import manuscript_markdown
+        project = self.project()
+        project["claims"][0]["status"] = "Not checked"
+        meta = {"p1": {"publication_identity": {"status": "verified_published", "title": "Shade and seedlings", "doi": "10.1/abc"}}}
+        text = manuscript_markdown(project, meta, citation_style="none").decode()
+        self.assertIn("final evidence verification is incomplete", text)
+        self.assertNotIn("[1]", text.split("## References")[0])

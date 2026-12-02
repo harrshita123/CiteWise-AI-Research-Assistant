@@ -260,3 +260,93 @@ span.studio-grow { flex-basis: 0; }
 .studio-table-scroll { overflow-x: auto; }
 .studio-suggested-table { border-collapse: collapse; font-size: .82rem; min-width: 640px; }
 .studio-suggested-table th, .studio-suggested-table td { border: 1px solid var(--studio-edge); padding: 4px 6px; vertical-align: top; text-align: left; }
+
+/* Section confidence indicator: restrained colour, always paired with a text label. */
+.studio-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.studio-confidence { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--studio-edge);
+  border-radius: 999px; background: var(--studio-raised); color: var(--studio-muted); font: inherit; font-size: .78rem; cursor: pointer; }
+.studio-confidence:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+.studio-confidence-info { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1px solid currentColor;
+  border-radius: 50%; font-size: .62rem; font-style: italic; line-height: 1; }
+.studio-confidence-strong { color: var(--cw-cyan-ink, var(--studio-accent)); }
+.studio-confidence-moderate { color: var(--studio-text); }
+.studio-confidence-weak { color: var(--cw-danger, #b42318); border-color: color-mix(in srgb, var(--cw-danger, #b42318) 35%, var(--studio-edge)); }
+.studio-confidence-pending { color: var(--studio-accent); }
+.studio-confidence-panel { padding: 12px 14px; border: 1px solid var(--studio-edge); border-radius: 10px; background: var(--studio-raised);
+  font-size: .9rem; }
+.studio-confidence-panel p { margin: 0; }
+.studio-confidence-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin: 0; }
+.studio-confidence-counts div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--studio-edge); padding-block: 2px; }
+.studio-confidence-counts dt { color: var(--studio-muted); }
+.studio-confidence-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Review & Export readiness summary. */
+.studio-readiness { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.studio-readiness-tile { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--studio-edge); border-radius: 10px;
+  background: var(--studio-surface); }
+.studio-readiness-tile small { color: var(--studio-muted); text-transform: uppercase; letter-spacing: .04em; font-size: .7rem; }
+.studio-readiness-tile strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.studio-readiness-tile span { color: var(--studio-muted); font-size: .8rem; }
+.studio-readiness-warn { border-left: 3px solid var(--cw-danger, #b42318); }
+.studio-readiness-ok { border-left: 3px solid var(--cw-cyan-ink, var(--studio-accent)); }
+.studio-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.studio-issues li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--studio-edge); border-radius: 8px; }
+.studio-issues li > div { display: grid; gap: 2px; }
+.studio-issues small { color: var(--studio-muted); }
+.studio-confidence-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.studio-confidence-table th, .studio-confidence-table td { padding: 6px 8px; border-bottom: 1px solid var(--studio-edge); text-align: left; }
+.studio-confidence-table td { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .studio-issues li { flex-direction: column; align-items: stretch; } .studio-confidence-table { display: block; overflow-x: auto; } }
+
+/* Understand: research brief summary card. */
+.studio-brief { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--studio-edge); border-radius: 12px; background: var(--studio-surface); }
+.studio-brief dl { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 6px 16px; margin: 0; }
+.studio-brief dt { color: var(--studio-muted); font-size: .85rem; }
+.studio-brief dd { margin: 0; white-space: pre-line; }
+@media (max-width: 640px) { .studio-brief dl { grid-template-columns: 1fr; } .studio-brief dd { margin-bottom: 6px; } }
+
+/* Per-section action menu. */
+.studio-section-menu { position: relative; margin-left: auto; font-size: .82rem; }
+.studio-section-menu > summary { list-style: none; cursor: pointer; padding: 2px 9px; border: 1px solid var(--studio-edge); border-radius: 6px; color: var(--studio-muted); }
+.studio-section-menu > summary::-webkit-details-marker { display: none; }
+.studio-section-menu[open] > div { position: absolute; right: 0; z-index: 5; display: grid; min-width: 200px; margin-top: 4px; padding: 4px;
+  border: 1px solid var(--studio-edge); border-radius: 8px; background: var(--studio-surface); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
+.studio-section-menu button { padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--studio-text); font: inherit; text-align: left; cursor: pointer; }
+.studio-section-menu button:hover:not(:disabled) { background: var(--studio-selected); }
+.studio-section-menu button:disabled { color: var(--studio-muted); cursor: not-allowed; }
+/* Research: per-source readiness. */
+.studio-source-readiness { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.studio-source-readiness > li { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--studio-edge); border-radius: 8px; }
+.studio-source-readiness > li > div { display: grid; gap: 4px; min-width: 0; }
+.studio-source-readiness small { color: var(--studio-muted); }
+.studio-source-states { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; padding: 0; list-style: none; font-size: .74rem; }
+.studio-source-states li { padding: 1px 7px; border: 1px solid var(--studio-edge); border-radius: 999px; color: var(--studio-muted); }
+.studio-source-states li[data-done] { border-color: color-mix(in srgb, var(--cw-cyan-ink, var(--studio-accent)) 45%, var(--studio-edge)); color: var(--cw-cyan-ink, var(--studio-accent)); }
+.studio-source-states li[data-problem] { border-color: color-mix(in srgb, var(--cw-danger, #b42318) 45%, var(--studio-edge)); color: var(--cw-danger, #b42318); }
+@media (max-width: 640px) { .studio-source-readiness > li { flex-direction: column; align-items: stretch; } }
+.studio-confidence-dimensions { grid-template-columns: 1fr; } .studio-confidence-dimensions dd { text-align: right; }
+.studio-visual { padding-block: 8px; border-top: 1px solid var(--studio-edge); } .studio-visual-kind { margin-left: 6px; font-size: .74rem; color: var(--studio-muted); border: 1px solid var(--studio-edge); border-radius: 999px; padding: 1px 7px; }
+
+/* Compact evidence indicator with an anchored popover (does not push the manuscript down). */
+.studio-confidence-anchor { position: relative; display: inline-flex; }
+.studio-confidence { padding: 1px 8px; font-size: .76rem; font-variant-numeric: tabular-nums; }
+.studio-confidence-popover { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: min(380px, 86vw); max-height: 70vh;
+  overflow: auto; display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--studio-edge); border-radius: 10px;
+  background: var(--studio-surface); color: var(--studio-text); box-shadow: 0 12px 32px rgb(0 0 0 / .16); font-size: .86rem; font-weight: 400; }
+.studio-confidence-popover p { margin: 0; }
+.studio-confidence-title { font-size: 1rem; }
+.studio-confidence-math { font-variant-numeric: tabular-nums; color: var(--studio-muted); }
+.studio-confidence-report > summary { cursor: pointer; color: var(--studio-muted); }
+.studio-confidence-report[open] { display: grid; gap: 8px; }
+.studio-confidence-issue { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--studio-edge); border-radius: 8px; }
+.studio-section-evidence { padding: 12px 14px; border: 1px solid var(--studio-edge); border-radius: 10px; background: var(--studio-raised); }
+.studio-section-evidence p { margin: 0; }
+
+/* Review panel after Improve writing: compact, beside the section it concerns. */
+.studio-revision-review { border: 1px solid var(--studio-border, #d7dbe2); border-radius: 8px; padding: 8px 12px; margin: 6px 0 10px; }
+.studio-revision-review p { margin: 0 0 6px; }
+.studio-revision-review details summary { cursor: pointer; font-size: 0.85rem; }
+.studio-revision-previous { white-space: pre-wrap; font-size: 0.85rem; opacity: 0.8; max-height: 14rem; overflow: auto; }
+
+/* Inside an open project the manuscript is the focus: a compact title instead of the landing-page display size. */
+.workspace-page .studio .studio-header.studio-header-project h1 { font-size: clamp(1.35rem, 2.1vw, 1.9rem); line-height: 1.2; }

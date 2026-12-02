@@ -51,7 +51,11 @@ export default function StudioDiscovery({ project, update, papers }: {
   const [results, setResults] = useState<Recommendation[]>([]);
   const [response, setResponse] = useState<Discovery>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
+  // A written project reopens with its chosen sources as saved; academic providers are searched again only when the
+  // author asks (measured: every reopen otherwise sent three OpenAlex and Crossref requests). Projects still being
+  // set up keep searching automatically.
+  const [requested, setRequested] = useState(() => !(project.approved.length > 0 && project.sections.some(section => section.body.trim())));
+  const [busy, setBusy] = useState(requested);
   const [shown, setShown] = useState(8);
   const [filter, setFilter] = useState("All papers");
   const [sort, setSort] = useState("Relevance");
@@ -63,6 +67,7 @@ export default function StudioDiscovery({ project, update, papers }: {
   const opener = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (!requested) return;
     let active = true;
     const request = crypto.randomUUID();
     setBusy(true);
@@ -86,7 +91,7 @@ export default function StudioDiscovery({ project, update, papers }: {
       setBusy(false);
     });
     return () => { active = false; };
-  }, [input, project.id, page, attempt]);
+  }, [input, project.id, page, attempt, requested]);
 
   const filtered = useMemo(() => results.filter(record => {
     const source = recommendationSource(record);
@@ -122,6 +127,7 @@ export default function StudioDiscovery({ project, update, papers }: {
     setSelectedId("");
     setChecked([]);
     setInput(JSON.stringify(discoveryInputs(project)));
+    setRequested(true);
     setAttempt(value => value + 1);
   }
 
@@ -178,6 +184,8 @@ export default function StudioDiscovery({ project, update, papers }: {
       <p className="studio-grow">CiteWise searches for studies that match your idea.</p>
       <button className="studio-button secondary" type="button" disabled={busy} onClick={searchAgain}>Search again</button>
     </div>
+    {!requested && <p className="studio-note" role="status">Your {project.approved.length} selected
+      {project.approved.length === 1 ? " source is" : " sources are"} saved with this project. Choose Search again to look for more studies.</p>}
     {busy && <p className="studio-note" role="status">{page === 1 ? "Finding relevant studies…" : "Looking for more studies…"}</p>}
     {error && <p className="studio-note" role="alert">{error}</p>}
     {response && Object.keys(response.provider_errors).length > 0 && <p className="studio-note" role="status">

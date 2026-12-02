@@ -73,8 +73,11 @@ def compact(data):
         if isinstance(value, str):
             result[key] = value[:500]
     if isinstance(result.get("sections"), dict):
-        result["sections"] = {key: {**row, "excerpt": row["excerpt"][:450]}
-                              for key, row in list(result["sections"].items())[:6]}
+        rows = list(result["sections"].items())
+        # Coherence reviews send excerpts (first six sections); purpose reviews send every section's opening text.
+        field = "text" if rows and isinstance(rows[0][1], dict) and "text" in rows[0][1] else "excerpt"
+        result["sections"] = {key: {**row, field: str(row.get(field, ""))[:450]}
+                              for key, row in rows[:14 if field == "text" else 6]}
     result.pop("citation_library", None)
     return result
 

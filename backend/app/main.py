@@ -11,6 +11,8 @@ from pymongo import AsyncMongoClient, MongoClient
 from .config import get_settings
 from .telemetry import MongoConnectionTelemetry, RequestTelemetry, configure_logging, event, exception_fields, stage
 from .repositories.users import UserRepository
+from .repositories.sessions import SessionRepository
+from .security import ACTIVITY_HEADER, SessionRefresh
 from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .repositories.papers import PaperRepository
@@ -35,6 +37,7 @@ from .services.paper_discovery import AcademicClient, PaperDiscoveryService
 from .services.ingestion import IngestionService
 from .services.identity_worker import run_worker
 from .services.provider_coordination import ProviderCoordinator
+from .providers.ollama_answers import OllamaAnswerProvider
 from .providers.openrouter_answers import OpenRouterAnswerProvider
 from .providers.openrouter_routing import ModelRouter, SharedRequestBudget
 from .providers.external_search import TavilyExternalSearch
@@ -74,6 +77,8 @@ async def _lifespan(app: FastAPI):
                 repository = repository_type(database[collection])
                 await repository.ensure_indexes()
                 setattr(app.state, f"{name}_repository", repository)
+            app.state.session_repository = SessionRepository(database["auth_sessions"])  # revocable sign-ins
+            await app.state.session_repository.ensure_indexes()
 
             if not settings.citewise_demo_mode:
                 app.state.studio_repository = StudioProjectRepository(database["studio_projects"])
@@ -155,6 +160,8 @@ def _configure_services(app: FastAPI, resources: AsyncExitStack):
     database = app.state.mongo_client[database_name]
     app.state.discovery_records = database["discovery_records"]
     app.state.discovery_audit = database["discovery_audit"]
+    app.state.discovery_cache = database["studio_discovery_cache"]  # expiring copies of identical recent searches
+    app.state.answer_cache = database["research_answer_cache"]  # expiring copies of fully verified PDF answers
     app.state.upload_lock = asyncio.Lock()
     app.state.demo_mode = settings.citewise_demo_mode
     app.state.identity_worker = None
@@ -183,14 +190,22 @@ def _configure_services(app: FastAPI, resources: AsyncExitStack):
                          output_limits=settings.openrouter_output_limits)
     budget = SharedRequestBudget(collections["llm_request_budget"],
                                  "openrouter", settings.openrouter_daily_limit, settings.openrouter_minute_limit)
-    app.state.answer_provider = OpenRouterAnswerProvider(key, models, budget=budget,
-                                                        require_zdr=settings.openrouter_require_zdr,
-                                                        rerank_enabled=settings.openrouter_rerank_enabled,
-                                                        vision_enabled=settings.openrouter_vision_enabled,
-                                                        research_dispatch_limit=settings.openrouter_research_dispatch_limit)
+    if settings.research_qa_provider == "ollama":
+        # Local testing only: Research Q&A on a loopback Ollama model, independent of the Studio model.
+        app.state.answer_provider = OllamaAnswerProvider(settings.research_qa_ollama_url, settings.research_qa_ollama_model,
+                                                         timeout=settings.research_qa_ollama_timeout_seconds,
+                                                         context_tokens=settings.research_qa_ollama_context_tokens)
+    else:
+        app.state.answer_provider = OpenRouterAnswerProvider(key, models, budget=budget,
+                                                            require_zdr=settings.openrouter_require_zdr,
+                                                            rerank_enabled=settings.openrouter_rerank_enabled,
+                                                            vision_enabled=settings.openrouter_vision_enabled,
+                                                            research_dispatch_limit=settings.openrouter_research_dispatch_limit)
     app.state.external_search = TavilyExternalSearch(
         settings.tavily_api_key.get_secret_value() if settings.tavily_api_key else "")
-    event("provider_configuration", openrouter="configured" if key else "missing",
+    event("provider_configuration", research_qa=settings.research_qa_provider,
+          research_qa_model=settings.research_qa_ollama_model if settings.research_qa_provider == "ollama" else None,
+          openrouter="configured" if key else "missing",
           tavily="configured" if settings.tavily_api_key else "missing", mode="live")
     app.state.identity_worker = asyncio.create_task(run_worker(
         app.state.paper_repository, app.state.discovery_service, app.state.ingestion_service.read_original))
@@ -213,10 +228,11 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", "X-Request-ID", "X-Operation-ID"],
+    allow_headers=["Content-Type", "X-Request-ID", "X-Operation-ID", ACTIVITY_HEADER],
     expose_headers=["Retry-After", "X-Request-ID", "X-Recommendation-Operation-ID", "X-CiteWise-Verification", "X-CiteWise-Unverified"],
 )
 
+app.add_middleware(SessionRefresh)  # renewed sliding-session cookie (see security.py)
 app.add_middleware(RequestTelemetry)
 
 app.include_router(auth_router)

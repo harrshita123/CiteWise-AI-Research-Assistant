@@ -41,8 +41,11 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
     return () => { mounted.current = false; };
   }, []);
 
+  // A project that already has a manuscript is reopened without retrying retrieval; the author can retry explicitly.
+  const manuscriptWritten = project.sections.some(section => section.body?.trim());
   useEffect(() => {
-    if (!accountReady || pendingIds === "[]" || processingError || inProgress.current) return;
+    if (!accountReady || pendingIds === "[]" || processingError || inProgress.current
+        || (manuscriptWritten && acquisitionRetry === 0)) return;
     const timer = window.setTimeout(() => {
       const snapshot = latest.current.project;
       const sourceIds = JSON.parse(pendingIds) as string[];
@@ -70,11 +73,14 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [accountReady, acquiring, acquisitionRetry, pendingIds, processingError, syncProject]);
+  }, [accountReady, acquiring, acquisitionRetry, manuscriptWritten, pendingIds, processingError, syncProject]);
 
+  // Reopening a project that already has a manuscript restores its saved plan; preparation runs again only when
+  // the author asks (Refresh) or the evidence changes for a project without manuscript text.
+  const hasManuscript = manuscriptWritten;
   useEffect(() => {
     if (!accountReady || !hasAttachedPapers || acquiring || (pendingIds !== "[]" && !processingError) ||
-        !latest.current.project.topic.trim()) return;
+        !latest.current.project.topic.trim() || (hasManuscript && preparationRetry === 0)) return;
     let active = true;
     const timer = window.setTimeout(() => {
       const snapshot = latest.current.project;
@@ -90,7 +96,7 @@ export function useResearchPreparation({ project, accountReady, syncProject, upd
       }).finally(() => { if (active) setPreparing(false); });
     }, 350);
     return () => { active = false; window.clearTimeout(timer); setPreparing(false); };
-  }, [accountReady, acquiring, evidenceKey, hasAttachedPapers, pendingIds, preparationRetry, processingError, syncProject]);
+  }, [accountReady, acquiring, evidenceKey, hasAttachedPapers, hasManuscript, pendingIds, preparationRetry, processingError, syncProject]);
 
   const current = result?.key === evidenceKey ? result : undefined;
   function refresh() { setPreparationRetry(value => value + 1); }

@@ -1,4 +1,5 @@
 """Authenticated PaperOrchestra jobs, progress polling, review and export."""
+from hashlib import sha256
 import asyncio
 import base64
 from typing import Literal
@@ -12,9 +13,10 @@ from starlette.responses import Response
 from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
+from ..services.manuscript_plan import VERIFIED_IDENTITIES
 from ..services.orchestra_compiler import compile_pdf, compiler_available
 from ..services.orchestra_docx import manuscript_docx
-from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, reference_records,
+from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, manuscript_markdown, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
 from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, source_versions_match
 from ..services.orchestra_runs import CALL_TOKEN_RESERVATION, new_job, owned_papers
@@ -51,8 +53,14 @@ class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1, le=2_000_000_000)
     task: Literal["outline", "literature", "section", "refine", "verify", "figure", "manuscript", "review_manuscript", "matrix",
-                  "verify_manuscript", "assist"]
+                  "verify_manuscript", "assist", "section_action"]
     section_id: str | None = Field(default=None, max_length=128)
+    # One section only: regenerate or improve its generated text, expand it from unused evidence, or map and
+    # check statements the author added. Replacing text the author wrote needs replace=True (explicit consent).
+    action: Literal["regenerate", "expand", "improve", "review", "correct"] | None = None
+    replace: bool = False
+    # For action "correct": the excerpt a purpose review flagged; only generated sentences inside it are revised.
+    excerpt: str = Field(default="", max_length=240)
     instructions: str = Field(default="", max_length=900)
     venue: Venue = "article"
     materials: Materials | None = None
@@ -72,7 +80,7 @@ class RunReview(BaseModel):
 class ExportRequest(BaseModel):
     version: int = Field(ge=1)
     venue: Venue = "article"
-    format: Literal["archive", "latex", "bibtex", "pdf", "docx"] = "archive"
+    format: Literal["archive", "latex", "bibtex", "pdf", "docx", "markdown"] = "archive"
     citation_style: Literal["numeric", "none"] = "numeric"
     figures: list[str] = Field(default_factory=list, max_length=8)
     disclosure: str = Field(default="", max_length=600)
@@ -112,7 +120,7 @@ async def lookup(state, owner, project, run):
 def public(job, details=False):
     result = {key: job[key] for key in ("status", "project_version", "cursor", "dispatches", "retry_count",
         "expected_dispatches", "request_limit", "token_limit", "reserved_tokens", "created", "updated")}
-    result.update(id=job["_id"], task=job["request"]["task"], section_id=job["request"].get("section_id"),
+    result.update(id=job["_id"], task=job["request"]["task"], section_id=job["request"].get("section_id"), action=job["request"].get("action"),
                   reason=job.get("reason"), decision=job.get("decision"),
                   retry_at=job.get("ready_at") or job.get("retry_at"), stages=[row["role"] for row in job["stages"]],
                   stage_sections=[row.get("section") for row in job["stages"]],
@@ -170,7 +178,17 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
         if (problem := getattr(app, "studio_model_problem", None)) and problem.startswith("ollama_"):
             raise HTTPException(503, f"Local AI is unavailable ({problem}).")
         raise HTTPException(503, "PaperOrchestra model access is disabled.")
-    if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist"} and not papers:
+    if body.task == "section_action" and not body.action:
+        raise HTTPException(422, "Choose a section action.")
+    if body.task == "section_action" and body.action == "improve":
+        section = next((row for row in record["project"].get("sections", []) if row.get("id") == body.section_id), None)
+        revision = ((section or {}).get("generated") or {}).get("revision") or {}
+        if (section and revision.get("status") == "reverted"
+                and revision.get("bodyHash") == sha256(section.get("body", "").encode()).hexdigest()[:24]):
+            # The last attempt on this exact text could not improve it without losing verified information.
+            raise HTTPException(409, "Improve writing already found no safe improvement for this text. Edit the section "
+                                     "or use Regenerate instead.")
+    if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist", "section_action"} and not papers:
         raise HTTPException(422, "Approve at least one indexed source first.")
     max_tokens = transport.request_capacity if job.get("provider") else CALL_TOKEN_RESERVATION
     if job["expected_dispatches"] > body.request_limit or job["expected_dispatches"] * max_tokens > body.token_limit:
@@ -239,6 +257,26 @@ async def figure(project_id: UUID, run: str, request: Request, user: UserRespons
     return Response(base64.b64decode(data["image_png"]), media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
 
+@router.get("/{project_id}/orchestra/reference-status")
+async def reference_status(project_id: UUID, request: Request, user: UserResponse = Depends(get_current_user)):
+    """Current publication status of each cited source, read from the Library records (no provider or model call). The
+    saved bibliography records the status at writing time; an author may since have re-checked a paper or chosen its
+    edition, and final export already uses the current status."""
+    app, project_id = state(request), str(project_id)
+    project = (await current(app, user.id, project_id))["project"]
+    cited = {row.get("sourceId") for row in project.get("references") or []}
+    sources = [{"id": row["id"], "paperId": row.get("paperId")} for row in project.get("candidates", [])
+               if row["id"] in cited and row.get("paperId")][:100]
+    metadata = await owned_papers(app.paper_repository, user.id, sources)
+    rows = {}
+    for source in sources:
+        identity = (metadata.get(source["paperId"]) or {}).get("publication_identity") or {}
+        rows[source["id"]] = {"paperId": source["paperId"], "status": identity.get("status"),
+                              "reason_code": identity.get("reason_code"),
+                              "verified": identity.get("status") in VERIFIED_IDENTITIES}
+    return {"references": rows}
+
+
 @router.post("/{project_id}/orchestra/export")
 async def export(project_id: UUID, body: ExportRequest, request: Request, user: UserResponse = Depends(get_current_user)):
     check_origin(request)
@@ -259,6 +297,9 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
         if body.format == "docx":
             content = manuscript_docx(project, metadata, figures, body.disclosure, body.citation_style, body.allow_unverified_draft)
             media, filename = "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "manuscript.docx"
+        elif body.format == "markdown":
+            content = manuscript_markdown(project, metadata, body.disclosure, body.citation_style, body.allow_unverified_draft)
+            media, filename = "text/markdown; charset=utf-8", "manuscript.md"
         else:
             files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style,
                                      body.allow_unverified_draft)

@@ -136,6 +136,25 @@ export function askPaper(paperId: string, question: string, conversationId?: str
   }, requestId);
 }
 
+/** One question across two to four papers; every statement stays attributed to its study. */
+export type CompareResult = {
+  question: string;
+  status: string;
+  answer: string | null;
+  papers: { paper_id: string; label: string; document_name: string; passages: number; addressed: boolean }[];
+  sources: { id: string; page_number: number; highlight_text: string; document_name?: string | null }[];
+  claims: { text: string; status: string; reason_code?: string | null; supporting: { source_id: string; quote: string }[] }[];
+  verification_status: string;
+  model_calls: number;
+};
+
+export function comparePapers(paperIds: string[], question: string): Promise<CompareResult> {
+  return researchRequest<CompareResult>("/compare", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paper_ids: paperIds, question }),
+  });
+}
+
 export type RecommendationResult = {
   recommendations: RecommendedQuestion[];
   status: "ready" | "insufficient_evidence";

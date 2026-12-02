@@ -194,9 +194,9 @@ class AgentTests(unittest.TestCase):
         # Main sections, one batched check, then the abstract written from verified text and checked once more.
         # A body section emptied by verification gets one retry (skipped without a call when it has text).
         self.assertEqual([stage["role"] for stage in stages],
-                         ["section", "results", "final_verify", "section", "section", "final_verify"])
+                         ["section", "results", "final_verify", "section", "section", "final_verify", "purpose_review"])
         self.assertEqual((stages[3].get("retry"), stages[3]["estimated_batches"]), (True, 0))
-        self.assertEqual(stages[-2]["section"], "abstract")
+        self.assertEqual(stages[-3]["section"], "abstract")
         self.assertNotIn("verify", [stage["role"] for stage in stages])
 
     def test_standalone_drafts_verify_before_review(self):
@@ -213,9 +213,10 @@ class AgentTests(unittest.TestCase):
         ]
         stages = plan_job("manuscript", sections, None, paper_type="Experimental")
         self.assertEqual([row.get("section") for row in stages],
-                         ["methods", "discussion", None, "discussion", "conclusion", "abstract", None, None])
+                         ["methods", "discussion", None, "discussion", "conclusion", "abstract", None, None, None])
         self.assertEqual([row["role"] for row in stages],
-                         ["author_methods", "section", "final_verify", "section", "section", "section", "final_verify", "references"])
+                         ["author_methods", "section", "final_verify", "section", "section", "section", "final_verify",
+                          "purpose_review", "references"])
         self.assertTrue(stages[3]["retry"])
         review = plan_job("manuscript", sections, None, paper_type="Review")
         self.assertEqual(review[0]["role"], "search_methods")
@@ -324,6 +325,13 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
             properties = data["generationConfig"]["responseJsonSchema"]["properties"]
             if "segments" in properties:
                 return replies(draft(next(texts)))
+            if "issues" in properties:
+                payload = json.loads(data["contents"][0]["parts"][0]["text"])
+                alias, section = next(iter(payload["sections"].items()))
+                # One genuine quote and one invented excerpt: only the quote that is really in the section is kept.
+                return replies({"issues": [
+                    {"section_id": alias, "kind": "off_purpose", "excerpt": section["text"][:40], "action": "rewrite_for_purpose"},
+                    {"section_id": alias, "kind": "repetition", "excerpt": "Text that does not appear anywhere.", "action": "remove_repetition"}]})
             payload = json.loads(data["contents"][0]["parts"][0]["text"])
             return replies({"reviews": [{"claim_id": claim["claim_id"], "status": "supported",
                                          "source_id": claim["passages"][0], "quote": QUOTE} for claim in payload["claims"]]})
@@ -352,10 +360,17 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(claims["intro"]["status"], "Supported")
         self.assertEqual((claims["intro"]["sourceId"], claims["intro"]["passageId"]), ("owned-source", "paper:0:hash"))
         self.assertEqual(project["verification"]["status"], "complete")
-        # Two drafting calls and two batched checks (body, then abstract); no per-section verification.
-        self.assertEqual(transport.generate_content.call_count, 4)
+        # Two drafting calls, two batched checks (body, then abstract) and an advisory purpose review in two bounded
+        # groups (body sections; abstract with the body's opening sentences); no per-section verification.
+        self.assertEqual(transport.generate_content.call_count, 6)
         self.assertEqual(claims["abstract"]["status"], "Supported")
-        self.assertEqual(job["artifacts"][-1]["data"]["batch_count"], 1)
+        self.assertEqual(job["artifacts"][-2]["data"]["batch_count"], 1)
+        review = project["review"]
+        # Each group returned one genuine excerpt and one invented one: only genuine ones are kept, and the abstract's
+        # excerpt is CiteWise's own framing sentence, which is not reviewed as manuscript text.
+        self.assertEqual((review["status"], len(review["issues"]), review["failedSections"]), ("complete", 1, []))
+        self.assertEqual({row["kind"] for row in review["issues"]}, {"off_purpose"})
+        self.assertTrue(all(row["sectionId"] in review["sections"] for row in review["issues"]))
         self.assertEqual(store.finish_step.await_args.kwargs["final_status"], "completed")
 
     async def test_budget_failure_keeps_previous_artifacts(self):
@@ -424,6 +439,37 @@ class EndpointTests(unittest.TestCase):
         app.state.orchestra_runs.create.assert_awaited_once()
 
 
+class RepeatedImproveTests(unittest.TestCase):
+    def test_improve_on_text_it_already_could_not_improve_is_refused_without_a_job(self):
+        from copy import deepcopy
+        from hashlib import sha256
+        body = "Seedling survival was 80 percent in the shaded plots after two seasons."
+        project = deepcopy(PROJECT)
+        project["sections"][1].update(body=body, generated={"state": "verified", "revision": {
+            "status": "reverted", "bodyHash": sha256(body.encode()).hexdigest()[:24]}})
+        record = {"version": 3, "project": project}
+        app = FastAPI()
+        app.include_router(router)
+        target = uuid4()
+        async def find(owner, key):
+            return record if key == str(target) else None
+        app.state.studio_repository = SimpleNamespace(find=find)
+        app.state.paper_repository = SimpleNamespace(find=AsyncMock(return_value=PAPER))
+        app.state.orchestra_runs = SimpleNamespace(create=AsyncMock(side_effect=lambda job: job))
+        app.state.orchestra_transport = SimpleNamespace(name="Ollama", model="deepseek-r1:8b", budget_version="v", request_capacity=1000)
+        app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="owner@example.org", role="user")
+        url = f"/api/v1/studio/projects/{target}/orchestra/runs"
+        request = {"version": 3, "task": "section_action", "action": "improve", "section_id": "intro"}
+        with TestClient(app) as client:
+            refused = client.post(url, json=request)
+            project["sections"][1]["body"] = body + " Mulching also lowered soil temperature."  # the author edited it
+            accepted = client.post(url, json=request)
+        self.assertEqual(refused.status_code, 409)
+        self.assertIn("no safe improvement", refused.json()["detail"])
+        self.assertEqual(accepted.status_code, 202)
+        app.state.orchestra_runs.create.assert_awaited_once()
+
+
 @unittest.skipUnless(os.getenv("ORCHESTRA_TEST_MONGO", "").startswith("mongodb://127.0.0.1:"), "requires isolated loopback MongoDB")
 class MongoRunTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_and_partial_review_preserve_completed_checkpoints(self):
@@ -477,3 +523,83 @@ class MongoRunTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await store.finish_step(final, {"role": "outline"}))
             finally:
                 await client.drop_database(name)
+
+
+class PurposeReviewGroupTests(unittest.IsolatedAsyncioTestCase):
+    def sections(self, count):
+        rows = [{"id": "abs", "title": "Abstract", "body": "Summary sentence one. More."}]
+        rows += [{"id": f"b{index}", "title": f"Theme {index}", "body": f"Body point {index} about the topic. Detail."} for index in range(count)]
+        return rows + [{"id": "con", "title": "Conclusion", "body": "Closing sentence. End."}]
+
+    def test_groups_are_bounded_and_summaries_see_the_body(self):
+        from app.services.orchestra_runs import PURPOSE_GROUP_SECTIONS, purpose_review_groups, purpose_review_payload
+        aliases, payload = purpose_review_payload({"sections": self.sections(9)})
+        groups = purpose_review_groups(aliases, payload)
+        self.assertTrue(all(len(group["sections"]) <= PURPOSE_GROUP_SECTIONS for group in groups))
+        self.assertEqual(sorted(alias for group in groups for alias in group["sections"]), sorted(aliases))
+        summary = groups[-1]
+        self.assertEqual({aliases[alias]["id"] for alias in summary["sections"]}, {"abs", "con"})
+        self.assertEqual(len(summary["body_points"]), 9)
+        self.assertTrue(all("body_points" not in group for group in groups[:-1]))
+
+    async def test_failed_group_is_recorded_not_shown_as_reviewed(self):
+        from app.services import orchestra_runs
+        project = {"sections": self.sections(5)}
+        calls = []
+
+        async def dispatch(store, job, agents, role, group):
+            calls.append(group["group"])
+            if group["group"] == 1:
+                raise WritingProviderError("truncated")
+            alias, section = next(iter(group["sections"].items()))
+            return {"issues": [{"section_id": alias, "kind": "repetition", "excerpt": section["text"][:20], "action": "remove_repetition"}]}
+
+        async def persist(app, job, mutate):
+            return mutate(project)
+        agents = SimpleNamespace(usage={"dispatch_count": 1, "input_tokens": 10, "output_tokens": 5})
+        with patch.object(orchestra_runs, "dispatch", dispatch), patch.object(orchestra_runs, "persist", persist):
+            data, usage = await orchestra_runs.purpose_review(None, {"_id": "run"}, agents, None, project)
+        review = project["review"]
+        self.assertEqual((data["status"], review["status"]), ("partial", "partial"))
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(set(review["failedSections"]).isdisjoint(review["sections"]))
+        self.assertEqual(set(review["failedSections"]) | set(review["sections"]), {row["id"] for row in project["sections"]})
+        self.assertIn("another section", review["issues"][0]["suggestion"])  # worded by CiteWise, not the model
+        self.assertEqual(usage["total_dispatch_count"], 3)
+
+    async def test_budget_stop_marks_the_remaining_sections_not_reviewed(self):
+        from app.services import orchestra_runs
+        project = {"sections": self.sections(5)}
+
+        async def dispatch(store, job, agents, role, group):
+            raise WritingProviderError("budget_exhausted")
+
+        async def persist(app, job, mutate):
+            return mutate(project)
+        with patch.object(orchestra_runs, "dispatch", dispatch), patch.object(orchestra_runs, "persist", persist):
+            data, _ = await orchestra_runs.purpose_review(None, {"_id": "run"}, SimpleNamespace(usage={}), None, project)
+        self.assertEqual((project["review"]["status"], project["review"]["sections"]), ("failed", []))
+        self.assertEqual(len(project["review"]["failedSections"]), 7)
+
+
+class PurposeFindingTests(unittest.TestCase):
+    def test_long_excerpts_are_accepted_and_reduced_to_a_sentence_in_the_section(self):
+        # Measured: the local model quoted whole sentences (185 characters) and whole paragraphs; a schema length cap
+        # discarded the entire group's review. The merge now keeps the first sentence when it is really in the section.
+        from app.services.orchestra_agents import PurposeGroupReview
+        from app.services.orchestra_runs import accepted_purpose_issues
+        sentence = "Cover crops reduced nitrate leaching on sandy soils across three seasons of monitoring in two regions."
+        text = sentence + " " + "Yields of the following crop were unchanged in both regions and in every season studied there. " * 3
+        response = PurposeGroupReview.model_validate({"issues": [
+            {"section_id": "s1", "kind": "repetition", "excerpt": text.strip(), "action": "remove_repetition"},
+            {"section_id": "s1", "kind": "off_purpose", "excerpt": "A sentence that is not in the section at all.", "action": "rewrite_for_purpose"}]}).model_dump()
+        payload = {"sections": {"s1": {"text": text}}}
+        issues = accepted_purpose_issues({"s1": {"id": "d"}}, payload, response)
+        self.assertEqual([(row["excerpt"], row["kind"]) for row in issues], [(sentence, "repetition")])
+
+    def test_suggestion_follows_the_issue_kind(self):
+        from app.services.orchestra_runs import accepted_purpose_issues
+        text = "Simulations projected that doubling tree cover would lower peak temperatures by two degrees in summer."
+        response = {"issues": [{"section_id": "s1", "kind": "simulated_as_observed", "excerpt": text, "action": "remove_repetition"}]}
+        issue, = accepted_purpose_issues({"s1": {"id": "d"}}, {"sections": {"s1": {"text": text}}}, response)
+        self.assertIn("simulation", issue["suggestion"])

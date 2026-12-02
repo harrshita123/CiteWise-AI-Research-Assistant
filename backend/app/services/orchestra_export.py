@@ -31,6 +31,13 @@ _MATH = {**{chr(0x3B1 + index): name for index, name in enumerate(_GREEK) if nam
 _SUPERSCRIPTS = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-"))
 _SUBSCRIPTS = dict(zip("₀₁₂₃₄₅₆₇₈₉", "0123456789"))
 _TEXT_OK = set("–—‘’“”…•€™")
+# Typographic hyphens and spaces common in registry metadata (author names such as "Freak‐Poli"), as plain LaTeX.
+_TYPOGRAPHY = {"\u2010": "-", "\u2011": "-", "\u2012": "--", "\u2009": "\\,", "\u200a": "\\,", "\u202f": "\\,", "\u2007": "~",
+               "\u200b": "", "\u2060": "", "\ufeff": "",
+               # Section-path separator CiteWise writes in evidence locators ("Methods › Data analysis").
+               "\u203a": "\\textgreater{}", "\u2039": "\\textless{}",
+               # Presentation ligatures from PDF text extraction; the letters are the same words.
+               "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl"}
 
 
 def _latex_char(char):
@@ -39,6 +46,8 @@ def _latex_char(char):
     if char in _MATH:
         symbol = _MATH[char]
         return f"$^\\circ$" if char == "°" else f"${symbol}$" if symbol == "-" else f"$\\{symbol}$"
+    if char in _TYPOGRAPHY:
+        return _TYPOGRAPHY[char]
     if char in _SUPERSCRIPTS:
         return f"\\textsuperscript{{{_SUPERSCRIPTS[char]}}}"
     if char in _SUBSCRIPTS:
@@ -46,7 +55,9 @@ def _latex_char(char):
     code = ord(char)
     if code < 0x250 or char in _TEXT_OK or 0xE000 <= code <= 0xF8FF:
         return char
-    return f"[U+{code:04X}]"  # visible marker instead of a failed compile; the source text is unchanged elsewhere
+    # Visible marker instead of a failed compile; the source text is unchanged elsewhere. The brackets are braced:
+    # a marker opening a table row would otherwise follow "\\" and be read as its optional spacing argument.
+    return f"{{[}}U+{code:04X}{{]}}"
 
 
 def escape(value):
@@ -98,7 +109,7 @@ def draft_notice(project, unverified_references=()):
         parts.append(f"final evidence verification is incomplete ({count} statement{'s' if count != 1 else ''} not verified)")
     if unverified_references:
         parts.append("publication metadata is unverified for: " + "; ".join(row["title"][:120] for row in unverified_references))
-    return ("DRAFT — " + " and ".join(parts) + ". Review before submission.") if parts else ""
+    return ("DRAFT: " + " and ".join(parts) + ". Review before submission.") if parts else ""
 
 
 class UnverifiedReferences(WritingProviderError):
@@ -309,3 +320,36 @@ def archive(files):
         for name, content in files.items():
             package.writestr(name, content)
     return target.getvalue()
+
+
+def manuscript_markdown(project, paper_meta, disclosure="", citation_style="numeric", allow_unverified=False):
+    """Markdown from the saved project through the same citation, reference and draft rules as the other formats:
+    claim-level citations from stored mappings, numbered by first use, unverified publications blocked from a final
+    export, and the draft notice when verification or publication details are incomplete."""
+    from .manuscript_plan import reference_entry
+    cited = with_claim_citations(project)
+    records = reference_records(cited, paper_meta, allow_unverified)
+    notice = draft_notice(project, unverified_records(records))
+    cell = lambda value: str(value).replace("|", "\\|").replace("\n", " ")
+    lines = [f"# {project.get('title') or project['topic']}", ""]
+    if notice:
+        lines += [f"> {notice}", ""]
+    tables, place = accepted_tables(cited), table_placement(cited)
+    for index, section in enumerate(cited["sections"]):
+        if section["title"].strip().casefold() not in {"references", "bibliography"}:
+            value = _CITATION.sub(lambda match: "" if citation_style == "none" else f"[{records[match[1]][0]}]", section["body"])
+            value = value.replace(" .", ".") if citation_style == "none" else value
+            lines += [f"## {section['title']}", "", value.strip(), ""]
+        if index == place:
+            for number, table in enumerate(tables, 1):
+                lines += [f"**Table {number}. {table['title']}**" + (f" {table['caption']}" if table["caption"] else ""), "",
+                          "| " + " | ".join(cell(value) for value in table["columns"]) + " |",
+                          "| " + " | ".join("---" for _ in table["columns"]) + " |",
+                          *("| " + " | ".join(cell(value) for value in row) + " |" for row in table["rows"]), ""]
+    if disclosure:
+        lines += ["## AI assistance disclosure", "", disclosure.strip(), ""]
+    if records:
+        lines += ["## References", ""]
+        lines += [f"[{number}] " + reference_entry(identity) + (" (publication metadata not yet verified)" if identity.get("unverified") else "")
+                  for number, identity in records.values()]
+    return ("\n".join(lines).strip() + "\n").encode()

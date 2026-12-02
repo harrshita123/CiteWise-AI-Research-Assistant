@@ -1,0 +1,525 @@
+{
+ "set": "urban_v10",
+ "role": "development (rules designed on it)",
+ "reviewer": "Claude (AI reviewer), reading each claim against its full cited passage; not a domain expert",
+ "labels": [
+  "Supported",
+  "Partially supported",
+  "Unsupported"
+ ],
+ "items": [
+  {
+   "claim": "Urban green spaces are considered an appropriate way to reduce urban heat island effects and provide comfort to the nearby occupants.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The effectiveness of green spaces in mitigating UHI is influenced by factors such as the size, type, and distribution of vegetation, as well as the overall green coverage in urban areas.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces are also able to influence the surrounding area, and this phenomenon is called the urban green space cooling effect.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "There has been considerable work done in recent years exploring the value of urban green space for health and wellbeing.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces provide environmental benefits through their effects on negating urban heat, offsetting greenhouse gas emissions, and attenuating storm water.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Heat-related emergencies disproportionately affect marginalized communities and vulnerable populations such as outdoor workers, older residents, individuals experiencing homelessness and those with pre-existing medical conditions.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces are viewed as essential for urban living, particularly in the context of climate change.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "passage does not say green spaces are essential or mention climate change"
+  },
+  {
+   "claim": "The cooling effect of urban green spaces is a major factor for urban designers and planners in dealing with urban heat island.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "source says 'can play a major role'; claim drops the hedge"
+  },
+  {
+   "claim": "Natural ecosystems within cities offer a practical climate adaptation technique to partially ameliorate the intensifying UHI effect.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces are recognized as a viable strategy to reduce urban heat island effects and enhance comfort for nearby residents.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "evidence_mapping_corrected",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "source reviews the ability; claim says 'recognized as viable'"
+  },
+  {
+   "claim": "Studies indicate that neighborhoods with abundant green coverage experience lower temperatures, resulting in reduced energy consumption for cooling and lower heat-related mortality rates, particularly during heatwaves.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A systematic review suggests that urban greening may counteract the urban heat island effect by providing environmental benefits, thereby reducing energy costs for cooling buildings.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'A systematic review suggests ... may' splices a crime-related hedge onto the UHI sentence"
+  },
+  {
+   "claim": "The cooling effect of urban green spaces has been the subject of many research works published in the past ten years, employing various methodologies and scales.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Systematic reviews and meta-analyses have shown that a higher proportion of residential green is associated with reduced risk of mortality from cardiovascular disease.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "No impact of green infrastructure on lung cancer was found in the existing studies.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Supported",
+   "reviewer_note": "the passage states no impact on lung cancer was found; under-graded"
+  },
+  {
+   "claim": "The effectiveness of green spaces in reducing heat-related health outcomes is influenced by factors such as the size, type, and distribution of green spaces.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "evidence_mapping_corrected",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "source is about mitigating UHI; claim changes the outcome to heat-related health outcomes"
+  },
+  {
+   "claim": "Urban green spaces provide environmental benefits by counteracting the urban heat island effect, thereby reducing energy costs for cooling buildings.",
+   "section": "Cooling Mechanisms of Green Spaces",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A blunderbuss approach to development of urban green spaces may not translate into the desired health outcomes.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The highest cooling effect distance and intensity are observed for large urban parks exceeding 10 hectares.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Strategic placement of green spaces, considering natural elements and climate characteristics, is crucial for maximizing cooling benefits.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'crucial'/strategic placement is an inference"
+  },
+  {
+   "claim": "Several studies have demonstrated that urban areas with limited vegetation and high impervious surfaces experience greater temperature extremes.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "This heightened thermal discomfort and environmental stress are linked to increased heat-related health risks and energy demand.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "chains two separate sentences into a causal link"
+  },
+  {
+   "claim": "The UHI effect is closely associated with increased thermal discomfort, higher energy consumption for cooling, and elevated environmental stress.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "All studies concluded that existing greenery and potential additional tree cover contribute towards a substantial decrease of heat-related morbidity.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "However, the research methodologies and formats of reported results are completely different, not compatible, and cannot be compared.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces investment offers healthcare savings and environmental gains, necessitating a shift in perception towards viewing them as essential for urban living.",
+   "section": "Health Impact Assessment",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces, such as parks, green roofs, street trees, and community gardens, are identified as key components for mitigating urban heat island effects through processes like shade provision, evapotranspiration, and albedo modification.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The effectiveness of green spaces in reducing ambient temperatures is documented, with studies suggesting that well-maintained urban green infrastructure can lower local temperatures, thereby potentially decreasing heat-related health issues.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Research indicates that urban green spaces contribute to improved air quality by absorbing pollutants and CO2, which may indirectly support public health by reducing exposure to harmful air quality conditions.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A review emphasizes that urban green spaces are valuable for promoting health-promoting activities, including physical exercise and rest, which can enhance overall wellbeing and resilience to environmental stressors.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds 'resilience to environmental stressors'"
+  },
+  {
+   "claim": "The systematic review highlights the importance of strategic placement and maintenance of green spaces to maximize their cooling effects and health benefits, noting that large urban parks exceeding ten hectares show significant impacts.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces are viewed as a public good due to their multifaceted environmental services, including storm water attenuation and biodiversity preservation, which collectively contribute to mitigating heat-related health risks.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds 'mitigating heat-related health risks'"
+  },
+  {
+   "claim": "The review underscores that equitable access to well-maintained urban green spaces is crucial for addressing climate-related health disparities, as advocated by health and medical communities.",
+   "section": "Comparative Analysis",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Many studies found associations between health indicators and urban green space that were null or not statistically significant.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Grey literature, including government and NGO publications, was also consulted to ensure a comprehensive perspective on real-world challenges and innovations.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "As heat waves persist, studies suggest that integrating health and sustainability in urban planning is paramount, with health and medical communities playing an active role in advocating for equitable access.",
+   "section": "Research Gaps and Future Directions",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The weaknesses of the evidence base to date highlight the need for more rigorous scientific research to determine whether altering the built environment will result in increased levels of physical activity and decreased obesity rates.",
+   "section": "Research Gaps and Future Directions",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "revised_from_evidence",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Low income and minority areas are denied access to aesthetically attractive and functional green spaces, which may worsen health differences and limit the public health returns on exposure to nature.",
+   "section": "Research Gaps and Future Directions",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces are recognized as effective interventions for mitigating the urban heat island effect, primarily through their cooling mechanisms. These mechanisms include shading, evapotranspiration, and reduced surface albedo, which collectively help lower ambient temperatures in urban areas. Studies have shown that the implementation of green spaces can significantly reduce the intensity of the urban heat island, thereby improving urban climate conditions.",
+   "section": "Urban Heat Island Effect",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "cited extract is article front matter; no mechanism or 'significantly reduce' statement"
+  },
+  {
+   "claim": "Urban green spaces contribute to ecosystem balance by providing habitats for plant and animal species, thereby supporting biodiversity in cities. This ecological function is linked to their role in climate regulation, as they help capture carbon and manage stormwater runoff. These benefits are essential for creating sustainable urban environments that can withstand climate change impacts.",
+   "section": "Urban Heat Island Effect",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Supported",
+   "reviewer_note": "habitats, biodiversity, carbon, stormwater and climate resistance are all in the passage; under-graded"
+  },
+  {
+   "claim": "Urban green spaces demonstrate significant cooling effects through mechanisms such as shade provision, evapotranspiration, and reduced surface albedo, thereby mitigating urban heat island effects as evidenced by studies on green roofs, parks, street vegetation, and community gardens.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "cited extract is front matter; mechanisms not stated"
+  },
+  {
+   "claim": "The relationship between green space access and heat-related morbidity is complex, with some studies suggesting that proximity to green spaces may reduce heat-related mortality rates, while others indicate null or non-significant associations.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "cited extract describes study scope, not mixed findings"
+  },
+  {
+   "claim": "Factors such as green space size, type, and distribution significantly influence the magnitude of cooling effects and subsequent health outcomes, with larger spaces and specific configurations showing greater benefits.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds 'and subsequent health outcomes ... greater benefits'"
+  },
+  {
+   "claim": "A systematic review of twenty-nine articles quantifies the mitigation potential of increased tree cover during both daytime and nighttime conditions, potentially reducing heat-related mortality by a certain percentage.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "source states an aim to quantify; claim says it quantifies 'by a certain percentage'"
+  },
+  {
+   "claim": "The evidence base highlights the need for more rigorous research to determine the causal relationship between green space interventions and changes in physical activity levels and obesity rates.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Moreover, studies emphasize the importance of equitable access to green spaces, as disparities in availability may exacerbate existing health inequalities.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "quote is about advocacy, not that disparities exacerbate inequalities"
+  },
+  {
+   "claim": "The findings suggest that integrating health considerations into urban planning strategies could yield substantial healthcare savings and environmental benefits, particularly in the context of increasing heat waves.",
+   "section": "Discussion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Urban green spaces, including parks, green roofs, street trees, vertical greenery systems, and community gardens, are considered an appropriate way to reduce urban heat island effects and provide comfort to urban residents during extreme heat events, as indicated in the systematic review.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds list of green-space types and 'extreme heat events'"
+  },
+  {
+   "claim": "The literature reviewed suggests that neighborhoods with abundant green coverage experience lower temperatures, leading to reduced energy consumption for cooling and lower heat-related mortality rates, particularly during heatwaves.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Furthermore, a blunderbuss approach to developing urban green spaces may not translate into the desired health outcomes, emphasizing the importance of targeted interventions.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "As heat waves persist, integrating health and sustainability in urban planning is paramount, which aligns with the findings that urban green spaces can offer refuge during extreme heat events.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first clause comes from a different source than the one cited"
+  },
+  {
+   "claim": "Urban green spaces are spaces that allow for health-promoting activities, such as physical activity or rest and relaxation, to take place.",
+   "section": "Abstract",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A review of earlier trials emphasizes the importance of green space design in mitigating the urban heat island effect. These studies suggest that urban green spaces, when properly planned and integrated into the urban fabric, can effectively counteract the urban heat island phenomenon. This includes not only temperature regulation but also improved air quality and stormwater management, which further contribute to urban environmental health.",
+   "section": "Urban Heat Island Effect",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "correct removal"
+  },
+  {
+   "claim": "The cooling mechanisms of green spaces are well-documented in the literature. For example, evapotranspiration from plants releases moisture into the air, which evaporates and cools the surrounding environment. Shade from trees and buildings reduces the absorption of solar radiation, leading to lower surface temperatures. These processes are critical in urban settings where heat accumulation is a significant concern.",
+   "section": "Urban Heat Island Effect",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "correct removal"
+  },
+  {
+   "claim": "The relationship between green space access and heat-related morbidity has been explored in multiple studies. These studies found that individuals living in areas with greater green space availability are less likely to experience heat-related health issues. The findings suggest that green spaces act as a buffer against high temperatures, reducing the physiological stress associated with heat exposure.",
+   "section": "Urban Heat Island Effect",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "correct removal"
+  },
+  {
+   "claim": "This cooling capacity is most pronounced for large urban parks exceeding 10 hectares, with studies indicating that the highest cooling effect occurs within a certain distance from these spaces, particularly during heatwaves.",
+   "section": "Discussion",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "correct for the cited passage; the 10 ha finding exists in another indexed passage (mapping, not verifier)"
+  },
+  {
+   "claim": "The cooling effect of urban green spaces is particularly pronounced in large parks exceeding 10 hectares, as these spaces can create substantial temperature reductions at a distance. This reduction is crucial during periods of extensive heat, contributing to lower ambient temperatures and potentially decreasing heat-related morbidity. The strategic placement of green spaces is therefore a key factor in maximizing their cooling benefits.",
+   "section": "Urban Heat Island Effect",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "correct for the cited passage; the 10 ha finding exists in another indexed passage (mapping, not verifier)"
+  }
+ ]
+}

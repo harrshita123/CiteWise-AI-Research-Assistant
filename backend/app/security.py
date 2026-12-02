@@ -1,9 +1,10 @@
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Response, status
 from google.auth import exceptions as google_auth_exceptions
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
@@ -64,23 +65,43 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return password_hash.verify(password, stored_hash)
 
 
-def create_session_token(user_id: str, settings: Settings) -> str:
-    issued_at = datetime.now(timezone.utc)
-    expires_at = issued_at + timedelta(minutes=settings.session_duration_minutes)
-
-    return jwt.encode(
-        {
-            "sub": user_id,
-            "type": "session",
-            "iat": issued_at,
-            "exp": expires_at,
-        },
-        settings.session_signing_secret,
-        algorithm="HS256",
-    )
+# Sliding sessions: each cookie lasts `session_duration_minutes` and is reissued while the person is actively using
+# CiteWise (the browser marks such requests with ACTIVITY_HEADER; background polling does not). A session never outlives
+# `session_max_hours` after sign-in (the `auth_time` claim), and a server-side record lets sign-out revoke it.
+ACTIVITY_HEADER = "X-CiteWise-Activity"
+SESSION_REFRESH_AFTER = timedelta(minutes=5)
 
 
-def read_session_subject(token: str, settings: Settings) -> str:
+@dataclass(frozen=True)
+class SessionClaims:
+    subject: str
+    session_id: str | None  # None only for cookies issued before server-side sessions existed
+    auth_time: datetime
+    issued_at: datetime
+    expires_at: datetime
+
+
+def session_limit(auth_time: datetime, settings: Settings) -> datetime:
+    return auth_time + timedelta(hours=settings.session_max_hours)
+
+
+def create_session_token(user_id: str, settings: Settings, *, session_id: str | None = None,
+                         auth_time: datetime | None = None, now: datetime | None = None) -> str:
+    issued_at = now or datetime.now(timezone.utc)
+    auth_time = auth_time or issued_at
+    expires_at = min(issued_at + timedelta(minutes=settings.session_duration_minutes), session_limit(auth_time, settings))
+    claims = {"sub": user_id, "type": "session", "iat": issued_at, "exp": expires_at,
+              "auth_time": int(auth_time.timestamp())}
+    if session_id:
+        claims["sid"] = session_id
+    return jwt.encode(claims, settings.session_signing_secret, algorithm="HS256")
+
+
+def _invalid(detail: str = "Your session is invalid.") -> HTTPException:
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+
+
+def read_session(token: str, settings: Settings, now: datetime | None = None) -> SessionClaims:
     try:
         payload = jwt.decode(
             token,
@@ -89,22 +110,69 @@ def read_session_subject(token: str, settings: Settings) -> str:
             options={"require": ["sub", "exp", "iat"]},
         )
     except InvalidTokenError as error:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Your session is invalid or has expired.",
-        ) from error
+        raise _invalid("Your session is invalid or has expired.") from error
 
     if payload.get("type") != "session":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Your session is invalid.",
-        )
+        raise _invalid()
 
     subject = payload.get("sub")
     if not isinstance(subject, str) or not subject:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Your session is invalid.",
-        )
+        raise _invalid()
+    session_id = payload.get("sid")
+    if session_id is not None and (not isinstance(session_id, str) or not session_id):
+        raise _invalid()
+    issued_at = datetime.fromtimestamp(payload["iat"], timezone.utc)
+    auth_value = payload.get("auth_time", payload["iat"])
+    if not isinstance(auth_value, (int, float)) or isinstance(auth_value, bool):
+        raise _invalid()
+    auth_time = datetime.fromtimestamp(auth_value, timezone.utc)
+    if auth_time > issued_at or (now or datetime.now(timezone.utc)) >= session_limit(auth_time, settings):
+        raise _invalid("Your session has reached its maximum length. Please sign in again.")
+    return SessionClaims(subject, session_id, auth_time, issued_at, datetime.fromtimestamp(payload["exp"], timezone.utc))
 
-    return subject
+
+def read_session_subject(token: str, settings: Settings) -> str:
+    return read_session(token, settings).subject
+
+
+def refreshed_session_token(claims: SessionClaims, settings: Settings, now: datetime | None = None) -> str | None:
+    """A new cookie value when an active person's session is due for renewal, else None.
+
+    Only server-side sessions slide; nothing is extended past the absolute limit."""
+    now = now or datetime.now(timezone.utc)
+    if not claims.session_id or now - claims.issued_at < SESSION_REFRESH_AFTER:
+        return None
+    if claims.expires_at >= session_limit(claims.auth_time, settings):
+        return None
+    return create_session_token(claims.subject, settings, session_id=claims.session_id, auth_time=claims.auth_time, now=now)
+
+
+def session_cookie_header(token: str, settings: Settings, now: datetime | None = None) -> tuple[bytes, bytes]:
+    """The Set-Cookie header for a session token, with the same attributes as sign-in uses."""
+    expires = datetime.fromtimestamp(jwt.decode(token, options={"verify_signature": False})["exp"], timezone.utc)
+    max_age = max(0, int((expires - (now or datetime.now(timezone.utc))).total_seconds()))
+    response = Response()
+    response.set_cookie(key=settings.session_cookie_name, value=token, httponly=True, secure=settings.session_cookie_secure,
+                        samesite="lax", max_age=max_age, path="/")
+    return next((name, value) for name, value in response.raw_headers if name == b"set-cookie")
+
+
+class SessionRefresh:
+    """Adds the renewed session cookie chosen during authentication to the outgoing response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def with_cookie(message):
+            if message["type"] == "http.response.start" and message["status"] < 500:
+                header = scope.get("state", {}).get("session_cookie")
+                if header:
+                    message = {**message, "headers": [*message.get("headers", []), header]}
+            await send(message)
+
+        await self.app(scope, receive, with_cookie)

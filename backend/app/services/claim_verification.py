@@ -120,6 +120,9 @@ def _verbatim(quote: ClaimQuote, evidence: dict[str, Evidence]) -> bool:
         pieces = re.split(f"({_SCRIPT.pattern})", text)
         normalized = "".join(piece if index % 2 else unicodedata.normalize("NFKC", piece)
                              for index, piece in enumerate(pieces))
+        # PDF line-break hyphenation ("condi- tion") and the joined word in a quote must compare equal; both sides
+        # are joined the same way, so a real compound ("self-reported") still matches itself.
+        normalized = re.sub(r"([^\W\d_])-\s*([^\W\d_])", r"\1\2", normalized)
         return " ".join(re.findall(rf"{_NOTATION.pattern}|(?<!\w)-?\d[\d,]*(?:\.\d+)?|[^\W\d_]+|[%<>≤≥=±×^]",
                                    normalized.casefold().replace("−", "-")))
     source_text = f" {normalize(source.text)} "
@@ -391,6 +394,44 @@ def _relevant_partial_support(claim: str, support: list[ClaimQuote]) -> bool:
                and not (decreasing if wanted_down else increasing).search(part) for part in passages):
             return False
     return True
+
+
+_HEDGE = re.compile(r"\b(?:may|might|could|possibl[ey]|potential(?:ly)?|suggest(?:s|ed|ing)?|appear(?:s|ed)? to|likely|"
+                    r"preliminary|associated with|associations?|correlat\w*|linked (?:to|with)|tend(?:s|ed)? to|"
+                    r"hypothes\w*|plausibl[ey]|indicat(?:e|es|ed) that)\b", re.I)
+_DEFINITIVE = re.compile(r"\b(?:caus(?:e[ds]?|ing)|lead(?:s)? to|led to|results? in|resulted in|improv(?:es|ed)|"
+                         r"reduc(?:es|ed)|increas(?:es|ed)|decreas(?:es|ed)|prevent(?:s|ed)|determin(?:es|ed)|"
+                         r"ensur(?:es|ed)|prov(?:es|ed|en)|eliminat(?:es|ed)|cuts?|lower(?:s|ed)|rais(?:es|ed)|boost(?:s|ed)|"
+                         r"protect(?:s|ed)|enhanc(?:es|ed)|worsen(?:s|ed))\b", re.I)
+
+
+def certainty_overstated(claim: str, quotes: list[str]) -> bool:
+    """True when a claim states an effect outright while every supporting quote states it only tentatively.
+
+    "X reduces Y" from "X may reduce Y" or "X was associated with lower Y" turns a hedged or correlational
+    report into an established effect. Used by the manuscript writer's verification; the claim keeps partial
+    support so the author sees the softened certainty instead of losing the statement.
+    """
+    if not quotes or _HEDGE.search(claim) or not _DEFINITIVE.search(claim):
+        return False
+    for quote in quotes:
+        if not _HEDGE.search(quote):
+            return False
+        for match in _DEFINITIVE.finditer(quote):
+            before = quote[max(0, match.start() - 30):match.start()]
+            if not _HEDGE.search(before):
+                return False  # The quote also states the effect without a hedge.
+    return True
+
+
+_ABSOLUTE = re.compile(r"\b(?:all|every|always|never|any|entirely|completely|universally|eliminat(?:es|ed|e)|cures?|cured|"
+                       r"guarantees?|proves?|proven|doubles?|main cause|sole|only cause)\b", re.I)
+
+
+def overgeneralized(claim: str, quotes: list[str]) -> bool:
+    """True when a claim uses absolute scope or effect wording that none of its supporting quotes uses."""
+    quoted = " ".join(quotes).casefold()
+    return any(match.group(0).casefold() not in quoted for match in _ABSOLUTE.finditer(claim))
 
 
 def has_proposition_overlap(claim: str, quotes: list[str]) -> bool:

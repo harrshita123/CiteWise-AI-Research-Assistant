@@ -33,7 +33,15 @@ export type Paper = {
     evidence?: { authors_matched?: string[] };
     source?: string;
     source_url?: string | null;
+    reason_code?: string | null;
+    editions?: PublicationEdition[];
+    selected_edition?: string;
   }) | null;
+};
+
+/** One academic record that matched the PDF's title and authors when several editions match. */
+export type PublicationEdition = AcademicMetadata & {
+  key: string; status: string; publication_type?: string; source?: string; source_url?: string | null;
 };
 
 export type PaperDetail = {
@@ -102,6 +110,11 @@ export function deletePaper(id: string) {
 
 export function retryPublicationVerification(id: string) {
   return request<{status: string}>(`/${encodeURIComponent(id)}/verification/retry`, { method: "POST" });
+}
+
+export function choosePublicationEdition(id: string, key: string) {
+  return request<{ publication_identity: NonNullable<Paper["publication_identity"]> }>(
+    `/${encodeURIComponent(id)}/verification/edition`, { method: "POST", body: JSON.stringify({ key }) });
 }
 
 export type PaperStructure = {

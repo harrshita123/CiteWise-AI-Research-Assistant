@@ -146,7 +146,7 @@ function QualityDetails({ detail, priority }: { detail: QualityDetail; priority:
       <li key={metric.id}><strong>{words(metric.id)}</strong> · {words(metric.status)} · {percent(metric.score)}
         {metric.denominator ? ` (${metric.numerator}/${metric.denominator})` : ""} · {words(metric.reason)}</li>)}</ul>
     {!!detail.requirements?.length && <><h4>Question requirements</h4><ul>{detail.requirements.map(part =>
-      <li key={`${part.subject}/${part.dimension}`}>{[part.subject, part.dimension].filter(Boolean).join(" · ")} — {part.addressed ? "Addressed" : "Missing"}</li>)}</ul></>}
+      <li key={`${part.subject}/${part.dimension}`}>{[part.subject, part.dimension].filter(Boolean).join(" · ")}: {part.addressed ? "Addressed" : "Missing"}</li>)}</ul></>}
     {!!detail.claims?.length && <><h4>Claims and evidence</h4><ul>{detail.claims.map(claim =>
       <li key={claim.claim_id}><strong>{words(claim.status)}</strong> · {words(claim.section)} · {claim.text}
         <p>{claim.attached_ids.length ? `Draft cites ${claim.attached_ids.join(", ")}` : "No citation attached to this draft claim"}

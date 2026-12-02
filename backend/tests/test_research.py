@@ -312,6 +312,106 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual([call.kwargs["json"]["model"] for call in transport.call_args_list],
                          [FAST_MODEL, VERIFICATION_MODEL, FAST_MODEL, VERIFICATION_MODEL])
 
+    def test_verified_answer_survives_a_restart_through_the_persistent_cache(self):
+        from app.routers import research as research_module
+
+        class StoredAnswers:  # the parts of an async MongoDB collection the cache uses
+            def __init__(self):
+                self.rows = {}
+
+            async def create_index(self, *args, **kwargs):
+                return "expires_1"
+
+            async def find_one(self, query):
+                row = self.rows.get(query["_id"])
+                return row if row and row["owner_id"] == query["owner_id"] and row["expires"] > query["expires"]["$gt"] else None
+
+            async def replace_one(self, query, document, upsert=False):
+                self.rows[query["_id"]] = document
+
+        stored = StoredAnswers()
+        self.client.app.state.answer_cache = stored
+        self.client.app.state.answer_provider = OpenRouterAnswerProvider("key", ModelRouter())
+        passage = "The Alpha measurement was eight units."
+        self.client.app.state.ingestion_service.vectors.save("alice", "paper-1",
+            [TextChunk(0, 1, passage, "hash-measurement")], [[1.0, 0.0]])
+        source_id = "c0-hash-measure"
+        paper = {"status": "ready", "filename": "paper.pdf", "file_hash": "digest",
+                 "updated_at": "v1", "embedding_model": "fixture", "chunk_count": 2}
+        values = [
+            {"status": "answered", "text": f"The Alpha measurement was eight units [{source_id}].", "evidence_ids": [source_id]},
+            {"claims": [{"claim_id": "claim-1", "status": "supported", "supporting": [{"source_id": source_id, "quote": passage}],
+                         "opposing": [], "explanation": "Direct observation.", "question_fit": "direct",
+                         "evidence_use": "establishes_claim", "unsupported_source_ids": [], "scope_preserved": True}],
+             "requirements": [{"requirement": "Identify the result", "addressed_by": ["claim-1"]}]},
+        ]
+        responses = []
+        for value in values * 2:
+            reply = Mock(status_code=200)
+            reply.json.return_value = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(value)}}]}
+            responses.append(reply)
+        payload = {"paper_id": "paper-1", "question": "What was the Alpha measurement?"}
+        with patch.object(self.client.app.state.paper_repository, "find", return_value=paper) as find, \
+                patch("app.providers.openrouter_answers.requests.post", side_effect=responses) as transport:
+            first = self.client.post("/api/v1/research/ask", json=payload)
+            self.assertEqual(first.json()["verification_status"], "verified")
+            self.assertEqual(len(stored.rows), 1)
+            research_module._verified_answer_cache.clear()  # a backend restart empties the in-memory cache
+            again = self.client.post("/api/v1/research/ask", json=payload).json()
+            self.assertEqual(transport.call_count, 2)  # served from the stored verified answer: no model call
+            self.assertTrue(again["search_trace"]["answer_cache_hit"])
+            self.assertEqual(again["answer"], first.json()["answer"])
+            self.assertEqual(again["claims"], first.json()["claims"])
+            research_module._verified_answer_cache.clear()
+            find.return_value = {**paper, "updated_at": "v2"}  # a re-indexed paper never reuses an old answer
+            self.assertEqual(self.client.post("/api/v1/research/ask", json=payload).json()["search_trace"]["openrouter_dispatched"], 2)
+        self.client.app.state.answer_cache = None
+
+    def test_starter_questions_survive_a_restart_without_regeneration(self):
+        from app.services.question_recommendations import QuestionRecommendationService
+
+        class Stored:
+            def __init__(self):
+                self.rows = {}
+
+            async def create_index(self, *args, **kwargs):
+                return "expires_1"
+
+            async def find_one(self, query):
+                row = self.rows.get(query["_id"])
+                return row if row and row["expires"] > query["expires"]["$gt"] else None
+
+            async def update_one(self, query, update, upsert=False):
+                self.rows[query["_id"]] = update["$set"]
+
+        stored = Stored()
+        self.client.app.state.answer_cache = stored
+        vectors = self.client.app.state.ingestion_service.vectors
+        vectors.save("alice", "paper-1", [
+            TextChunk(0, 1, "The Alpha trial enrolled 120 adults with chronic insomnia across four clinics.", "h-a"),
+            TextChunk(1, 2, "Cognitive behavioural therapy reduced sleep onset latency by 19 minutes at twelve weeks.", "h-b"),
+            TextChunk(2, 3, "Adherence fell to 61 percent among participants working night shifts.", "h-c")], [[1.0, 0.0]] * 3)
+        paper = {"status": "ready", "filename": "paper.pdf", "file_hash": "digest", "updated_at": "v1",
+                 "embedding_model": "fixture", "embedding_dimensions": 2, "chunk_count": 3}
+        url = "/api/v1/research/papers/paper-1/recommendations?local_only=true"
+        try:
+            with patch.object(self.client.app.state.paper_repository, "find", return_value=paper):
+                first = self.client.get(url)
+                self.assertEqual(first.status_code, 200, first.text)
+                self.assertTrue(first.json()["recommendations"])
+                self.assertEqual(len(stored.rows), 1)
+                QuestionRecommendationService._cache.clear()  # a backend restart empties the in-memory cache
+                with patch.object(QuestionRecommendationService, "starter", side_effect=AssertionError("regenerated")):
+                    again = self.client.get(url)
+                self.assertEqual(again.json(), first.json())
+                QuestionRecommendationService._cache.clear()
+                with patch.object(self.client.app.state.paper_repository, "find", return_value={**paper, "updated_at": "v2"}), \
+                        patch.object(QuestionRecommendationService, "starter", return_value=[]) as regenerated:
+                    self.client.get(url)  # a re-indexed paper gets new suggestions
+                self.assertEqual(regenerated.call_count, 1)
+        finally:
+            self.client.app.state.answer_cache = None
+
     @requires_sample_pdf
 
     def test_public_pdf_concurrent_verified_answers_and_automatic_suggestions(self):
@@ -400,6 +500,58 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(response.json()["search_trace"]["openrouter_dispatched"], 0)
         self.assertIn("External research is disabled", response.json()["answer"])
         transport.assert_not_called()
+
+    def test_quotes_match_across_pdf_line_break_hyphenation(self):
+        from app.routers.research import _quote_tokens
+        source = _quote_tokens("both groups had approximately an extra 28 and 24 min- utes/week of MVPA in bouts")
+        self.assertIn(_quote_tokens("approximately an extra 28 and 24 minutes/week of MVPA"), source)
+        self.assertIn(_quote_tokens("24 min- utes/week"), source)  # the printed form still matches
+        self.assertEqual(_quote_tokens("a well-known 10-year study"), "a well known 10 year study")  # ordinary hyphens unchanged
+
+    def test_an_inexact_quote_does_not_discard_exact_quotes(self):
+        # Measured: one paraphrased quote among three exact ones rejected the whole assessment.
+        from app.routers.research import _validate_assessment
+        text = "In 60-75-year-olds at 4 years, the nurse-supported group spent about 33 minutes per week more in bouts."
+        sources = {"c1-a": AnswerSource(id="c1-a", chunk_index=1, page_number=3, content_hash="a", highlight_text="", text=text)}
+        assessment = EvidenceAssessment("sufficient", ["c1-a"], supporting_quotes=[
+            EvidenceQuote("c1-a", "the nurse-supported group spent about 33 minutes per week more in bouts"),
+            EvidenceQuote("c1-a", "nurse support added roughly half an hour weekly")])
+        review = _validate_assessment(assessment, "How many more minutes per week did the nurse group spend in bouts at 4 years?", sources)
+        self.assertIsNotNone(review)
+        self.assertEqual([row["quote"] for row in review.quotes], ["the nurse-supported group spent about 33 minutes per week more in bouts"])
+
+    def test_partial_pdf_evidence_with_external_off_answers_extractively_without_new_claims(self):
+        # Measured with the local provider: generating an answer on this path asserted a fact the evidence lacked
+        # ("The study measured sleep duration."). The reply now states only the validated exact quotes and what
+        # they leave open, so a passage that contains the answer is not just pointed at.
+        passage = ChunkResponse(chunk_index=2, page_number=3, content_hash="partialhash",
+            text="In older adults followed up at four years, the nurse-supported group spent about 33 minutes per week more in bouts.")
+        source_id = "c2-partialhash"
+        quote = "the nurse-supported group spent about 33 minutes per week more in bouts"
+
+        class Provider:
+            def assess(self, question, evidence):
+                return EvidenceAssessment("partial", [source_id], "The postal group's result is not stated.",
+                                          supporting_quotes=[EvidenceQuote(source_id, quote)])
+
+            def generate(self, question, evidence, simple=False):
+                raise AssertionError("no answer is generated on this path")
+
+        self.client.app.state.answer_provider = Provider()
+        self.client.app.state.external_search = Mock()
+        with patch("app.routers.research._retrieve", return_value=[passage]):
+            response = self.client.post("/api/v1/research/ask", json={
+                "paper_id": "paper-1", "question": "How did the nurse-supported and postal groups differ at four years?",
+                "allow_external": False})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["status"], "partially_supported")
+        self.assertIn(f"The PDF reports: \u201c{quote}\u201d [{source_id}].", result["answer"])
+        self.assertIn("The postal group's result is not stated", result["answer"])
+        self.assertIn("External research is disabled", result["answer"])
+        self.assertEqual([row["page_number"] for row in result["sources"]], [3])
+        self.assertEqual(result["claims"], [])
+        self.client.app.state.external_search.search.assert_not_called()
 
     def test_retrieval_cache_requires_same_owner_and_current_paper_version(self):
         default = {"status": "ready", "file_hash": "digest", "updated_at": "v1", "chunk_count": 2}
@@ -689,6 +841,73 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(response.json()["search_trace"]["tavily_calls"], 1)
         self.assertEqual(provider.external_calls, 1)
         self.assertTrue(response.json()["external_sources"])
+
+    def _rejecting_pdf_provider(self):
+        class PdfRejected(AssessedAnswers):
+            verify_calls = 0
+
+            def generate(self, question, evidence):
+                return GeneratedAnswer("Alpha result doubled the outcome [c0-hash-a].", ["c0-hash-a"])
+
+            def verify_claims(self, question, claims, evidence):
+                type(self).verify_calls += 1
+                return [ClaimAssessment(item["id"], "unsupported", [], []) if not item["cited_ids"][0].startswith("ext")
+                        else ClaimAssessment(item["id"], "supported", [ClaimQuote(item["cited_ids"][0], next(
+                            src.text for src in evidence if src.id == item["cited_ids"][0]))], [])
+                        for item in claims]
+
+        return PdfRejected(EvidenceAssessment("sufficient", ["c0-hash-a"], "", [EvidenceQuote("c0-hash-a", "Alpha result")]))
+
+    def test_failed_pdf_verification_searches_external_evidence_once_and_keeps_sections_apart(self):
+        from app.routers.research import PDF_UNVERIFIED_SECTION
+        search = ExternalSearch()
+        self.client.app.state.external_search = search
+        provider = self._rejecting_pdf_provider()
+        self.client.app.state.answer_provider = provider
+        response = self.client.post("/api/v1/research/ask", json={
+            "paper_id": "paper-1", "question": "Alpha?"})
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["search_trace"]["tavily_calls"], 1)
+        self.assertEqual(len(search.queries), 1)
+        self.assertEqual(provider.external_calls, 1)
+        self.assertEqual(type(provider).verify_calls, 2)  # the PDF draft once, the external answer once
+        self.assertIn(f"Evidence from your PDF\n{PDF_UNVERIFIED_SECTION}", body["answer"])
+        self.assertIn("Additional information from external sources", body["answer"])
+        self.assertNotIn("doubled", body["answer"])  # the rejected PDF statement is never shown as an answer
+        self.assertEqual(body["sources"], [])
+        self.assertEqual([item["id"] for item in body["external_sources"]], ["ext1"])
+        self.assertTrue(all(claim["section"] == "external" for claim in body["claims"] if claim["status"] == "supported"))
+
+    def test_failed_pdf_verification_with_external_research_off_does_not_search(self):
+        search = ExternalSearch()
+        self.client.app.state.external_search = search
+        provider = self._rejecting_pdf_provider()
+        self.client.app.state.answer_provider = provider
+        body = self.client.post("/api/v1/research/ask", json={
+            "paper_id": "paper-1", "question": "Alpha?", "allow_external": False}).json()
+        self.assertEqual(body["status"], "insufficient_evidence")
+        self.assertEqual(search.queries, [])
+        self.assertEqual(provider.external_calls, 0)
+
+    def test_failed_pdf_verification_without_external_results_abstains(self):
+        from app.routers.research import PDF_UNVERIFIED_SECTION
+
+        class Empty(ExternalSearch):
+            def search(self, query):
+                self.queries.append(query)
+                return []
+
+        search = Empty()
+        self.client.app.state.external_search = search
+        provider = self._rejecting_pdf_provider()
+        self.client.app.state.answer_provider = provider
+        body = self.client.post("/api/v1/research/ask", json={
+            "paper_id": "paper-1", "question": "Alpha?"}).json()
+        self.assertEqual(body["status"], "insufficient_evidence")
+        self.assertTrue(body["answer"].startswith(PDF_UNVERIFIED_SECTION))
+        self.assertEqual(provider.external_calls, 0)
+        self.assertLessEqual(len(search.queries), 1)
 
     def test_follow_up_scope_uses_current_request_and_paper_bound_parent(self):
         conversation = {"messages": [{"id": "first", "question":
@@ -2801,3 +3020,136 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(self.client.post(path, json={"rating": "helpful", "reason": "wrong_page"}).status_code, 422)
         self.assertEqual(self.client.post(path.replace(conversation_id, "unknown"), json={"rating": "helpful"}).status_code, 404)
         self.assertEqual(self.client.post(path.replace(message_id, "unknown"), json={"rating": "helpful"}).status_code, 404)
+
+
+class MultiPaperQuestionTests(unittest.TestCase):
+    """Contract tests for one question across several papers (mocked provider, no model calls)."""
+
+    class TwoPapers:
+        async def find(self, owner_id, paper_id):
+            known = {"p-a": {"status": "ready", "filename": "a.pdf", "chunk_count": 1,
+                             "publication_identity": {"title": "Trial Aster", "authors": ["Ana Ruiz", "Ben Ode"], "year": 2021}},
+                     "p-b": {"status": "ready", "filename": "b.pdf", "chunk_count": 1,
+                             "publication_identity": {"title": "Cohort Birch", "authors": ["Cai Lin"], "year": 2019}}}
+            return known.get(paper_id) if owner_id == "alice" else None
+
+    class Provider:
+        def __init__(self, text):
+            self.text, self.calls, self.question = text, [], None
+
+        def generate(self, question, evidence):
+            self.calls.append("generate")
+            self.question, self.evidence = question, evidence
+            ids = [item.id for item in evidence]
+            return GeneratedAnswer(self.text.format(*ids), ids)
+
+        def verify_claims(self, question, claims, evidence):
+            self.calls.append("verify")
+            by_id = {item.id: item for item in evidence}
+            return [ClaimAssessment(item["id"], "supported", [ClaimQuote(item["cited_ids"][0], by_id[item["cited_ids"][0]].text)], [])
+                    for item in claims]
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        vectors = VectorRepository(Path(directory.name))
+        vectors.save("alice", "p-a", [TextChunk(0, 3, "Trial Aster enrolled 120 adults and reduced anxiety scores by 4 points.", "ha")], [[0.0, 1.0]])
+        vectors.save("alice", "p-b", [TextChunk(0, 5, "Cohort Birch followed 900 adolescents for two years.", "hb")], [[0.0, 1.0]])
+        app = FastAPI()
+        app.include_router(router)
+        app.state.paper_repository = self.TwoPapers()
+        app.state.ingestion_service = Ingestion(vectors)
+        app.state.conversation_repository = Conversations()
+        app.dependency_overrides[get_current_user] = lambda: UserResponse(id="alice", email="alice@example.com", role="user")
+        self.client = TestClient(app)
+
+    def ask(self, provider, ids=("p-a", "p-b")):
+        self.client.app.state.answer_provider = provider
+        return self.client.post("/api/v1/research/compare", json={"paper_ids": list(ids), "question": "How many adults or adolescents did each study enroll or follow?"})
+
+    def test_each_study_is_attributed_and_checked_in_one_batch(self):
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        body = self.ask(provider).json()
+        self.assertEqual(provider.calls, ["generate", "verify"])  # one generation, one batched verification
+        self.assertEqual(body["model_calls"], 2)
+        self.assertIn("do not add, average or combine results", provider.question)
+        self.assertEqual({row["label"]: row["addressed"] for row in body["papers"]}, {"Ruiz et al. (2021)": True, "Lin (2019)": True})
+        self.assertEqual({row["document_name"] for row in body["sources"]}, {"Trial Aster", "Cohort Birch"})
+        self.assertTrue(all(claim["status"] == "supported" for claim in body["claims"]))
+        # Each study's passage is labelled with its study for the model.
+        self.assertTrue(all(item.text.startswith("(Study: ") for item in provider.evidence))
+
+    def test_pooled_estimate_is_removed_and_uncovered_study_named(self):
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. The pooled sample across both studies was 1,020 participants [{1}].")
+        body = self.ask(provider).json()
+        pooled = next(claim for claim in body["claims"] if "pooled" in claim["text"])
+        self.assertEqual((pooled["status"], pooled["reason_code"]), ("unsupported", "pooled_across_studies"))
+        self.assertNotIn("1,020", body["answer"])
+        self.assertIn("Not established from the retrieved passages: Lin (2019).", body["answer"])
+        self.assertEqual(body["status"], "partially_supported")
+
+    def test_requires_two_owned_ready_papers(self):
+        provider = self.Provider("x [{0}]")
+        self.assertEqual(self.ask(provider, ("p-a", "p-a")).status_code, 422)
+        self.assertEqual(self.ask(provider, ("p-a", "missing")).status_code, 404)
+        self.assertEqual(provider.calls, [])
+
+
+class MultiPaperAttributionTests(MultiPaperQuestionTests):
+    """Statements stay with the study whose passage supports them (mocked provider, no model calls)."""
+
+    def test_a_finding_credited_to_the_wrong_study_is_rejected(self):
+        # Seen live with the local model: one study's sample size was credited to the other study.
+        provider = self.Provider("Lin enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        body = self.ask(provider).json()
+        wrong = next(claim for claim in body["claims"] if "120" in claim["text"])
+        self.assertEqual((wrong["status"], wrong["reason_code"]), ("unsupported", "misattributed_study"))
+        self.assertNotIn("120", body["answer"])
+        self.assertIn("Not established from the retrieved passages: Ruiz et al. (2021).", body["answer"])
+
+    def test_answer_is_grouped_by_study(self):
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        body = self.ask(provider).json()
+        paragraphs = body["answer"].split("\n\n")
+        self.assertTrue(paragraphs[0].startswith("Ruiz et al. (2021): Ruiz et al. enrolled 120 adults [c1-0]"))
+        self.assertTrue(paragraphs[1].startswith("Lin (2019): Lin followed 900 adolescents"))
+
+    def test_a_comparison_needs_a_quote_from_each_study_it_names(self):
+        provider = self.Provider("Ruiz et al. enrolled more participants than Lin [{0}].")
+        body = self.ask(provider).json()
+        claim = body["claims"][0]
+        self.assertEqual((claim["status"], claim["reason_code"]), ("partially_supported", "comparison_missing_study_support"))
+        self.assertNotIn("more participants than", body["answer"])  # only the cited passage is shown
+
+    def test_absence_statements_are_removed_before_verification(self):
+        class Counting(self.Provider):
+            def verify_claims(self, question, claims, evidence):
+                self.verified = [item["text"] for item in claims]
+                return super().verify_claims(question, claims, evidence)
+
+        provider = Counting("Ruiz et al. enrolled 120 adults [{0}]. Lin does not report the number of adults [{1}].")
+        body = self.ask(provider).json()
+        self.assertEqual(len(provider.verified), 1)
+        self.assertNotIn("does not report", provider.verified[0])
+        self.assertEqual({row["label"]: row["addressed"] for row in body["papers"]}, {"Ruiz et al. (2021)": True, "Lin (2019)": False})
+
+        only_absence = self.Provider("Ruiz et al. does not report anxiety [{0}]. Lin does not mention adults [{1}].")
+        body = self.ask(only_absence).json()
+        self.assertEqual(only_absence.calls, ["generate"])  # nothing left to verify: no second model call
+        self.assertEqual(body["model_calls"], 1)
+        self.assertEqual(body["status"], "insufficient_evidence")
+
+    def test_a_contrast_quoting_both_studies_carries_a_comparability_note(self):
+        from app.routers.research import COMPARABILITY_NOTE
+
+        class BothQuoted(self.Provider):
+            def verify_claims(self, question, claims, evidence):
+                self.calls.append("verify")
+                quotes = [ClaimQuote(item.id, item.text) for item in evidence]
+                return [ClaimAssessment(item["id"], "supported", quotes, []) for item in claims]
+
+        provider = BothQuoted("Ruiz et al. studied 120 adults, whereas Lin followed 900 adolescents [{0}] [{1}].")
+        body = self.ask(provider).json()
+        self.assertEqual(body["claims"][0]["status"], "supported")
+        self.assertIn("Across studies: ", body["answer"])
+        self.assertIn(COMPARABILITY_NOTE, body["answer"])

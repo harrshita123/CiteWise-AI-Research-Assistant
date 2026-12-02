@@ -17,6 +17,7 @@ NOT_REPORTED = "Not reported"
 NOT_FOUND = "Not found in retrieved passages"
 EMPTY_VALUES = {"", NOT_REPORTED, NOT_FOUND}
 NOT_APPLICABLE = "Not applicable"
+DESIGN_COLUMN = "Study design"
 
 FIELDS = {
     "objective": {
@@ -174,7 +175,13 @@ def rejected(sentence):
     if _LAYOUT.search(sentence) or re.search(r"[a-z]{2}\. [a-z]{3,}|\b(?:Table|Figure|Fig\.)\s*\d+\s+(?:indicates|shows|presents)\b",
                                              sentence):
         return "layout_debris"
-    if is_bibliography(None, sentence) or re.search(r"\bdoi\b|doi\.org|https?://|\bet al\.\s*\(?(?:19|20)\d{2}", sentence, re.I):
+    # "Belenky et al. (2003) [5] showed that ..." reports a finding; only a citation that is not followed by a
+    # reporting verb looks like a reference-list entry (measured: such findings were discarded as bibliography).
+    reported = re.search(r"\bet al\.?\s*\(?(?:19|20)\d{2}[a-z]?\)?(?:\s*\[\d+(?:[,–-]\s*\d+)*\])?\s+(?:also\s+)?"
+                         r"(?:show|found|find|report|demonstrat|observ|conclud|suggest|not|argu|propos|examin|investigat|"
+                         r"describ|indicat|measur|assess|compar|evaluat|estimat)\w*", sentence, re.I)
+    if is_bibliography(None, sentence) or re.search(r"\bdoi\b|doi\.org|https?://", sentence, re.I) or (
+            not reported and re.search(r"\bet al\.\s*\(?(?:19|20)\d{2}", sentence, re.I)):
         return "bibliography"
     if _AFFILIATION.search(sentence):
         return "affiliation"
@@ -200,7 +207,7 @@ def accept(field, sentence, section):
         return 1
     if rejected(sentence):
         return 0
-    if not re.search(rule["require"], sentence, re.I):
+    if not re.search(rule["require"], sentence, re.I) or semantic_mismatch(field, sentence, section):
         return 0
     if field in OWN_WORK_FIELDS and field != "methods" and _PROCESS.search(sentence):
         return 0
@@ -295,10 +302,12 @@ def matrix_rows(ingestion, owner, papers, source_ids):
         for field in FIELDS:
             cell = cells.get(field)
             row[field] = cell_summary(field, cell)
+        row["design"] = design_summary({**cells, **design_candidates(ingestion, owner, paper)})
         row["locator"] = "; ".join(dict.fromkeys(locator(cell) for cell in cells.values() if locator(cell))) or NOT_FOUND
         notes[source_id] = row
         details[source_id] = cells
-    return {"columns": [{"id": field, "label": rule["label"]} for field, rule in FIELDS.items()]
+    return {"columns": [{"id": "design", "label": DESIGN_COLUMN}]
+            + [{"id": field, "label": rule["label"]} for field, rule in FIELDS.items()]
             + [{"id": "locator", "label": "Evidence locator"}], "notes": notes,
             "generated": {source_id: dict(row) for source_id, row in notes.items()}}, details, failures
 
@@ -331,13 +340,140 @@ _GUARDS = {
 }
 
 
+# --- Semantic field checks ----------------------------------------------------------------------------------
+# A sentence can contain a field's keywords and still mean something else: an expectation is not a finding, an
+# overcome limitation is an advantage, a planned procedure is not a completed method, and a prevalence figure in
+# an introduction describes the world, not the study's sample. These checks are discipline-independent wording.
+_HYPOTHESIS = re.compile(r"\b(?:we |it (?:is|was) )?(?:hypothesi[sz]\w*|expect(?:ed|s)? (?:that|to)|predict(?:ed|s)? that|"
+                         r"we (?:anticipate|conjecture|speculate)|(?:is|are) (?:likely|unlikely) to|will (?:likely |probably )?"
+                         r"(?:increase|decrease|improve|reduce|lead|result|show|be associated))\b", re.I)
+_REPORTED_RESULT = re.compile(r"\b(?:found|showed|shows|revealed|demonstrated|observed|confirmed|resulted|"
+                              r"(?:was|were) (?:supported|confirmed|rejected)|results? (?:show|indicate|suggest))\b", re.I)
+_ADVANTAGE = re.compile(r"\b(?:overcom\w*|address(?:es|ed|ing)?|mitigat\w*|alleviat\w*|resolv\w*|remov(?:es|ed|ing)|"
+                        r"eliminat\w*|avoid\w*|without) (?:\w+ ){0,3}?(?:limitations?|constraints?|drawbacks?|shortcomings?|"
+                        r"challenges?|barriers?|bias\w*)\b|\bnot limited to\b|\b(?:limitations?|drawbacks?) (?:of|in) "
+                        r"(?:previous|prior|existing|earlier|traditional|conventional|current) (?:\w+ ){0,2}?"
+                        r"(?:methods?|approaches|studies|work|models?|systems?|techniques?)\b", re.I)
+_OWN_LIMITATION = re.compile(r"\b(?:our|this|the present|the current) (?:study|review|survey|work|analysis|paper|research|"
+                             r"approach|method|model)\b|\bwe (?:did|could) not\b|\b(?:a|one|another|the main|a key|a major) "
+                             r"limitation\b|\bsmall sample\b", re.I)
+_PLANNED = re.compile(r"\b(?:we|the (?:authors|researchers|team)) (?:will|shall|plan to|intend to|propose to|aim to)\b|"
+                      r"\bwill be (?:collected|recruited|conducted|measured|used|analy[sz]ed|performed|trained|surveyed|sampled)\b|"
+                      r"\bfuture (?:work|studies|research) (?:should|could|will|may)\b", re.I)
+_BACKGROUND_STATISTIC = re.compile(r"\b(?:worldwide|globally|global(?:ly)?|nationwide|(?:affects?|affected|afflicts?)|"
+                                   r"prevalence|(?:is|are) estimated|million|billion|(?:each|every|per) year|annually)\b", re.I)
+_STUDY_SAMPLE = re.compile(r"\b(?:recruited|enrolled|included|participated|took part|were (?:sampled|surveyed|interviewed|"
+                           r"randomi[sz]ed|selected)|we (?:collected|sampled|surveyed|used|analy[sz]ed)|our (?:sample|dataset|"
+                           r"cohort|data)|(?:this|the present) (?:study|analysis|work)|n\s*=\s*\d|dataset (?:consists|contains|comprises|"
+                           r"includes))\b", re.I)
+
+
+def semantic_mismatch(field, sentence, section=""):
+    """Name why a keyword-matching sentence does not mean what the field asks for, or return None."""
+    section = section or ""
+    if field == "findings" and _HYPOTHESIS.search(sentence) and not _REPORTED_RESULT.search(sentence):
+        return "hypothesis_not_finding"
+    if field == "findings" and re.search(r"^\s*(?:introduction|background)\b", section, re.I) and not re.search(
+            r"\b(?:we|our|this (?:study|paper|review|analysis|work))\b", sentence, re.I):
+        return "background_statement_not_finding"
+    if field == "limitations" and _ADVANTAGE.search(sentence) and not _OWN_LIMITATION.search(sentence):
+        return "advantage_not_limitation"
+    if field == "methods" and _PLANNED.search(sentence):
+        return "planned_not_completed_method"
+    if field in {"population", "sample_size"} and _BACKGROUND_STATISTIC.search(sentence) and not _STUDY_SAMPLE.search(sentence):
+        return "background_statistic_not_sample"
+    return None
+
+
+# Study design (evidence type) read from the paper's own matrix sentences. Ordered from most to least specific,
+# so a meta-analysis is not reported as a review and a review that mentions trials is not called a trial.
+# Own-work wording: the design must describe what this paper did, not designs it discusses or studies it cites.
+_OWN = r"(?:\b(?:we|our|this|the present|the current)\b[^.]{0,60}?)"
+DESIGNS = (
+    ("Meta-analysis", r"\bmeta-analy\w*|\bpooled (?:estimate|effect|analysis|odds|risk)\b"),
+    ("Systematic review", r"\b(?:systematic (?:literature )?review|scoping review|PRISMA)\b"),
+    ("Literature review (secondary evidence)", r"\b(?:this|the present|our) (?:narrative |literature |critical )?(?:review|survey)\b|"
+                                               r"\bwe (?:review|survey|summari[sz]e|synthesi[sz]e) (?:the )?(?:literature|studies|research|recent|evidence|existing|current)\b|"
+                                               r"\breview (?:of|on) (?:the )?(?:literature|existing|recent|current)\b"),
+    ("Simulation or modelling study", r"\b(?:we (?:simulat\w+|ran|run|performed?) (?:\w+ ){0,3}?simulations?|simulations? (?:was|were) "
+                                      r"(?:run|performed|conducted|used)|our (?:\w+ ){0,2}?(?:simulations?|monte carlo|agent-based model\w*)|"
+                                      r"synthetic data (?:was|were) generated|numerical (?:model|simulation)s? (?:was|were))\b"),
+    ("Proposed methodology (not yet performed)", _PLANNED.pattern),
+    ("Randomized or controlled experiment", r"\b(?:randomi[sz]ed (?:controlled )?trial|(?:were|was) randomi[sz]ed (?:to|into)|"
+                                            r"randomi[sz]ed (?:to|into) (?:the |an? )?(?:intervention|treatment|control)|controlled trial|RCT)\b"),
+    ("Experimental study", r"\b(?:experiments? (?:was|were) (?:conducted|performed|carried out)|we (?:trained|fine-tuned|"
+                           r"evaluated|benchmarked|conducted (?:an |a series of )?experiments?)|field trials? (?:was|were) (?:conducted|established))\b"),
+    ("Survey study", r"\b(?:questionnaires? (?:was|were) (?:administered|completed|distributed|sent)|online survey|survey (?:was|were) "
+                     r"(?:administered|conducted|distributed)|respondents (?:completed|answered|were asked))\b"),
+    ("Observational study", _OWN + r"(?:cohort|cross-sectional|case-control|longitudinal|observational|retrospective|prospective)\b|"
+                            r"\b(?:data|samples|measurements) (?:were|was) collected (?:at|across|over|from) [^.]{0,40}?"
+                            r"(?:time points|waves|years|sites|stations|participants)\b"),
+    ("Theoretical or conceptual analysis", r"\b(?:we (?:derive|propose|develop) (?:a |an )?(?:\w+ ){0,2}?(?:theoretical|conceptual|formal) "
+                                           r"(?:framework|model)|theorem|we prove)\b"),
+)
+DESIGN_FIELDS = ("methods", "objective", "population", "sample_size", "contribution")
+
+
+DESIGN_QUERY = ("study design methods we conducted a randomized trial cohort cross-sectional survey questionnaire simulation "
+                "systematic review meta-analysis experiments were performed data were collected participants")
+_DESIGN_SECTIONS = r"abstract|method|material|design|procedure|approach|experiment|data|participant|introduction"
+
+
+def design_candidates(ingestion, owner, paper, *, limit=8):
+    """Own-work sentences from the passages most about study design, preferring abstract and methods sections.
+    Returns {"design_<n>": cell}. No model call: one embedding and one vector search per paper."""
+    try:
+        vector = ingestion.embeddings.embed([DESIGN_QUERY])[0]
+        passages = ingestion.vectors.search(owner, paper["_id"], vector, limit, question=DESIGN_QUERY)
+    except Exception:
+        return {}
+    ranked = sorted(enumerate(passages), key=lambda item: (not re.search(_DESIGN_SECTIONS, item[1].section or "", re.I), item[0]))
+    cells = {}
+    for _, passage in ranked:
+        if is_bibliography(passage.section, passage.text) or (passage.section and re.search(
+                r"related work|literature review|background|references", passage.section, re.I)):
+            continue
+        for sentence in sentences(passage.text):
+            if rejected(sentence) or _CITED_STUDY.search(sentence) or _CITATION_TAIL.search(sentence):
+                continue
+            cells[f"design_{len(cells) + 1}"] = {"quote": sentence, "page": passage.page_number if passage.page_number > 0 else None,
+                                                  "section": passage.section, "chunk_index": passage.chunk_index,
+                                                  "evidence_id": f"{paper['_id']}:{passage.chunk_index}:{passage.content_hash}"}
+    return cells
+
+
+def study_design(cells):
+    """Return (label, cell) for the paper's own study design, or (None, None) when its sentences do not say.
+    Matrix cells are read first, then sentences from design-focused passages (keys starting with "design_")."""
+    extra = sorted(key for key in cells if key.startswith("design_"))
+    for label, pattern in DESIGNS:
+        for field in (*DESIGN_FIELDS, *extra):
+            cell = cells.get(field)
+            if cell and not reported_absence(field, cell["quote"]) and re.search(pattern, cell["quote"], re.I):
+                return label, cell
+    return None, None
+
+
+def design_summary(cells):
+    label, cell = study_design(cells)
+    if not label:
+        return NOT_FOUND
+    return f"{label} · “{cell['quote']}” · {locator(cell)}".rstrip(" ·")
+
+
+def design_label(value):
+    """The study-design label stored at the start of a matrix design cell, or ""."""
+    value = str(value or "")
+    return next((label for label, _ in DESIGNS if value.startswith(label)), "")
+
+
 def guard(field, sentence, section):
     """Deterministic acceptance check for a model-selected (or rule-selected) matrix value."""
     if section and _ADMINISTRATIVE.search(section):
         return False
     if reported_absence(field, sentence):
         return not section or re.search(FIELDS[field]["sections"], section, re.I) is not None
-    if rejected(sentence) or not re.search(_GUARDS[field], sentence, re.I):
+    if rejected(sentence) or not re.search(_GUARDS[field], sentence, re.I) or semantic_mismatch(field, sentence, section):
         return False
     if field in {"objective", "contribution", "methods", "population"} and _CITED_STUDY.search(sentence):
         return False  # Describes a cited publication, not this paper.

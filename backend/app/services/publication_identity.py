@@ -604,6 +604,7 @@ def verify_identity_input(identity_input: dict, discovery) -> dict:
         if matches:
             result["reason_code"] = "ambiguous_editions"
             result["reason"] = "Several academic records match the title and authors, but the PDF does not distinguish their editions."
+            result["editions"] = [edition_summary(key, record) for key, record in list(matches.items())[:6]]
         elif unavailable:
             result["reason_code"] = "provider_unavailable"
             result["reason"] = "The academic source could not be checked."
@@ -615,9 +616,7 @@ def verify_identity_input(identity_input: dict, discovery) -> dict:
             result["reason"] = "No academic record matched enough evidence from this PDF."
         return result
     record = next(iter(matches.values()))
-    status = record["status"]
-    if status == "registry_record" and record.get("year") and record.get("venue") and record.get("publication_type") in {"journal-article", "proceedings-article", "book-chapter"}:
-        status = "verified_published"
+    status = record_status(record)
     reason = {"conflicting": "Academic sources disagree about the record.",
               "registry_record": "Matching registry metadata found. Publication status is unconfirmed.",
               "retracted": "The academic source reports a retraction or withdrawal."}
@@ -638,3 +637,48 @@ def verify_identity_input(identity_input: dict, discovery) -> dict:
             "reason_code": "conflicting_sources" if status == "conflicting" else None,
             "reason": reason.get(status, "Publication identity was matched; scientific correctness was not assessed."),
             "checked_at": result["checked_at"]}
+
+
+def record_status(record):
+    """A matched record's publication status; complete registry metadata for a journal, proceedings or chapter is a
+    published record."""
+    status = record.get("status")
+    if status == "registry_record" and record.get("year") and record.get("venue") and record.get("publication_type") in {
+            "journal-article", "proceedings-article", "book-chapter"}:
+        return "verified_published"
+    return status
+
+
+def edition_summary(key, record):
+    """One academic record that matched the PDF's title and authors. Kept when several editions match (for example an
+    arXiv preprint and the proceedings version) so the author can say which edition they read; no new lookup is needed."""
+    return {"key": str(key)[:300], "status": record_status(record),
+            **{field: record.get(field) for field in ("title", "authors", "year", "venue", "publisher", "doi", "arxiv_id",
+                                                      "pmid", "pmcid", "publication_type") if record.get(field)},
+            "matched_authors": record.get("matched_authors") or [], "source_url": record.get("landing_url"),
+            "source": ", ".join(record.get("sources", []))}
+
+
+SELECTABLE_EDITIONS = {"verified_published", "verified_preprint"}
+
+
+def select_edition(identity, key, now):
+    """The identity for the edition the author chose among records that already matched this PDF. Returns None when the
+    paper has no such ambiguity or the edition is not a verified record. The record was matched on the PDF's title and
+    authors; only the choice between editions comes from the author, and the result says so."""
+    editions = identity.get("editions") or []
+    if identity.get("reason_code") not in {"ambiguous_editions", "edition_selected_by_author"}:
+        return None
+    edition = next((row for row in editions if row.get("key") == key), None)
+    if not edition or edition.get("status") not in SELECTABLE_EDITIONS:
+        return None
+    fields = {field: edition[field] for field in ("authors", "year", "venue", "publisher") if edition.get(field)}
+    return {**fields, "status": edition["status"], "verification_scope": "publication_record",
+            "title": edition.get("title"), "doi": edition.get("doi"), "arxiv_id": edition.get("arxiv_id"),
+            "pmid": edition.get("pmid"), "pmcid": edition.get("pmcid"),
+            "evidence": {"authors_matched": edition.get("matched_authors") or []},
+            "source": edition.get("source"), "source_url": edition.get("source_url"),
+            "reason_code": "edition_selected_by_author",
+            "reason": "Several editions matched this PDF's title and authors. You selected this edition.",
+            "editions": editions, "selected_edition": key, "selected_at": now.isoformat(),
+            "checked_at": identity.get("checked_at")}

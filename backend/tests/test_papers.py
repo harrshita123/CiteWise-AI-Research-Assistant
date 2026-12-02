@@ -502,6 +502,27 @@ class PaperApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/api/v1/papers/{paper_id}/verification/retry").status_code, 409)
         self.assertEqual(self.cloudinary_upload.call_count, 1)
 
+    def test_author_chooses_one_of_the_matching_editions(self):
+        response = self.upload(make_pdf("Abstract\nAnalysing spring air pressure patterns across a range of altitudes.\nIntroduction\nScope.\nMethods\nMeasurements."))
+        paper_id = response.json()["paper"]["id"]
+        url = f"/api/v1/papers/{paper_id}/verification/edition"
+        editions = [{"key": "arxiv:2101.00190", "status": "verified_preprint", "title": "Prefix-Tuning", "arxiv_id": "2101.00190",
+                     "year": 2021, "authors": ["Xiang Lisa Li", "Percy Liang"], "matched_authors": ["Xiang Lisa Li"]},
+                    {"key": "doi:10.18653/v1/2021.acl-long.353", "status": "verified_published", "title": "Prefix-Tuning",
+                     "doi": "10.18653/v1/2021.acl-long.353", "venue": "ACL", "year": 2021, "authors": ["Xiang Lisa Li", "Percy Liang"]}]
+        self.repository.papers[paper_id]["publication_identity"] = {
+            "status": "conflicting", "reason_code": "ambiguous_editions", "editions": editions, "checked_at": "2026-12-02"}
+        self.assertEqual(self.client.post(url, json={"key": "doi:10.1/other"}).status_code, 409)
+        self.user_id = "bob"
+        self.assertEqual(self.client.post(url, json={"key": editions[1]["key"]}).status_code, 404)
+        self.user_id = "alice"
+        chosen = self.client.post(url, json={"key": editions[1]["key"]})
+        self.assertEqual(chosen.status_code, 200)
+        identity = self.repository.papers[paper_id]["publication_identity"]
+        self.assertEqual((identity["status"], identity["doi"], identity["reason_code"]),
+                         ("verified_published", "10.18653/v1/2021.acl-long.353", "edition_selected_by_author"))
+        self.assertEqual(self.client.post(url, json={"key": editions[0]["key"]}).json()["publication_identity"]["status"], "verified_preprint")
+
     def test_old_paper_schedules_metadata_recovery_without_reindex(self):
         paper_id = self.upload(make_pdf("Abstract\nAn older study with enough readable first page text.\nIntroduction\nScope.\nMethods\nMeasurements.")).json()["paper"]["id"]
         self.repository.papers[paper_id].pop("identity_input")

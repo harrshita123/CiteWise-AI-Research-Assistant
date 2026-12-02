@@ -5,7 +5,7 @@ import type { ConversationState } from "../components/WorkspaceLayout";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import PaperDiscovery from "../components/PaperDiscovery";
 import { getCurrentUser, SignedInUser } from "../services/authApi";
-import { deletePaper, getLibraryPaper, listPapers, paperFileUrl, Paper, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
+import { deletePaper, getLibraryPaper, listPapers, paperFileUrl, Paper, PaperDetail, retryPublicationVerification, choosePublicationEdition, uploadPaper } from "../services/papersApi";
 
 export default function PapersPage() {
   const { demoMode } = useOutletContext<ConversationState>();
@@ -125,6 +125,21 @@ export default function PapersPage() {
     } finally {
       verificationRequest.current = false;
       setRetryingVerification(false);
+    }
+  }
+
+  async function chooseEdition(key: string) {
+    if (!selected || verificationRequest.current) return;
+    const id = selected.paper.id;
+    verificationRequest.current = true;
+    setError("");
+    try {
+      const { publication_identity } = await choosePublicationEdition(id, key);
+      setSelected(current => current?.paper.id === id ? { ...current, paper: { ...current.paper, publication_identity } } : current);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "The edition could not be saved.");
+    } finally {
+      verificationRequest.current = false;
     }
   }
 
@@ -347,6 +362,19 @@ export default function PapersPage() {
                 {!verifying && identity?.reason && <p>{identity.reason}</p>}
                 {!demoMode && selected.paper.status === "ready" && (!identity || ["verification_unavailable", "not_verified", "conflicting", "registry_record"].includes(identity.status)) && <button type="button" className="secondary-button small" disabled={retryingVerification || coolingDown} onClick={() => void retryVerification()}>{retryingVerification ? "Starting check…" : identity ? "Retry verification" : "Check publication identity"}</button>}
                 {coolingDown && <p>Retry available at {new Date(retryUntil).toLocaleTimeString()}.</p>}
+                {!demoMode && Boolean(identity?.editions?.length) && <details className="paper-editions" open={identity?.reason_code === "ambiguous_editions"}>
+                  <summary>{identity?.reason_code === "edition_selected_by_author" ? "Change the edition you read" : "Choose the edition you read"}</summary>
+                  <p>These records match this PDF's title and authors. Choosing one records which edition you read; it does not change the PDF.</p>
+                  <ul>{identity!.editions!.map(edition => <li key={edition.key}>
+                    <strong>{edition.venue || (edition.arxiv_id ? "arXiv preprint" : "Publication record")}{edition.year ? ` (${edition.year})` : ""}</strong>
+                    <small>{edition.status === "verified_preprint" ? "Preprint" : edition.status === "verified_published" ? "Published version" : "Record without confirmed publication status"}
+                      {edition.doi ? ` · DOI ${edition.doi}` : edition.arxiv_id ? ` · arXiv ${edition.arxiv_id}` : ""}</small>
+                    {edition.source_url && <a href={edition.source_url} target="_blank" rel="noopener noreferrer">Open record</a>}
+                    {identity?.selected_edition === edition.key ? <span role="status">Selected</span>
+                      : ["verified_preprint", "verified_published"].includes(edition.status) &&
+                        <button type="button" className="secondary-button small" onClick={() => void chooseEdition(edition.key)}>I read this edition</button>}
+                  </li>)}</ul>
+                </details>}
                 {(registry?.source_url || registry?.source) && <p>
                   {registry.source_url && <a href={registry.source_url} target="_blank" rel="noopener noreferrer">Open official academic record</a>}
                   {registry.source_url && registry.source && " · "}{registry.source}

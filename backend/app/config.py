@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:5173"
     session_cookie_secure: bool = False
     session_cookie_name: str = "citewise_session"
-    session_duration_minutes: int = Field(default=60, ge=5, le=1440)
+    session_duration_minutes: int = Field(default=60, ge=5, le=1440)  # inactivity timeout (sliding)
+    session_max_hours: int = Field(default=12, ge=1, le=24)  # absolute limit after sign-in
     storage_directory: Path = Path(__file__).resolve().parents[1] / "storage"
     cloudinary_cloud_name: str = ""
     cloudinary_api_key: str = ""
@@ -93,6 +94,14 @@ class Settings(BaseSettings):
     openrouter_minute_limit: int = Field(default=20, ge=1, le=20)
     openrouter_research_dispatch_limit: int = Field(default=8, ge=1, le=20)
     answer_timeout_seconds: int = Field(default=120, ge=10, le=300)
+    # Research Q&A provider, chosen independently of Research Studio. "ollama" is for local testing only and connects
+    # to a loopback server; it never falls back to a paid provider.
+    research_qa_provider: Literal["openrouter", "ollama"] = "openrouter"
+    research_qa_ollama_url: str = "http://127.0.0.1:11434"
+    research_qa_ollama_model: str = "deepseek-r1:8b"
+    # Measured locally: one evidence assessment took 137 s (1,635 in / 707 out tokens); 180 s timed out on another.
+    research_qa_ollama_timeout_seconds: int = Field(default=300, ge=30, le=600)
+    research_qa_ollama_context_tokens: int = Field(default=8192, ge=4096, le=32768)
     tavily_api_key: SecretStr | None = None
     openalex_api_key: SecretStr | None = None
     ncbi_api_key: SecretStr | None = None

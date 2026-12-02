@@ -10,6 +10,7 @@ Usage (from backend/):
       --mongo mongodb://127.0.0.1:27129 --database citewise_e2e_demo --storage /tmp/citewise-e2e
 """
 import argparse
+import json
 import os
 import re
 import secrets
@@ -72,6 +73,40 @@ def _isolated_secret(storage, database):
     return path.read_text().strip()
 
 
+class FixtureExternalSearch:
+    """Replays saved, reviewed publication excerpts in place of the web search provider. Test use only: nothing is sent
+    over the network, and results pass the same relevance filter as live search results."""
+
+    def __init__(self, records):
+        self.records = records
+
+    def available(self):
+        return True
+
+    def cached(self, query):
+        return None
+
+    def search_with_trace(self, query):
+        from app.providers.answers import ExternalEvidence
+        from app.providers.external_search import SearchOutcome, TavilyExternalSearch
+        # A live result page shows its byline; the saved excerpt does not, so the saved author list takes part in the
+        # relevance check (never in the quoted content).
+        relevant = [row for row in self.records if TavilyExternalSearch._relevant(
+            query, f'{row["title"]} {row.get("author") or ""}', row["content"])]
+        results = [ExternalEvidence(id=f"ext{index}", **row) for index, row in enumerate(relevant[:5], 1)]
+        print(f"external fixture search results={len(results)} of {len(self.records)} (no network request)", flush=True)
+        return SearchOutcome(results, False, len(self.records) - len(relevant), len(self.records))
+
+    def search(self, query):
+        return self.search_with_trace(query).results
+
+
+def install_external_fixture(main_module, path):
+    records = json.loads(path.read_text())
+    main_module.TavilyExternalSearch = lambda *args, **kwargs: FixtureExternalSearch(records)
+    print(f"external search replaced by {len(records)} saved excerpts from {path.name}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8010)
@@ -79,10 +114,14 @@ def main():
     parser.add_argument("--database", required=True)
     parser.add_argument("--storage", required=True)
     parser.add_argument("--origins", default="http://localhost:5180,http://127.0.0.1:5180")
+    parser.add_argument("--external-fixture", help="JSON list of saved publication excerpts served instead of web search")
     args = parser.parse_args()
     configure_isolation(args.mongo, args.database, args.storage, args.origins)
 
     import uvicorn
+    import app.main as main_module
+    if args.external_fixture:
+        install_external_fixture(main_module, Path(args.external_fixture))
     from app.main import app
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
 

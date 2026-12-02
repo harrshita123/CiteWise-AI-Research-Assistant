@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getLibraryPaper, getPaperStructure, uploadPaper, paperFileUrl, type Paper } from "../services/papersApi";
-import { createOutline, fullTextReasons, paperTypes, studioLog, suggestedOutline, traceDescription, type Project } from "./model";
+import { getLibraryPaper, getPaperStructure, uploadPaper, paperFileUrl, retryPublicationVerification, type Paper } from "../services/papersApi";
+import { readinessSummary, sourceReadiness } from "./sourceReadiness";
+import { createOutline, fullTextNote, fullTextReasons, paperTypes, studioLog, suggestedOutline, traceDescription, type Project } from "./model";
 import StudioDiscovery from "./StudioDiscovery";
 import ReferencePicker, { type ReferenceChoice } from "./ReferencePicker";
 import { referencePlanFor, type ReferenceTopics, type ResearchDirection } from "./referenceDirections";
@@ -159,59 +160,92 @@ export function Outline({ project, update }: { project: Project; update: Update 
 }
 
 
-export function StudioPlan({ project, update }: { project: Project; update: Update }) {
-  return <details className="studio-item">
-    <summary>Review or edit your plan</summary>
-    <Planner project={project} update={update} />
-    <label>Original contribution<textarea value={project.contribution} onChange={event => update({ contribution: event.target.value })} /></label>
-    <label>Paper type<select value={project.paperType} onChange={event => update({ paperType: event.target.value })}>{paperTypes.map(type => <option key={type}>{type}</option>)}</select></label>
-  </details>;
-}
-
-export function StudioResearch({ project, update, papers, onWrite, accountReady, syncProject }: {
+export function StudioResearch({ project, update, papers, onWrite, accountReady, syncProject, refreshLibrary }: {
   project: Project; update: Update; papers: Paper[]; onWrite: (patch?: Partial<Project>) => void; accountReady: boolean;
-  syncProject: (project: Project) => Promise<number>;
+  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void;
 }) {
   const research = useResearchPreparation({ project, update, accountReady, syncProject });
   const [recoveringEvidence, setRecoveringEvidence] = useState(false);
+  const [recheck, setRecheck] = useState<Record<string, string>>({});
   const pending = project.candidates.filter(source =>
     project.pendingReferenceSources?.includes(source.id) && !project.approved.includes(source.id) &&
     !project.rejectedSources?.includes(source.id));
   const [selection, setSelection] = useState<string[]>([]);
-  const approved = project.candidates.filter(source => project.approved.includes(source.id));
-  const indexed = approved.filter(source => source.fullTextStatus === "evidence_indexed" ||
-    (source.paperId && papers.some(paper => paper.id === source.paperId && paper.status === "ready")));
+  const rows = sourceReadiness(project, papers);
+  const summary = readinessSummary(rows, project.candidates.length);
   const matrixRows = Object.keys(research.preparation?.matrix?.notes ?? project.literatureReview?.notes ?? {}).length;
   const outline = research.preparation?.outline ?? [];
+  // Publication checks run in the background after a PDF is stored; refresh the Library view until they settle.
+  useEffect(() => {
+    if (!refreshLibrary || !summary.checking) return;
+    const timer = window.setInterval(refreshLibrary, 8000);
+    return () => window.clearInterval(timer);
+  }, [refreshLibrary, summary.checking]);
   const steps = [
-    { label: "Find research papers", done: approved.length > 0, detail: approved.length ? `${approved.length} sources approved` : "Approve recommended sources below" },
-    { label: "Prepare research evidence", done: indexed.length > 0 && !research.acquiring,
-      detail: research.acquiring ? "Retrieving open-access full text…" : approved.length ? `${indexed.length} of ${approved.length} with full-text evidence` : "Waiting for sources" },
-    { label: "Analyze literature", done: matrixRows > 0, detail: research.preparing ? "Comparing studies and finding gaps…" :
+    { label: "Finding relevant research papers", done: summary.approved > 0,
+      detail: summary.approved ? `${summary.discovered} found · ${summary.approved} approved` : "Review the recommended sources below" },
+    { label: "Retrieving and verifying sources", done: summary.indexed > 0 && !research.acquiring && !summary.checking,
+      detail: research.acquiring ? "Retrieving open-access full text…" : summary.approved
+        ? `${summary.indexed} indexed · ${summary.verified} publication${summary.verified === 1 ? "" : "s"} verified${summary.checking ? ` · ${summary.checking} being checked` : ""}`
+        : "Waiting for sources" },
+    { label: "Analyzing literature and evidence", done: matrixRows > 0, detail: research.preparing ? "Comparing studies and finding gaps…" :
       matrixRows ? `${matrixRows} papers compared · ${research.preparation?.opportunities.length ?? 0} possible gaps` : "Waiting for evidence" },
-    { label: "Create plan and outline", done: outline.length > 0, detail: research.preparing ? "Creating your outline…" : outline.length ? `${outline.length} sections planned` : "Waiting for evidence" },
+    { label: "Preparing the research outline", done: outline.length > 0, detail: research.preparing ? "Creating your outline…" : outline.length ? `${outline.length} sections planned` : "Waiting for evidence" },
   ];
   const ready = Boolean(research.preparation && !research.stale && (outline.length || research.preparation.plan));
   return <div className="studio-stack">
     <div className="studio-actions studio-stage-header">
       <div className="studio-grow"><h2>Research</h2><p>{project.topic}</p></div>
       <button className="studio-button" type="button" disabled={!ready || research.acquiring || recoveringEvidence}
-        onClick={() => research.apply(undefined, onWrite)}>Approve direction and open manuscript</button>
+        onClick={() => research.apply(undefined, onWrite)}>Approve and open manuscript</button>
     </div>
     <ol className="studio-checklist" aria-label="Research progress">{steps.map(step => <li key={step.label} data-done={step.done || undefined}>
       <strong>{step.label}</strong><small>{step.detail}</small></li>)}</ol>
-    {approved.length > 0 && <EvidencePanel project={project} update={update} indexed={indexed.length}
+    {!summary.approved && <StudioDiscovery project={project} update={update} papers={papers} />}
+    {summary.approved > 0 && <section className="studio-item studio-stack" aria-label="Sources">
+      <div className="studio-actions"><h3 className="studio-grow">Sources</h3>
+        <small>{summary.ready} of {summary.approved} ready for writing</small></div>
+      <ul className="studio-source-readiness">{rows.map(row => <li key={row.source.id}>
+        <div className="studio-grow"><strong>{row.source.title}</strong>
+          <ol className="studio-source-states" aria-label="Source status">
+            <li data-done="true">Found</li>
+            <li data-done={row.retrieved || undefined}>Full text retrieved</li>
+            <li data-done={row.indexed || undefined}>Indexed</li>
+            <li data-done={row.identity === "verified" || undefined} data-problem={row.identity === "unverified" || row.identity === "conflicting" || undefined}>
+              Publication verified</li>
+            <li data-done={row.ready || undefined}>Ready for writing</li>
+          </ol>
+          {(row.identity !== "verified" || !row.indexed) && <small>{!row.retrieved && row.source.fullTextStatus === "full_text_unavailable"
+            ? fullTextNote(row.source) || "Full text is not accessible." : row.identityReason}{recheck[row.source.id] ? ` · ${recheck[row.source.id]}` : ""}</small>}
+        </div>
+        {row.indexed && (row.identity === "unverified" || row.identity === "conflicting") && row.source.paperId &&
+          <button type="button" className="studio-button secondary" disabled={Boolean(recheck[row.source.id])} onClick={() =>
+            void retryPublicationVerification(row.source.paperId!).then(() => {
+              setRecheck(current => ({ ...current, [row.source.id]: "Check started" }));
+              refreshLibrary?.();
+            }).catch((failure: unknown) => setRecheck(current => ({ ...current,
+              [row.source.id]: failure instanceof Error ? failure.message : "Re-check is unavailable." })))}>Check again</button>}
+        {(row.nextStep === "Replace with an accessible source" || row.nextStep === "Re-check or replace") &&
+          <button type="button" className="studio-button secondary" onClick={() => update({
+            approved: project.approved.filter(id => id !== row.source.id),
+            rejectedSources: [...(project.rejectedSources ?? []), row.source.id] })}>Remove</button>}
+      </li>)}</ul>
+      {summary.attention.length > 0 && <p className="studio-note">{summary.attention.length} indexed source{summary.attention.length === 1 ? " has" : "s have"} publication
+        details CiteWise could not confirm. You can still write with {summary.attention.length === 1 ? "it" : "them"}, but final export stays blocked while
+        {summary.attention.length === 1 ? " it is" : " they are"} cited. Check again, or remove {summary.attention.length === 1 ? "it" : "them"} and find an accessible alternative.</p>}
+    </section>}
+    {summary.approved > 0 && <EvidencePanel project={project} update={update} indexed={summary.indexed}
       accountReady={accountReady} syncProject={syncProject} retrieving={research.acquiring}
       onRecovering={setRecoveringEvidence} />}
     {research.processingError && <div role="alert"><p>{research.processingError}</p>
       <button type="button" className="studio-button secondary" onClick={research.retryImport}>Retry full-text retrieval</button></div>}
-    {pending.length > 0 && <section className="studio-stack" aria-label="Review suggested references">
-      <h3>Suggested from your reference paper</h3>
-      <button type="button" className="studio-button secondary" disabled={!pending.some(source => selection.includes(source.id))}
-        onClick={() => {
-          update({ approved: [...project.approved, ...pending.filter(source => selection.includes(source.id)).map(source => source.id)] });
+    {pending.length > 0 && <section className="studio-item studio-stack" aria-label="Review suggested references">
+      <div className="studio-actions"><h3 className="studio-grow">Suggested from your reference paper</h3>
+        <button type="button" className="studio-button secondary" onClick={() => {
+          const chosen = selection.length ? pending.filter(source => selection.includes(source.id)) : pending;
+          update({ approved: [...project.approved, ...chosen.map(source => source.id)] });
           setSelection([]);
-        }}>Approve selected</button>
+        }}>{selection.length ? `Approve ${selection.length} selected` : `Approve all ${pending.length}`}</button></div>
       {pending.map(source => <SourceCard key={source.id} source={source}>
         <label className="studio-check"><input type="checkbox" checked={selection.includes(source.id)}
           aria-label={`Select ${source.title}`} onChange={event => setSelection(current => event.target.checked
@@ -220,12 +254,16 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
           update({ rejectedSources: [...(project.rejectedSources ?? []), source.id] })}>Remove</button>
       </SourceCard>)}
     </section>}
-    <StudioDiscovery project={project} update={update} papers={papers} />
-    <PreparationSummary {...research} onWrite={onWrite} />
-    <details className="studio-item"><summary>Edit research plan</summary><StudioPlanFields project={project} update={update} /></details>
-    {project.reference && <details className="studio-item"><summary>Reference paper structure</summary><TraceView project={project} update={update} /></details>}
-    <details className="studio-item"><summary>Your research notes and gaps</summary><Gaps project={project} update={update} /></details>
-    <details className="studio-item"><summary>Edit outline</summary><Outline project={project} update={update} /></details>
+    <details className="studio-item studio-tools"><summary>Research tools</summary>
+      <div className="studio-stack">
+        <PreparationSummary {...research} onWrite={onWrite} />
+        {summary.approved > 0 && <details><summary>Find and add more sources · literature matrix</summary>
+          <StudioDiscovery project={project} update={update} papers={papers} /></details>}
+        {project.reference && <details><summary>Reference paper structure</summary><TraceView project={project} update={update} /></details>}
+        <details><summary>Research notes and gaps</summary><Gaps project={project} update={update} /></details>
+        <details><summary>Customize outline</summary><Outline project={project} update={update} /></details>
+      </div>
+    </details>
   </div>;
 }
 
@@ -287,7 +325,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>
-      <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? " — enough to start writing." :
+      <p>{indexed >= target ? `${indexed} full-text sources indexed (target ${target})` : `${indexed} of ${target} full-text sources indexed`}{indexed >= target ? ". Enough to start writing." :
         indexed < 3 ? ". The manuscript would be limited to this evidence." : "."}</p></div>
       {indexed < target && <button type="button" className="studio-button" disabled={running || retrieving || !accountReady}
         onClick={() => void recover()}>
@@ -307,7 +345,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       {coverage.map(row => <li key={row.question} data-status={row.status}><span>{{ covered: "Covered", limited: "Limited", missing: "Missing" }[row.status]}</span>
         {" "}{row.question} <small>({row.sources.length} {row.sources.length === 1 ? "source" : "sources"})</small></li>)}</ul>}
     {result && result.attempts.length > 0 && <details><summary>Retrieval details ({result.attempts.length} attempts)</summary><ul>
-      {result.attempts.map((attempt, index) => <li key={index}>{attempt.title} — {attempt.status === "evidence_indexed" ? "indexed" :
+      {result.attempts.map((attempt, index) => <li key={index}>{attempt.title}: {attempt.status === "evidence_indexed" ? "indexed" :
         fullTextReasons[attempt.reason ?? ""] ?? attempt.status.replaceAll("_", " ")}</li>)}</ul></details>}
   </section>;
 }
@@ -320,6 +358,52 @@ function StudioPlanFields({ project, update }: { project: Project; update: Updat
     <label>Original contribution<textarea value={project.contribution} onChange={event => update({ contribution: event.target.value })} /></label>
     <label>Paper type<select value={project.paperType} onChange={event => update({ paperType: event.target.value })}>{paperTypes.map(type => <option key={type}>{type}</option>)}</select></label>
   </div>;
+}
+
+/** The research brief: one persisted plan shown as a readable summary, editable on request. */
+export function ResearchBrief({ project, update, onContinue, busy }: {
+  project: Project; update: Update; onContinue: () => void; busy?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const rows: [string, string | undefined][] = [
+    ["Research topic", project.topic], ["Research domain", project.domain], ["Paper type", project.paperType],
+    ["Research problem", project.problem], ["Main objective", project.objectives],
+    ["Research questions", project.researchQuestions], ["Proposed direction", project.direction],
+  ];
+  const downstream = project.approved.length > 0 || project.sections.some(section => section.body.trim());
+  return <section className="studio-brief" aria-label="Research brief">
+    <div className="studio-actions"><h3 className="studio-grow">Research brief</h3>
+      <button type="button" className="studio-button secondary" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+        {editing ? "Done editing" : "Edit research direction"}</button>
+      <button type="button" className="studio-button" disabled={busy} onClick={onContinue}>Continue to research</button>
+    </div>
+    {!editing ? <dl>{rows.filter(([, value]) => value?.trim()).map(([label, value]) => <div key={label} style={{ display: "contents" }}>
+      <dt>{label}</dt><dd>{value}</dd></div>)}</dl> : <div className="studio-stack">
+      {downstream && <p className="studio-note">Changes update your plan and outline suggestions. Approved sources and manuscript text are kept;
+        Research refreshes only its preparation.</p>}
+      <label>Research topic<input value={project.topic} maxLength={300} onChange={event => update({ topic: event.target.value })} /></label>
+      <div className="studio-pair">
+        <label>Research domain<input maxLength={150} value={project.domain ?? ""} onChange={event => update({ domain: event.target.value })} /></label>
+        <label>Paper type<select value={project.paperType} onChange={event => update({ paperType: event.target.value })}>
+          {paperTypes.map(type => <option key={type}>{type}</option>)}</select></label>
+      </div>
+      <label>Research problem<textarea maxLength={4000} value={project.problem} onChange={event => update({ problem: event.target.value })} /></label>
+      <label>Main objective<textarea maxLength={4000} value={project.objectives} onChange={event => update({ objectives: event.target.value })} /></label>
+      <label>Research questions<textarea maxLength={4000} value={project.researchQuestions ?? ""} onChange={event => update({ researchQuestions: event.target.value })} /></label>
+      <label>Proposed direction<textarea maxLength={4000} value={project.direction ?? ""} onChange={event => update({ direction: event.target.value })} /></label>
+      <details className="studio-advanced"><summary>Advanced settings</summary><div className="studio-stack">
+        <div className="studio-pair">
+          <label>Assumptions<textarea maxLength={4000} value={project.assumptions} onChange={event => update({ assumptions: event.target.value })} /></label>
+          <label>Unknowns<textarea maxLength={4000} value={project.unknowns} onChange={event => update({ unknowns: event.target.value })} /></label>
+        </div>
+        <label>Search keywords<input value={(project.keywords ?? []).join("; ")} onChange={event => update({
+          keywords: event.target.value.split(";").map(value => value.trim()).filter(Boolean).slice(0, 8) })} /></label>
+        <label>Scope<textarea maxLength={4000} value={project.scope ?? ""} onChange={event => update({ scope: event.target.value })} /></label>
+        <label>Potential contribution<textarea maxLength={4000} value={project.contribution} onChange={event => update({ contribution: event.target.value })} /></label>
+        <small>CiteWise sends search keywords derived from this plan to academic indexes. Keep confidential details out of the plan.</small>
+      </div></details>
+    </div>}
+  </section>;
 }
 
 export default function StudioWizard({ project, update, papers, libraryState, refresh, pendingReference, onResearch, accountReady, syncProject }: {
@@ -345,8 +429,11 @@ export default function StudioWizard({ project, update, papers, libraryState, re
   const [topicRetry, setTopicRetry] = useState(0);
   const suggestions = topicsState?.paperId === paperIdForTopics ? topicsState?.result : undefined;
   const topicsError = topicsState?.paperId === paperIdForTopics ? topicsState?.error : undefined;
+  // Directions are suggested while the author is choosing one. A project that already has a brief or a manuscript
+  // is reopened without generating them again (an explicit retry still does).
+  const directionChosen = Boolean(project.briefTopic) || project.sections.some(section => section.body?.trim());
   useEffect(() => {
-    if (!paperIdForTopics) return;
+    if (!paperIdForTopics || (directionChosen && topicRetry === 0)) return;
     let active = true;
     setTopicsState({ paperId: paperIdForTopics });
     const operation = crypto.randomUUID();
@@ -362,7 +449,7 @@ export default function StudioWizard({ project, update, papers, libraryState, re
       studioLog("REFERENCE TOPICS", "failed", project.id, operation);
     });
     return () => { active = false; };
-  }, [paperIdForTopics, project.id, topicRetry]);
+  }, [paperIdForTopics, project.id, topicRetry, directionChosen]);
   const projectRef = useRef(project);
   projectRef.current = project;
 
@@ -481,20 +568,40 @@ export default function StudioWizard({ project, update, papers, libraryState, re
   async function start() {
     if (project.topic.trim().length < 2 || busy || understanding || (similar && !available)) return;
     const understood = await analyzeTopic();
-    onResearch({ ...understood, ...(available ? {
+    // The analysis is saved as the project's single research plan and shown as a brief; the author continues from there.
+    update({ ...understood, ...(available ? {
       ...referencePlanFor(project, available),
       ...stageReferenceSources(project, available, suggestions?.literature ?? []),
-    } : {}) });
+    } : {}), briefTopic: project.topic });
   }
+
+  // The brief appears once the topic has been analysed (or a plan already exists), so the author can continue in one step.
+  const briefShown = Boolean(project.topic.trim() && !understanding && (project.briefTopic === project.topic
+    || (project.objectives.trim() && project.stage !== "Understand") || (project.objectives.trim() && project.researchQuestions?.trim())));
 
   function chooseTopic(idea: ResearchDirection) {
     if (!available) return;
     studioLog("REFERENCE TOPIC SELECTED", "complete", project.id, crypto.randomUUID(), { source_count: idea.sources.length });
     const selected = { ...project, topic: idea.topic };
     const patch = referencePlanFor(selected, available, idea);
-    onResearch({ ...patch, ...stageReferenceSources(project, available, idea.sources),
+    update({ ...patch, ...stageReferenceSources(project, available, idea.sources),
       topic: idea.topic, title: !project.title || project.title === project.planningTopic ? idea.topic : project.title });
+    // Analyse once the chosen topic is saved, so the brief describes this direction rather than the previous topic.
+    pendingDirection.current = idea;
   }
+
+  const pendingDirection = useRef<ResearchDirection | undefined>(undefined);
+  useEffect(() => {
+    const idea = pendingDirection.current;
+    if (!idea || project.topic !== idea.topic || understanding) return;
+    pendingDirection.current = undefined;
+    void analyzeTopic().then(understood => {
+      // The analysis fills only what the chosen direction left open; the direction's own paper type is kept.
+      const { paperType: _ignored, ...rest } = understood;
+      update({ ...rest, ...(idea.paperType || !_ignored ? {} : { paperType: _ignored }), briefTopic: idea.topic });
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.topic]);
 
   return <section className="studio-panel studio-stack studio-understand">
     <h2>{similar ? "Start with a reference" : "What would you like to research?"}</h2>
@@ -565,9 +672,9 @@ export default function StudioWizard({ project, update, papers, libraryState, re
       <small>CiteWise identifies the research domain, questions, paper type and search keywords, then searches public academic indexes.</small>
       {understanding && <p role="status">Understanding your topic…</p>}
       {understandError && <p role="status">{understandError} You can continue and edit the plan yourself.</p>}
-      <button type="submit" className="studio-button" disabled={project.topic.trim().length < 2 || understanding}>
-        {understanding ? "Analyzing…" : "Analyze topic and find studies"}</button>
+      <button type="submit" className={briefShown ? "studio-button secondary" : "studio-button"} disabled={project.topic.trim().length < 2 || understanding}>
+        {understanding ? "Analyzing…" : briefShown ? "Analyze again" : "Analyze topic"}</button>
     </form>}
-    {project.topic.trim() && project.objectives && <StudioPlan project={project} update={update} />}
+    {briefShown && <ResearchBrief project={project} update={update} busy={understanding} onContinue={() => onResearch({})} />}
   </section>;
 }

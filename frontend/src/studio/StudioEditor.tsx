@@ -2,10 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { Paper } from "../services/papersApi";
 import { countWords, migrateInlineCitations, restore, sectionStatus, snapshot, type Project } from "./model";
 import LiteratureMatrix from "./LiteratureMatrix";
-import ManuscriptGenerator from "./ManuscriptGenerator";
+import ManuscriptGenerator, { type SectionRequest } from "./ManuscriptGenerator";
+import type { SectionAction } from "./orchestraApi";
 import ResearchAssistant from "./ResearchAssistant";
 import type { OrchestraRun } from "./orchestraApi";
 import { SourceCard, SourceWorkspace } from "./StudioSources";
+import { ConfidenceBadge } from "./ConfidencePanel";
+import SectionEvidenceSearch from "./SectionEvidenceSearch";
+import { sectionConfidence, unmappedSentences } from "./sectionConfidence";
 import { Outline, TraceView } from "./StudioWizard";
 
 type Update = (patch: Partial<Project>) => void;
@@ -31,6 +35,24 @@ function SectionText({ value, readOnly, onChange, onSelect, onFocus }: {
     onSelect={event => onSelect(event.currentTarget.value.slice(event.currentTarget.selectionStart, event.currentTarget.selectionEnd))} />;
 }
 
+/** Contextual actions for one section; each runs on that section only and keeps the rest of the manuscript as it is. */
+function SectionMenu({ hasText, disabled, canRestore, onAction }: { hasText: boolean; disabled: boolean; canRestore: boolean;
+  onAction: (action: SectionAction | "find" | "restore") => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const choose = (action: SectionAction | "find" | "restore") => { menu.current?.removeAttribute("open"); onAction(action); };
+  return <details className="studio-section-menu" ref={menu}>
+    <summary aria-label="Section actions">Section actions</summary>
+    <div role="menu">
+      <button role="menuitem" type="button" disabled={disabled} onClick={() => choose("regenerate")}>{hasText ? "Regenerate section" : "Write this section"}</button>
+      <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("expand")}>Expand with evidence</button>
+      <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("improve")}>Improve writing</button>
+      <button role="menuitem" type="button" onClick={() => choose("find")}>Find stronger evidence</button>
+      <button role="menuitem" type="button" disabled={disabled || !hasText} onClick={() => choose("review")}>Review statements</button>
+      {canRestore && <button role="menuitem" type="button" disabled={disabled} onClick={() => choose("restore")}>Restore previous version</button>}
+    </div>
+  </details>;
+}
+
 export default function StudioEditor({ project, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview, onGenerationChange }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; refresh: () => void; saved: boolean; accountReady: boolean;
   syncProject: (project: Project) => Promise<number>; adoptServerCopy: (project: Project, version: number) => void;
@@ -44,6 +66,36 @@ export default function StudioEditor({ project, update, papers, libraryState, re
   const [focused, setFocused] = useState(project.current || project.sections[0]?.id || "");
   const [selection, setSelection] = useState("");
   const generating = run?.status === "pending" || run?.status === "running";
+  const [request, setRequest] = useState<SectionRequest>();
+  const [evidenceFor, setEvidenceFor] = useState("");
+  // Undo of the last section action: the saved previous text, statements and status (no model call).
+  function keepRevision(sectionId: string) {
+    update({ sections: project.sections.map(section => section.id === sectionId && section.generated?.revision
+      ? { ...section, generated: { ...section.generated, revision: { ...section.generated.revision, decided: "kept" } } } : section) });
+  }
+  function restoreSection(sectionId: string, confirmFirst = true) {
+    const history = project.sectionHistory?.[sectionId] ?? [];
+    const previous = history.at(-1);
+    if (!previous || (confirmFirst && !window.confirm("Restore this section to its version before the last change?"))) return;
+    update({
+      sections: project.sections.map(section => section.id === sectionId
+        ? { ...section, body: previous.body, generated: previous.generated ?? undefined } : section),
+      claims: [...project.claims.filter(claim => claim.sectionId !== sectionId), ...previous.claims],
+      sectionHistory: { ...project.sectionHistory, [sectionId]: history.slice(0, -1) },
+    });
+  }
+  function sectionAction(sectionId: string, action: SectionAction, excerpt?: string) {
+    const section = project.sections.find(item => item.id === sectionId);
+    if (!section) return;
+    let replace = false;
+    if ((action === "regenerate" || action === "improve") && unmappedSentences(project, section).length) {
+      // Text the author wrote is only replaced with explicit permission.
+      if (!window.confirm(`"${section.title}" contains text you wrote. Replace the whole section with a new evidence-based draft?`)) return;
+      replace = true;
+    }
+    setFocused(sectionId);
+    setRequest({ sectionId, action, replace, nonce: Date.now(), excerpt });
+  }
   const onRunChange = useCallback((next: OrchestraRun | undefined) => {
     setRun(next);
     onGenerationChange(next?.status === "pending" || next?.status === "running" ? project.id : "");
@@ -64,13 +116,21 @@ export default function StudioEditor({ project, update, papers, libraryState, re
   const words = project.sections.reduce((sum, section) => sum + countWords(section.body), 0);
   const panelStyles = { "--studio-left": left ? "250px" : "0px", "--studio-right": right ? "280px" : "0px" } as CSSProperties;
 
+  // Opening Write from Review & Export with a chosen section scrolls straight to it.
+  useEffect(() => {
+    if (project.current) document.getElementById("studio-section-" + project.current)?.scrollIntoView({ block: "start" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function edit(sectionId: string, body: string) {
+    // Only statements whose mapped text the edit changed lose their check; the rest of the section keeps its verification.
+    const changed = project.claims.filter(claim => claim.sectionId === sectionId && claim.text && claim.status !== "Not checked"
+      && !body.includes(claim.text) && project.sections.find(section => section.id === sectionId)?.body.includes(claim.text));
+    const ids = new Set(changed.map(claim => claim.id));
     update({
       sections: project.sections.map(section => section.id === sectionId ? { ...section, body,
-        ...(section.generated && { generated: { ...section.generated, state: section.generated.state === "references" ? "references" : "pending_verification" } }) } : section),
-      // A mapped claim whose text was edited away needs to be checked again.
-      claims: project.claims.map(claim => claim.sectionId === sectionId && !body.includes(claim.text) && claim.status !== "Not checked"
-        ? { ...claim, status: "Not checked" } : claim),
+        ...(section.generated && changed.length && section.generated.state !== "references" && { generated: { ...section.generated, state: "pending_verification" as const } }) } : section),
+      ...(changed.length && { claims: project.claims.map(claim => ids.has(claim.id) ? { ...claim, status: "Not checked" as const } : claim) }),
     });
   }
 
@@ -85,7 +145,11 @@ export default function StudioEditor({ project, update, papers, libraryState, re
       <aside className="studio-panel studio-editor-left studio-stack" hidden={!left} aria-label="Outline and sources">
         <h3>Outline</h3>
         <nav aria-label="Manuscript sections" className="studio-outline-nav">{project.sections.map(section => {
-          const status = generating && run?.stage_sections?.[run.cursor] === section.id ? { label: "Writing…", tone: "pending" as const } : sectionStatus(section);
+          const confidence = sectionConfidence(project, section);
+          const status = generating && run?.stage_sections?.[run.cursor] === section.id ? { label: "Writing…", tone: "pending" as const }
+            : confidence.kind === "assessed" || confidence.kind === "pending" ? { label: confidence.label,
+              tone: confidence.tone === "strong" ? "verified" as const : confidence.tone === "pending" ? "pending" as const : confidence.tone === "weak" ? "warning" as const : "draft" as const }
+            : sectionStatus(section);
           return <button key={section.id} className="studio-step" type="button" aria-current={focused === section.id ? "true" : undefined}
             onClick={() => { setFocused(section.id); document.getElementById("studio-section-" + section.id)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>
             {section.title || "Untitled section"}<small className={`studio-status studio-status-${status.tone}`}>{status.label}</small></button>;
@@ -106,7 +170,8 @@ export default function StudioEditor({ project, update, papers, libraryState, re
         <label><span className="studio-visually-hidden">Paper title</span><input className="studio-paper-title" disabled={generating}
           placeholder="Untitled paper" value={project.title} onChange={event => update({ title: event.target.value })} /></label>
         <ManuscriptGenerator project={project} accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy}
-          onRunChange={onRunChange} onResearch={onResearch} onReview={onReview} />
+          onRunChange={onRunChange} onResearch={onResearch} onReview={onReview} request={request}
+          onRequestTaken={() => setRequest(undefined)} />
         {tool && <section className="studio-item studio-stack" aria-label={tool}>
           <div className="studio-actions"><h3 className="studio-grow">{tool}</h3>
             <button type="button" className="studio-button secondary" onClick={() => setTool("")}>Close</button></div>
@@ -129,7 +194,38 @@ export default function StudioEditor({ project, update, papers, libraryState, re
           {project.sections.map(section => {
             const references = /^(references|bibliography)$/i.test(section.title.trim());
             return <section className="studio-document-section" id={"studio-section-" + section.id} key={section.id}>
-              <h2>{section.title || "Untitled section"}</h2>
+              <div className="studio-section-heading"><h2>{section.title || "Untitled section"}</h2>
+                {!generating && <ConfidenceBadge project={project} section={section} onFindEvidence={() => setEvidenceFor(section.id)}
+                  onReview={() => sectionAction(section.id, "review")} onCorrect={excerpt => sectionAction(section.id, "correct", excerpt)} />}
+                {!generating && !references && section.generated?.state !== "deterministic" && section.generated?.state !== "author_supplied" &&
+                  <SectionMenu hasText={Boolean(section.body.trim())} disabled={!accountReady}
+                    canRestore={Boolean(project.sectionHistory?.[section.id]?.length)}
+                    onAction={action => action === "find" ? setEvidenceFor(section.id) : action === "restore" ? restoreSection(section.id)
+                      : sectionAction(section.id, action)} />}</div>
+              {(() => {
+                // An applied Improve waits for the author's decision: keep the new wording or discard it.
+                const revision = section.generated?.revision;
+                const previous = project.sectionHistory?.[section.id]?.at(-1);
+                if (generating || !revision || revision.reverted || revision.decided || !previous || previous.runId !== revision.runId) return null;
+                const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+                return <div className="studio-revision-review" role="group" aria-label="Review the improved wording">
+                  <p><small>Improve writing changed this section ({words(previous.body)} → {words(section.body)} words).
+                    {" "}{revision.carried} of {revision.verified_before} verified statements carried over
+                    {revision.restored ? `, ${revision.restored} restored from the previous version` : ""}.</small></p>
+                  <details><summary>Compare with the previous version</summary><p className="studio-revision-previous">{previous.body}</p></details>
+                  <div className="studio-actions">
+                    <button type="button" className="studio-button" onClick={() => keepRevision(section.id)}>Keep changes</button>
+                    <button type="button" className="studio-button secondary" onClick={() => restoreSection(section.id, false)}>Discard</button>
+                  </div>
+                </div>;
+              })()}
+              {section.generated?.revision && section.generated.revision.status !== "improved" && !generating &&
+                <p className="studio-muted studio-revision-note" role="status"><small>{section.generated.revision.reverted
+                  ? "Improve writing would have removed verified information, so the previous version was kept."
+                  : `Improve writing kept ${section.generated.revision.restored} verified statement${section.generated.revision.restored === 1 ? "" : "s"} the rewrite had dropped.`}</small></p>}
+              {evidenceFor === section.id && !generating && <SectionEvidenceSearch project={project} sectionId={section.id} update={update}
+                syncProject={syncProject} onClose={() => setEvidenceFor("")}
+                onUse={action => { setEvidenceFor(""); sectionAction(section.id, action); }} />}
               {references && !section.body.trim() ? <p className="studio-muted">References are added automatically from the sources your manuscript uses.</p> :
                 <SectionText value={section.body} readOnly={generating || references}
                   onFocus={() => { setFocused(section.id); setSelection(""); }}

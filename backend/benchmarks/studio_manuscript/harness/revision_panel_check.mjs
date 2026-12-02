@@ -1,0 +1,22 @@
+// Browser check of the Improve writing review panel on a controlled fixture (no model call).
+import { chromium } from "../../../../frontend/node_modules/playwright/index.mjs";
+const [base, email, project, section] = process.argv.slice(2);
+const check = (name, ok, detail = "") => console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+await page.goto(`${base}/login`); await page.fill("#login-email, input[name=email]", email); await page.fill("#login-password, input[name=password]", "local-e2e-password");
+await Promise.all([page.waitForURL(u => !u.pathname.startsWith("/login")), page.click("button[type=submit]")]);
+const load = async () => { await page.goto(`${base}/studio?project=${project}`); await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Write", exact: true }).click(); await page.waitForTimeout(3000); };
+const saved = () => page.evaluate(async url => (await (await fetch(url, { credentials: "include" })).json()).project, `/api/v1/studio/projects/${project}`);
+await load();
+const panel = page.locator(`#studio-section-${section} .studio-revision-review`);
+check("review panel shown after an applied Improve", await panel.count() === 1, (await panel.innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 160));
+await page.screenshot({ path: process.argv[6] || "/tmp/revision-panel.png" });
+const before = (await saved()).sections.find(row => row.id === section);
+await panel.getByRole("button", { name: "Discard" }).click(); await page.waitForTimeout(5000);
+const after = (await saved()).sections.find(row => row.id === section);
+const previous = process.argv[7];
+check("Discard restores the previous version and saves it", after.body !== before.body && (!previous || after.body === previous), `${before.body.split(/\s+/).length} → ${after.body.split(/\s+/).length} words`);
+check("panel gone after Discard", await panel.count() === 0);
+await browser.close();

@@ -2,6 +2,7 @@ import { Component, FormEvent, type ReactNode, useEffect, useRef, useState } fro
 import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
 import { getPaper, listPapers, paperFileUrl, Paper } from "../services/papersApi";
+import ComparePapers from "../components/ComparePapers";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
 import { evidenceText } from "../utils/evidenceOutcome";
@@ -616,6 +617,7 @@ export default function ResearchPage() {
                 onSelect={(text) => void submit(submitMode, text)} />
             </RecommendationRenderBoundary>}
           </section>}
+          {!demoMode && <ComparePapers papers={papers} currentPaperId={paperId} />}
           <form className="research-form research-composer" aria-label="Ask your paper" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void submit(submitMode); }}>
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}

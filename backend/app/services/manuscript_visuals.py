@@ -10,8 +10,9 @@ Suggestions are returned for the author to accept, edit or discard; nothing is i
 """
 import re
 
-from .literature_matrix import EMPTY_VALUES, NOT_FOUND
+from .literature_matrix import EMPTY_VALUES, NOT_FOUND, design_label
 from .manuscript_engine import KEEP_STATUSES
+from .manuscript_plan import section_role
 
 TABLE_COLUMNS = (("objective", "Objective"), ("methods", "Methods"), ("population", "Data or population"),
                  ("findings", "Key findings"), ("limitations", "Limitations"))
@@ -82,7 +83,64 @@ def selection_flow(project):
             "concepts": "\n".join(steps), "x": "", "y": "", "units": "", "data_csv": "", "assisted": False}
 
 
+def table_section(project):
+    """Where exports place accepted tables: after the comparative section, else after the last body section."""
+    titles = [row["title"] for row in project.get("sections") or [] if row.get("body", "").strip()
+              and section_role(row["title"]) not in {"references", "keywords", "abstract"}]
+    comparative = [title for title in titles if section_role(title) == "comparative"]
+    return (comparative or titles or [""])[-1]
+
+
+def design_table(project):
+    """Study design of each indexed source, from the matrix's quoted design evidence. Two or more labelled studies only."""
+    notes = (project.get("literatureReview") or {}).get("notes") or {}
+    approved = set(project.get("approved") or [])
+    rows, source_ids, counts = [], [], {}
+    for source in project.get("candidates") or []:
+        value = (notes.get(source.get("id")) or {}).get("design") or ""
+        label = design_label(value)
+        if source.get("id") not in approved or not label:
+            continue
+        quote = value[len(label):].lstrip(" ·")
+        rows.append([source_label(source), label, _shorten_quote(quote) if quote else ""])
+        source_ids.append(source["id"])
+        counts[label] = counts.get(label, 0) + 1
+    if len(rows) < 2:
+        return None
+    mix = "; ".join(f"{label.split(' (')[0].lower()} (n = {count})" for label, count in sorted(counts.items(), key=lambda item: -item[1]))
+    return {"id": "table-study-designs", "kind": "study_designs", "title": "Study designs of the reviewed evidence",
+            "caption": (f"Design of each study whose design its own text states: {mix}. Labels come from the quoted sentence, "
+                        "not from a quality appraisal; studies whose design was not found are omitted."),
+            "columns": ["Study", "Study design", "Stated in the study"], "rows": rows, "sourceIds": source_ids}
+
+
+def structure_diagram(project):
+    """A conceptual map of how the research questions lead to the manuscript's themes. It shows this paper's
+    organisation only; it asserts no empirical relationship between the concepts."""
+    questions = [line.strip(" -•\t") for line in re.split(r"\n|(?<=\?)\s+", project.get("researchQuestions") or "")
+                 if len(line.strip(" -•\t")) > 12][:3]
+    themes = [row["title"] for row in project.get("sections") or [] if section_role(row["title"]) == "theme"
+              and row.get("body", "").strip()][:4]
+    if not questions or len(themes) < 2:
+        return None
+    steps = [f"Research question: {text[:110]}" for text in questions] + [f"Theme: {title}" for title in themes] + \
+            ["Synthesis: discussion, limitations and research gaps"]
+    return {"id": "figure-review-structure", "chart": "conceptual", "title": "Conceptual structure of this review",
+            "caption": ("Conceptual diagram of how the research questions are addressed by the manuscript's themes. It "
+                        "describes the organisation of this paper; it does not show relationships established by evidence."),
+            "concepts": "\n".join(steps), "x": "", "y": "", "units": "", "data_csv": "", "assisted": False,
+            "section": next((row["title"] for row in project.get("sections") or [] if section_role(row["title"]) == "introduction"), ""),
+            "nature": "conceptual"}
+
+
 def suggestions(project):
-    table = comparison_table(project)
-    figure = selection_flow(project)
-    return {"tables": [table] if table else [], "figures": [figure] if figure else []}
+    placement = table_section(project)
+    tables = [{**table, "section": placement} for table in (comparison_table(project), design_table(project)) if table]
+    figures = [figure for figure in (selection_flow(project), structure_diagram(project)) if figure]
+    for figure in figures:
+        figure.setdefault("nature", "records")
+        figure.setdefault("section", next((row["title"] for row in project.get("sections") or []
+                                           if section_role(row["title"]) == "search_methods"), placement))
+    return {"tables": tables, "figures": figures,
+            # Numerical charts need comparable values from the author or the sources; CiteWise never derives them.
+            "charts_note": "Numerical charts are built only from data you provide (CSV) or values you confirm from your sources."}

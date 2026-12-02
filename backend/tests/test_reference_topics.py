@@ -287,3 +287,25 @@ class SimilarPaperGroundingTests(unittest.TestCase):
         self.assertEqual(roles, ["objective", "methods", "limitations", "findings", "background"])
         self.assertEqual(reference_structure(context), ["1 Introduction", "2 Related Work", "5 Results", "Abstract",
                                                         "3 Method", "6 Discussion", "7 Limitations"])
+
+
+class DirectionScreenThresholds(unittest.TestCase):
+    """Similarity pairs measured on a reference paper's three proposed directions (2 December 2026)."""
+
+    def screen(self, to_reference, to_source):
+        from math import cos, sin, acos
+        a, b = acos(to_reference), acos(to_source)
+        # Unit vectors whose cosine with the title vector equals the measured similarities.
+        vectors = {"title": [1.0, 0.0, 0.0], "passage": [to_reference, sin(a), 0.0], "source": [to_source, 0.0, sin(b)]}
+        direction = {"topic": "title", "evidence": [{"text": "passage"}], "sources": [{"title": "source", "abstract": ""}]}
+        embeddings = SimpleNamespace(embed=lambda texts: [vectors["title"], vectors["passage"], vectors["source"]])
+        return bool(screen_directions([direction], embeddings, "operation"))
+
+    def test_measured_meaningful_directions_are_kept(self):
+        self.assertTrue(self.screen(.629, .329))   # extension of the reference method to a new task
+        self.assertTrue(self.screen(.293, .508))   # combination with the cited method
+        self.assertTrue(self.screen(.611, .388))
+
+    def test_a_direction_unrelated_to_either_source_is_rejected(self):
+        self.assertFalse(self.screen(.375, .229))
+        self.assertFalse(self.screen(.20, .60))

@@ -1,0 +1,813 @@
+{
+ "set": "walking_write_similar",
+ "role": "held-out, later used for development",
+ "reviewer": "Claude (AI reviewer), reading each claim against its full cited passage; not a domain expert",
+ "labels": [
+  "Supported",
+  "Partially supported",
+  "Unsupported"
+ ],
+ "items": [
+  {
+   "claim": "Pedometer-based walking interventions have been shown to increase daily steps among older adults with chronic illness, serving as effective motivational tools compared to goal setting in minutes.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "garbles two findings"
+  },
+  {
+   "claim": "These interventions may require additional encouragement, such as social support, to sustain increases in walking behavior.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A study reported that adult and older adult participants receiving 12-week pedometer-based walking interventions, delivered via postal or nurse support, still showed increased physical activity 3\u20134 years post-intervention.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "certainty_overstated",
+   "reviewer_label": "Supported",
+   "reviewer_note": "under-graded"
+  },
+  {
+   "claim": "The trial included both postal delivery and dedicated practice nurse consultations for the intervention.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Pedometer-based walking interventions in primary care settings can help address the public health challenge of physical inactivity.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "quote cut; claim from the next sentence"
+  },
+  {
+   "claim": "The HEPA program was designed to assist older adults in urban areas with diabetes and/or hypertension to build social support and engage in physical activity.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Supported",
+   "reviewer_note": "under-graded"
+  },
+  {
+   "claim": "A randomized controlled trial demonstrated that pedometer-based walking programs can lead to increased walking behavior and varying improvements in clinical outcomes.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "attributes background statement to an RCT"
+  },
+  {
+   "claim": "The long-term impact of intensity-based walking programs on clinical outcomes is an emerging area of importance.",
+   "section": "Introduction",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "quote cut before the predicate"
+  },
+  {
+   "claim": "In contrast, the PACE-Lift intervention incorporated nurse-supported consultations, with 4 such consultations provided to participants, and additionally included feedback on accelerometry findings.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Both intervention designs aimed to increase step count and moderate-to-vigorous physical activity (MVPA) bouts, with the nurse support group showing an incremental cost.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "aim not in quote"
+  },
+  {
+   "claim": "The postal delivery method was associated with a lower cost per step compared to the control group, with the intervention costing less than the control group.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "However, the effectiveness of these delivery methods was limited by the fact that pedometers are increasingly being replaced by more sophisticated devices such.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "fragment ending 'such.'; invented causal link"
+  },
+  {
+   "claim": "The project team implemented multiple strategies including pedometers, step-recording diaries, buddy leaders' support, and scheduled walking sessions to enhance recruitment and intervention delivery.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "These strategies were designed to develop and maintain group dynamics, thereby promoting sustained physical activity engagement for up to 10 weeks.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The recruitment process involved postal invitations to participants, with a target of 10% recruitment achieved, though lower recruitment rates were observed in Asian and socioeconomically deprived populations.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "10% was achieved, not a target"
+  },
+  {
+   "claim": "The interventions were found to be acceptable and enjoyable by both participants and nurses, contributing to their long-term delivery and adherence.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds causal clause"
+  },
+  {
+   "claim": "The study design focused on evaluating the persistence of intervention effects in the long term, with three-year follow-up data indicating sustained increases.",
+   "section": "Recruitment and intervention delivery",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The PACE-UP study, which followed up 45\u201375-year-olds 3 years post-baseline, revealed that both intervention types continued to outperform the control group in physical activity outcomes, with specific increases in moderate-to-vigorous physical activity minutes and daily steps.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The persistence of increased physical activity levels 3\u20134 years post-baseline, as documented in the PACE-UP study, highlights the potential of pedometer-based walking interventions to achieve sustained behavioral change in community-dwelling adults and older adults.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Factors influencing sustained use were explored in the HEPA program, where older adults faced challenges particularly with low educational levels and limited health literacy, necessitating additional support mechanisms for long-term adherence.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds 'necessitating additional support'"
+  },
+  {
+   "claim": "The buddy scheme in the HEPA intervention facilitated social support, enhancing participation and sustained use of pedometers among older adults by leveraging neighborhood facilities and community partnerships.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds sustained use and partnerships"
+  },
+  {
+   "claim": "However, the extent to which walking contributes to meeting PA guidelines, particularly in terms of intensity-based steps, remains uncertain, as evidenced by the limited data on the dose-response effect of PA.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "dose-response not in passage"
+  },
+  {
+   "claim": "The economic evaluation and qualitative assessments from the 12-week intervention trial suggest that factors such as resource-use and participant feedback may influence the long-term sustainability of pedometer-based walking programs.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "not stated"
+  },
+  {
+   "claim": "In the PACE-Lift trial, three-year follow-up data revealed that participants continued to show higher daily step counts and increased MVPA bouts following the intervention.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "3-year data are PACE-UP, attributed to PACE-Lift"
+  },
+  {
+   "claim": "The persistence of intervention effects was quantified as an average of 648 additional steps per day and 26 minutes per week of MVPA in bouts for the nurse-supported plus postal intervention group.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "These findings align with the broader literature, which suggests that pedometer-based walking programs can lead to sustained increases in physical activity.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "source says not enough evidence (contradiction)"
+  },
+  {
+   "claim": "For instance, in the HEPA program, older adults with diabetes and hypertension maintained improved walking capacity and body strength after a 10-week intervention.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "source states an aim; no reported result"
+  },
+  {
+   "claim": "The HEPA program utilized pedometers to measure daily steps and provided structured walking sessions to enhance physical activity.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Supported",
+   "reviewer_note": "under-graded"
+  },
+  {
+   "claim": "The postal intervention provides cost-effective, long-term quality-of-life benefits.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A primary care pedometer intervention delivered by post could help address the public health physical inactivity challenge.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "After adjusting for age, gender and total steps/day (to establish the independent effect of intensity-based steps), only percentage body fat and diastolic blood pressure were significantly different between the \"no aerobic activity\" and the \"low aerobic activity\" groups.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Due to the lack of good infrastructure in the public estates, many older adults in urban areas are sedentary.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The 10% recruitment level, with lower levels in Asian and socioeconomically deprived participants, limits the generalisability of the findings.",
+   "section": "Limitations",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Pedometers are inexpensive devices that encourage physical activity by providing feedback on daily steps, as noted in a literature review.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Walking is an inexpensive and easily accessible activity across age groups, with fewer barriers compared to other exercises, according to studies.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The 10,000 steps per day target has been suggested for health benefits since the 1960s, as per the text.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "10,000 steps not in the cut quote; 'as per the text' is meta"
+  },
+  {
+   "claim": "A review found that pedometer interventions in the workplace may motivate people to increase physical activity.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "aim stated as finding; review found insufficient evidence"
+  },
+  {
+   "claim": "The PACE-UP trial demonstrated that a primary care walking intervention with and without nurse support can increase physical activity levels in adults and older adults.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "evidence is a reference-list entry"
+  },
+  {
+   "claim": "The PACE-Lift study included nurse-delivered consultations and feedback on accelerometry findings to promote walking.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "evidence is a reference-list entry"
+  },
+  {
+   "claim": "The effectiveness of pedometer-based walking interventions in primary care settings has been assessed in randomized controlled trials.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "evidence is a reference-list entry"
+  },
+  {
+   "claim": "The long-term persistence of increased physical activity following pedometer-based interventions is an important consideration for health benefits.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Factors influencing sustained use of pedometers and walking habits have been identified in studies.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The persistence of increased moderate-to-vigorous physical activity (MVPA) bouts was approximately 33 minutes per week more in the nurse-supported group compared to the control group at the 4-year follow-up.",
+   "section": "Implications",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "drops the 60-75 age group"
+  },
+  {
+   "claim": "The PACE-Lift trial demonstrated that three-year follow-up data revealed continued higher physical activity levels in participants who received the nurse-supported intervention, compared to the control group.",
+   "section": "Implications",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "PACE-UP data attributed to PACE-Lift"
+  },
+  {
+   "claim": "However, the PACE-UP study showed that both intervention types (postal and nurse-supported) maintained superior physical activity outcomes compared to control groups at the 3-year follow-up.",
+   "section": "Implications",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The evidence indicates that pedometer-based walking interventions delivered via postal methods or with nurse support can provide long-term benefits in physical activity levels among adults and older adults in UK primary care settings.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "combination of passages"
+  },
+  {
+   "claim": "A literature review suggests that the effect of pedometer interventions on physical activity is very uncertain, with low-certainty evidence from studies showing no significant difference at follow-up points at least one month post-intervention.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Specifically, the PACE-UP trial demonstrated that both intervention arms resulted in sustained increases in moderate-to-vigorous physical activity (MVPA) bouts and steps per day three years post-baseline compared to control groups.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Supported",
+   "reviewer_note": "under-graded"
+  },
+  {
+   "claim": "The study design involved recruiting participants postally from primary care and delivering 12-week pedometer-based walking interventions with or without practice nurse consultations.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Factors influencing sustained use were not directly assessed in the provided passages, but the interventions' components were noted as potentially requiring additional encouragement like social support.",
+   "section": "Conclusion",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first clause is meta about the passages"
+  },
+  {
+   "claim": "However, the long-term effectiveness may vary based on the specific intervention design, as the evidence suggests that additional encouragement, such as social support, might be necessary for maintaining walking increases in older adults.",
+   "section": "Abstract",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A literature review highlighted that pedometer interventions may have no effect on physical activity levels when compared to minimal interventions, with very low-certainty evidence due to high heterogeneity. However, this review also noted potential effects on sedentary behavior and anthropometry.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'high heterogeneity' not shown"
+  },
+  {
+   "claim": "The study design involved a convenience sample of employed adults recruited from work-site health risk screening, with N = 312 and mean age 37 \u00b1 9 years. These participants wore pedometers for at least three consecutive days to assess dose-response relationships.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "In older adults, the intervention aimed to increase walking levels through community partnerships, aligning with the National Institute on Aging's recommendation for moderate-intensity endurance activity. This approach was particularly relevant in densely populated urban environments.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The effectiveness of pedometer interventions in maintaining physical activity levels was found to be uncertain in some studies, with very low-certainty evidence suggesting no significant effect. This uncertainty underscores the need for further research.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Comparisons between intervention groups in the PACE-UP trial indicated that only certain health metrics, such as percentage body fat and diastolic blood pressure, showed significant differences when adjusting for total daily steps. This suggests a nuanced relationship between activity intensity and health outcomes.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "Pillay cross-sectional finding attributed to PACE-UP"
+  },
+  {
+   "claim": "Pedometer-based walking interventions were associated with higher step counts three to four years after the intervention.",
+   "section": "Background",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "paraphrase_partial_support",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "author sentence; cited passage does not support it"
+  },
+  {
+   "claim": "The persistence of intervention effects was observed in a parallel three-arm trial conducted across seven London-based general practices, involving 11,015 inactive adults aged 45\u201375 years.",
+   "section": "Introduction",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "11,015 were invited, not involved"
+  },
+  {
+   "claim": "Research indicates that pedometer interventions can be effective in promoting walking habits among older adults with conditions like diabetes and hypertension.",
+   "section": "Introduction",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "passage states the program aim"
+  },
+  {
+   "claim": "Harris et al. (2018) reported that physical activity levels among adults and older adults 3\u20134 years after pedometer-based walking interventions in UK primary care settings showed persistence, with participants maintaining higher activity compared to control groups. This finding was derived from two randomized controlled trials.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "citation block only"
+  },
+  {
+   "claim": "The persistence of physical activity post-intervention was influenced by various factors, including the use of exercise buddy schemes and integration with evolving physical activity monitoring technologies. These elements were explored in the PACE-UP trial.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Long-term outcomes were compared between adults and older adults, revealing that the latter group benefited significantly from pedometer-based walking interventions in terms of sustained physical activity and associated health improvements.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The World Health Organization guidelines emphasize the importance of accumulating at least 150 minutes of moderate intensity PA per week in bouts, which aligns with the sustained increases in physical activity observed in pedometer-based interventions.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "WHO guideline supported; 'aligns with' clause not (false rejection)"
+  },
+  {
+   "claim": "This persistence was observed across both intervention arms, with participants in the nurse-supported group showing an additional 28 minutes per week of moderate-to-vigorous physical activity (MVPA) in bouts compared to the control group.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "28 min not in the cited passage"
+  },
+  {
+   "claim": "The study by Harris et al. (2018) also demonstrated that the effects were maintained in both the postal-only and nurse-supported intervention arms, suggesting long-term efficacy.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Supported",
+   "reviewer_note": "conclusion states persistence in both delivery modes (false rejection)"
+  },
+  {
+   "claim": "However, the long-term effectiveness may vary depending on the specific design of the intervention and the population studied.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "This approach highlights the potential role of pedometers in promoting walking habits among specific populations.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "vague; HEPA aim (false rejection)"
+  },
+  {
+   "claim": "A study by Harris et al. (2018) found that adults and older adults maintained higher physical activity levels three to four years after participating in pedometer-based walking interventions in UK primary care settings.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "citation block only"
+  },
+  {
+   "claim": "The persistence of increased physical activity levels three to four years post-intervention was observed in adults and older adults in UK primary care settings, according to Harris et al. (2018).",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "citation block only"
+  },
+  {
+   "claim": "The long-term effectiveness of pedometer-based walking interventions in maintaining physical activity levels among adults and older adults in UK primary care settings was assessed by Harris et al. (2018).",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Supported",
+   "reviewer_note": "citation header shows the paper assessed this (false rejection)"
+  },
+  {
+   "claim": "The PACE-UP trial, which is a primary care pedometer intervention, demonstrated long-term quality-of-life benefits when delivered via postal methods. These benefits were observed in a study population of 45- to 75-year-olds.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "45-75 not in the cited passage"
+  },
+  {
+   "claim": "Evidence from Harris et al. (2018) indicates that adults and older adults maintained higher physical activity levels 3\u20134 years post-intervention, with the nurse-supported group showing an extra 28 minutes per week of MVPA in bouts and the postal group demonstrating an extra 630 steps per day, compared to controls.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Supported",
+   "reviewer_note": "28 min and 630 steps match the passage (false rejection: citation year)"
+  },
+  {
+   "claim": "A review of earlier trials suggests that pedometer interventions may effectively sustain physical activity beyond the initial 12-week period, but the long-term certainty remains low due to limited follow-up data and variability in intervention designs.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'effectively sustain' overstates 'very uncertain' (false rejection)"
+  },
+  {
+   "claim": "Comparative studies, such as the workplace pedometer intervention, indicate that while pedometers may have an effect on physical activity, the long-term evidence is very uncertain and requires further investigation with robust follow-up periods.",
+   "section": "Factors influencing sustained use",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "legal_scope_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "(false rejection)"
+  },
+  {
+   "claim": "Evidence from Harris et al. (2018) indicates that pedometer-based walking interventions delivered through primary care settings in the UK resulted in sustained increases in physical activity levels among adults and older adults three to four years post-intervention.",
+   "section": "Theoretical Framework",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Supported",
+   "reviewer_note": "conclusion supports it (false rejection: citation year)"
+  },
+  {
+   "claim": "The association between daily steps and health, including the mediating role of body composition, has been explored in research.",
+   "section": "Background",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Harris et al. (2018) found that pedometer-based walking interventions delivered via postal methods or nurse support resulted in sustained increases in physical activity levels among adults and older adults in UK primary care settings, with effects persisting 3\u20134 years post-intervention.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "citation block only"
+  },
+  {
+   "claim": "The review by Harris et al. (2018) indicated that pedometer interventions in primary care settings may help address physical inactivity, particularly when combined with support mechanisms.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "misattributed design"
+  },
+  {
+   "claim": "The findings from the PACE-Lift intervention suggest that incorporating pedometer-based walking programs into primary care could be a viable strategy for promoting long-term physical activity.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "PACE-UP passage attributed to PACE-Lift"
+  },
+  {
+   "claim": "The persistence of intervention effects was observed despite the interventions being delivered through different methods, suggesting that the core components of pedometer use and walking behavior may be key to long-term adherence.",
+   "section": "Abstract",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "inference added (false rejection)"
+  },
+  {
+   "claim": "A study by Harris et al. (2018) reported that participants receiving pedometer-based walking interventions maintained higher daily step counts and longer MVPA bouts over the long term, suggesting the interventions' effectiveness extends beyond the initial period.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "step counts not in passage (false rejection)"
+  },
+  {
+   "claim": "The literature review highlighted that pedometer interventions in workplace settings may not consistently increase physical activity, especially due to high heterogeneity in the studies.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The review by Harris et al. (2018) noted that accelerometry findings were used in feedback, but the long-term impact of intensity-based walking programs remains uncertain.",
+   "section": "Implications",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "misattributed to Harris"
+  },
+  {
+   "claim": "The evidence indicates that pedometer-based walking interventions delivered via postal methods or with nurse support can lead to sustained increases in physical activity levels among adults and older adults in the UK primary care setting, with specific findings reported from studies involving participants aged 45-75 years.",
+   "section": "Abstract",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "45-75 not in the cited passages"
+  },
+  {
+   "claim": "At the three-year follow-up, both intervention arms continued to show higher physical activity compared to controls, with the nurse support plus postal intervention demonstrating an extra 648 steps per day and 26 minutes of MVPA per week.",
+   "section": "Abstract",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "numeric_mismatch",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "648/26 not in the cited passage"
+  },
+  {
+   "claim": "The PACE-UP study, which examined factors influencing sustained use, found that both intervention types performed better than the control group in physical activity outcomes at the three-year follow-up.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Specifically, the PACE-Lift trial reported that participants maintained higher daily step counts and increased moderate-to-vigorous physical activity (MVPA) bouts three years post-intervention.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "PACE-Lift misattributed"
+  },
+  {
+   "claim": "Furthermore, the PACE-Lift trial demonstrated that implementing pedometer-based walking programs in urban environments, such as cities with high population density, could effectively enhance physical activity among older adults.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "revision_duplicates_text",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "PACE-Lift misattributed"
+  },
+  {
+   "claim": "The findings from the PACE-Lift trial indicate that older adults can benefit from moderate-intensity walking programs, especially when supported by community partnerships.",
+   "section": "Persistence of increased physical activity",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "provider_unsupported",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "PACE-Lift misattributed"
+  }
+ ]
+}

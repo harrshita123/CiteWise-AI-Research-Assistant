@@ -255,6 +255,9 @@ _ENTRY_SIGNALS = (
     re.compile(r"(?:^|\n)\s*\[\d{1,3}\]\s+[A-Z]"),                           # [12] Author
     re.compile(r"\b(?:Proc\.|Proceedings of|In Proceedings|J\.\s?[A-Z]|Vol\.|vol\.|arXiv preprint|Trans\.)"),
     re.compile(r"\b[A-Z][a-z'\-]+,\s(?:[A-Z]\.\s?){1,3}(?:,|&|and)"),       # Smith, J. A., / Smith, J. &
+    re.compile(r"\b[A-Z][a-z'\-]+,\s(?:[A-Z]\.\s?-?){1,3};"),                # Smith, J.; Lee, K.;
+    re.compile(r"\[(?:CrossRef|PubMed|Google Scholar|Web of Science)\]", re.I),  # linked-reference markers
+    re.compile(r"\b(?:19|20)\d{2},\s*\d{1,4},\s*\d{2,}"),                     # 2022, 10, 1073914 (year, volume, article)
 )
 _YEAR_ENTRY = re.compile(r"\(\s*(?:19|20)\d{2}[a-z]?\s*\)\s*\.|\b(?:19|20)\d{2}[a-z]?\.\s+[A-Z]")
 
@@ -281,7 +284,57 @@ def is_bibliography(section, text):
     return bool(_REFERENCE_HEADING.match(heading)) or looks_like_reference_list(text)
 
 
-def rank_indexed_windows(rows, query, *, focus="", avoid=frozenset(), limit=4):
+# Passages that state what a study set out to do, who wrote it, or which keywords it used carry no findings; a
+# writer given them produces aims restated as results, which verification then (correctly) removes.
+_NON_EVIDENCE_SECTION = re.compile(r"\b(?:objectives?|aims?|scope|purpose of the study|research questions?|hypothes[ie]s|keywords?|"
+                                   r"author|affiliation|acknowledg|funding|conflicts? of interest|table of contents)\b", re.I)
+_AIM_SENTENCE = re.compile(r"\b(?:this|the present|our) (?:study|research|paper|review|work) (?:aims|seeks|intends|will|attempts)|"
+                           r"\b(?:aims?|objectives?) (?:of (?:this|the) (?:study|research|paper))? ?(?:is|are|was|were) to\b|"
+                           r"^\W*(?:to (?:assess|analy[sz]e|examine|identify|explore|evaluate|investigate|study|determine))\b", re.I | re.M)
+_BYLINE = re.compile(r"(?:[A-Z][a-z]+ [A-Z][a-z]+\s*[¹²³⁴⁵⁶⁷⁸⁹\d*]\s*,\s*){2,}|\b(?:corresponding author|e-?mail|ORCID)\b", re.I)
+_FINDINGS_SECTION = re.compile(r"\b(?:results?|findings?|discussion|conclusions?|outcomes?|evaluation|analysis)\b", re.I)
+_REPORTED = re.compile(r"\b(?:found|showed|shows|reported|revealed|observed|associated with|was (?:higher|lower)|were (?:higher|lower)|"
+                       r"increased|decreased|reduced|improved|significant(?:ly)?)\b|\d+(?:\.\d+)?\s?%|\bp\s?[<=]\s?0?\.\d", re.I)
+
+
+def snap_to_sentences(window):
+    """Trim a fixed-size window to whole sentences, so the writer is never shown (and never copies) half a sentence.
+    A window without usable sentence boundaries is returned unchanged."""
+    begin = 0
+    if not re.match(r"[A-Z0-9\"“(\[]", window):
+        start = re.search(r"[.!?][\"”)\]]*\s+(?=[A-Z0-9\"“(\[])", window)
+        begin = start.end() if start else 0
+    ends = [match.end() for match in re.finditer(r"[.!?][\"”)\]]*(?=\s|$)", window) if match.end() > begin]
+    trimmed = window[begin:ends[-1] if ends else len(window)].strip()
+    return trimmed if len(trimmed) >= 80 else window
+
+
+# What counts as useful evidence depends on the section being written: a study's aims and design are what an
+# Introduction or Methods section may describe, while findings sections need reported results.
+_METHOD_SECTION = re.compile(r"\b(?:methods?|methodology|materials|design|procedure|data collection|participants|sampl\w*|study area)\b", re.I)
+_LIMIT_SECTION = re.compile(r"\b(?:limitations?|strengths and limitations|future (?:work|research)|threats to validity)\b", re.I)
+DESIGN_PURPOSES = {"introduction", "background", "methods", "search_methods"}
+
+
+def evidence_value(row, text, purpose=None):
+    """How useful a passage is for this section: 0 none (bylines, keyword lists, and, outside sections that describe
+    study designs, passages that only state aims), 1 usable, 2 strongest for this section's purpose."""
+    section = row.get("section") or ""
+    if _BYLINE.search(text[:300]) or re.search(r"\b(?:keywords?|author|affiliation|acknowledg|funding|conflicts? of interest)\b", section, re.I):
+        return 0
+    aims_only = len(_AIM_SENTENCE.findall(text)) >= 2 or (_NON_EVIDENCE_SECTION.search(section) and not _FINDINGS_SECTION.search(section))
+    if purpose in DESIGN_PURPOSES:
+        if purpose == "methods" and _METHOD_SECTION.search(section):
+            return 2
+        return 1 if aims_only else 2 if _FINDINGS_SECTION.search(section) and purpose != "methods" else 1
+    if aims_only:
+        return 0
+    if purpose in {"limitations", "gaps"} and _LIMIT_SECTION.search(section):
+        return 2
+    return 2 if _FINDINGS_SECTION.search(section) or len(_REPORTED.findall(text)) >= 2 else 1
+
+
+def rank_indexed_windows(rows, query, *, focus="", avoid=frozenset(), limit=4, purpose=None):
     terms = _proposition_terms(query)
     focus_terms = _proposition_terms(focus)
     by_paper = {}
@@ -313,14 +366,17 @@ def rank_indexed_windows(rows, query, *, focus="", avoid=frozenset(), limit=4):
                     sentence_scores.append(2 * len((terms & title) & sentence_words) + len(terms & sentence_words))
             section_terms = _proposition_terms(row["section"] or "")
             # Passages already used by earlier sections rank below unused ones.
-            return (int(row.get("id") not in avoid), 2 * len(focus_terms & section_terms) + len(focus_terms & words),
-                    max(sentence_scores, default=0), len(terms & words) + len(title & words))
+            value = evidence_value(row, cleaned, purpose)
+            # Unused passages first; passages without findings last; then the section's focus, then passages that
+            # report results, then topic overlap.
+            return (int(row.get("id") not in avoid), int(value > 0), 2 * len(focus_terms & section_terms) + len(focus_terms & words),
+                    value + max(sentence_scores, default=0), len(terms & words) + len(title & words))
 
-        text = max(windows, key=rank) or source[:720]
+        text = snap_to_sentences(max(windows, key=rank) or source[:720])
         by_paper.setdefault(row["paper_id"], []).append((rank(text), {**row, "text": text}))
     sources = [sorted(matches, key=lambda match: match[0], reverse=True) for matches in by_paper.values()]
-    if len(sources) > 4:
-        sources.sort(key=lambda matches: matches[0][0], reverse=True)
+    # Sources are ordered by their best passage; one passage per source is taken in turn, so diversity is kept.
+    sources.sort(key=lambda matches: matches[0][0], reverse=True)
     per_source = 2 if limit <= 4 else 3
     return [matches[index][1] for index in range(per_source) for matches in sources if index < len(matches)][:limit]
 

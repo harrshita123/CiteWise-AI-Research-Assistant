@@ -1,0 +1,82 @@
+"""Local Research Q&A provider: same prompts and schemas as the OpenRouter provider, loopback transport only."""
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+from app.providers.answers import Evidence
+from app.providers.ollama_answers import OllamaAnswerProvider
+
+
+def ollama_reply(content, prompt=120, output=30, reason="stop"):
+    response = Mock(status_code=200)
+    response.json.return_value = {"model": "local-qa", "message": {"role": "assistant", "content": content},
+                                  "done_reason": reason, "prompt_eval_count": prompt, "eval_count": output}
+    return response
+
+
+class OllamaAnswerProviderTests(unittest.TestCase):
+    def test_only_a_loopback_server_is_accepted(self):
+        with self.assertRaises(ValueError):
+            OllamaAnswerProvider("http://10.0.0.5:11434", "local-qa")
+        self.assertTrue(OllamaAnswerProvider("http://127.0.0.1:11434", "local-qa").available())
+
+    def test_shared_prompt_and_schema_over_the_native_local_api(self):
+        provider = OllamaAnswerProvider("http://127.0.0.1:11434", "local-qa", timeout=90, context_tokens=8192)
+        evidence = [Evidence("e1", "Drip irrigation raised tomato yield by 18% in two field trials.")]
+        with patch("app.providers.ollama_answers.requests.post",
+                   return_value=ollama_reply(json.dumps({"questions": ["How much did drip irrigation raise tomato yield?"]}))) as post:
+            questions = provider.recommend_questions("pdf", "", evidence, 3)
+        self.assertEqual(questions, ["How much did drip irrigation raise tomato yield?"])
+        url, sent = post.call_args.args[0], post.call_args.kwargs["json"]
+        self.assertEqual(url, "http://127.0.0.1:11434/api/chat")
+        self.assertEqual((sent["model"], sent["think"], sent["stream"]), ("local-qa", False, False))
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertEqual(sent["options"]["temperature"], 0)
+        self.assertEqual(sent["format"]["required"], ["questions"])
+        self.assertNotIn("provider", sent)  # no paid routing fields
+        self.assertNotIn("headers", post.call_args.kwargs)  # no API key is sent anywhere
+        self.assertIn("Every question must be answerable", sent["messages"][0]["content"])  # shared prompt
+
+    def test_no_fallback_model_is_tried(self):
+        provider = OllamaAnswerProvider("http://127.0.0.1:11434", "local-qa")
+        route = provider.router.for_stage("citewise_answer")
+        self.assertEqual((route.model, route.alternatives(require_zdr=False)), ("local-qa", ()))
+        failure = Mock(status_code=500)
+        failure.json.return_value = {"error": "model failed"}
+        with patch("app.providers.ollama_answers.requests.post", return_value=failure) as post:
+            with self.assertRaises(Exception):
+                provider.recommend_questions("pdf", "", [Evidence("e1", "Some evidence text here.")], 2)
+        self.assertTrue(all(call.kwargs["json"]["model"] == "local-qa" for call in post.call_args_list))
+
+
+class DeepSeekTemplateTests(unittest.TestCase):
+    def test_thinking_template_gets_a_closed_empty_thinking_block(self):
+        # Measured: with think=false this template still produced 400 thinking tokens and an empty answer.
+        provider = OllamaAnswerProvider("http://127.0.0.1:11434", "local-qa")
+        show = Mock(); show.json.return_value = {"template": "<｜User｜>{{ .Prompt }}<｜Assistant｜>"}
+        generate = Mock(status_code=200)
+        generate.json.return_value = {"model": "local-qa", "response": json.dumps({"questions": ["What was measured?"]}),
+                                      "done_reason": "stop", "prompt_eval_count": 50, "eval_count": 9}
+        with patch("app.providers.ollama_answers.requests.post", side_effect=[show, generate]) as post:
+            self.assertEqual(provider.recommend_questions("pdf", "", [Evidence("e1", "Step counts were measured <script>.")], 1),
+                             ["What was measured?"])
+        url, sent = post.call_args.args[0], post.call_args.kwargs["json"]
+        self.assertEqual(url, "http://127.0.0.1:11434/api/generate")
+        self.assertTrue(sent["raw"])
+        self.assertTrue(sent["prompt"].endswith("<｜Assistant｜><think>\n\n</think>\n\n"))
+        self.assertNotIn("<script>", sent["prompt"])  # untrusted text cannot open a delimiter
+        self.assertEqual(sent["format"]["properties"]["questions"]["maxItems"], OllamaAnswerProvider.MAX_ITEMS)
+
+
+class AssessmentQuoteTests(unittest.TestCase):
+    def test_exact_repeats_of_a_quote_are_removed(self):
+        provider = OllamaAnswerProvider("http://127.0.0.1:11434", "local-qa")
+        provider._raw_final = False
+        quote = "postal +627 (95% CI: 198-1,056)"
+        reply = {"level": "sufficient", "missing_information": "", "supporting_quotes": [
+            {"chunk_id": "c1-a", "quote": quote}, {"chunk_id": "c2-b", "quote": "nurse +670 steps per day"},
+            {"chunk_id": "c1-a", "quote": "  postal +627 (95% CI: 198-1,056) "}]}
+        with patch("app.providers.ollama_answers.requests.post", return_value=ollama_reply(json.dumps(reply))):
+            result = provider.assess("How many steps?", [Evidence("c1-a", quote), Evidence("c2-b", "nurse +670 steps per day")])
+        self.assertEqual([q.quote.strip() for q in result.supporting_quotes], [quote, "nurse +670 steps per day"])
+        self.assertEqual(result.chunk_ids, ["c1-a", "c2-b"])

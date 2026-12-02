@@ -1,7 +1,8 @@
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
-  | "verify_manuscript" | "assist";
+  | "verify_manuscript" | "assist" | "section_action";
+export type SectionAction = "regenerate" | "expand" | "improve" | "review" | "correct";
 export type OrchestraVenue = "article" | "cvpr2025" | "iclr2025";
 export type OrchestraMaterials = { notes: string; methodology: string; study_state: "proposal" | "completed" | "unspecified"; results: string; guidelines: string };
 export type OrchestraFigure = { chart: "line" | "bar" | "scatter" | "distribution" | "conceptual"; title: string;
@@ -18,12 +19,12 @@ export type OrchestraArtifact = { role: string; section: string | null; usage?: 
     issues?: { section_title: string; excerpt: string; kind: string; suggestion: string }[];
     cells?: { column: string; quote: string; source_id: string; title: string; page: number | null; section: string | null; evidence_id: string }[];
     section_plan?: { title: string; purpose: string; points: string[]; evidence_ids: string[]; figures: string[]; missing: string[] }[] } };
-export type OrchestraRun = { id: string; project_version: number; task: OrchestraTask; section_id?: string | null; status: "pending" | "running" |
+export type OrchestraRun = { id: string; project_version: number; task: OrchestraTask; section_id?: string | null; action?: SectionAction | null; status: "pending" | "running" |
   "awaiting_review" | "completed" | "failed" | "cancelled"; stages: string[]; cursor: number; reason?: string | null;
   stage_sections?: (string | null)[];
   stage_retries?: boolean[];
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
-  retry_at?: string | null; artifacts?: OrchestraArtifact[] };
+  retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
 export type OrchestraCapabilities = { upstream: string; model_transport: boolean; pdf_export: boolean; model_provider?: string | null; model?: string | null };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1/studio/projects";
@@ -63,12 +64,16 @@ export const orchestraRuns = (id: string, signal?: AbortSignal) => json<Orchestr
 export const orchestraRun = (id: string, run: string, signal?: AbortSignal) => json<OrchestraRun>(runPath(id, run), undefined, signal);
 export const startOrchestra = (id: string, body: { version: number; task: OrchestraTask; section_id?: string;
   instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
-  length?: "concise" | "standard" | "detailed" }) =>
+  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
 export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);
+/** Current publication status of each cited source from the Library (no model or provider call). */
+export type ReferenceStatus = { paperId: string; status: string | null; reason_code: string | null; verified: boolean };
+export const referenceStatus = (id: string, signal?: AbortSignal) =>
+  json<{ references: Record<string, ReferenceStatus> }>(`${projectPath(id)}/reference-status`, undefined, signal);
 export const orchestraFigureUrl = (id: string, run: string) => base + runPath(id, run) + "/figure";
 export const orchestraExport = (id: string, body: {version: number; venue: OrchestraVenue;
-  format: "archive" | "latex" | "bibtex" | "pdf" | "docx"; figures: string[]; disclosure: string;
+  format: "archive" | "latex" | "bibtex" | "pdf" | "docx" | "markdown"; figures: string[]; disclosure: string;
   citation_style?: "numeric" | "none"; allow_unverified_draft?: boolean }) =>
   fetchOrchestra(`${projectPath(id)}/export`, body);

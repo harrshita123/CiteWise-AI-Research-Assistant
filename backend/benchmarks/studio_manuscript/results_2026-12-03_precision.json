@@ -1,0 +1,37 @@
+{
+ "design: sleep sample (30, rules calibrated here)": {
+  "supported_before": 15,
+  "correct_before": 7,
+  "supported_after": 8,
+  "correct_after": 7,
+  "true_supported_lowered": 0,
+  "lowered": {
+   "Unsupported -> Unsupported (reference_entry_as_evidence)": 1,
+   "Partially supported -> Partially supported (statement_exceeds_quote)": 3,
+   "Partially supported -> Partially supported (single_study_generalized)": 3
+  }
+ },
+ "guard: urban sample (50, earlier design set)": {
+  "supported_before": 20,
+  "correct_before": 16,
+  "supported_after": 19,
+  "correct_after": 16,
+  "true_supported_lowered": 0,
+  "lowered": {
+   "Partially supported -> Partially supported (single_study_generalized)": 1
+  }
+ },
+ "test: unseen Supported (41, labelled before the rules)": {
+  "supported_before": 41,
+  "correct_before": 23,
+  "supported_after": 29,
+  "correct_after": 23,
+  "true_supported_lowered": 0,
+  "lowered": {
+   "Unsupported -> Unsupported (misattributed_year)": 1,
+   "Partially supported -> Partially supported (aim_or_hypothesis_as_finding)": 2,
+   "Unsupported -> Partially supported (statement_exceeds_quote)": 3,
+   "Partially supported -> Partially supported (statement_exceeds_quote)": 6
+  }
+ }
+}

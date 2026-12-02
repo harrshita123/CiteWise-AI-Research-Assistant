@@ -1,7 +1,9 @@
 """Authenticated academic discovery, isolated from user paper identifiers."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -14,6 +16,8 @@ from ..config import get_settings
 from ..models import UserResponse
 
 router = APIRouter(prefix="/api/v1/discovery", tags=["discovery"])
+DISCOVERY_CACHE_TTL = timedelta(days=7)
+_cache_indexed = False
 
 
 @router.get("/health")
@@ -79,6 +83,25 @@ async def discover_for_studio(body: StudioSearch, request: Request,
         library_unavailable = True
     else:
         library_unavailable = False
+    # Reopening a project repeats the same search: serve an identical recent search (same owner, inputs and indexed
+    # library) from the cache instead of calling the academic providers again. Errors and partial results are not cached.
+    cache = getattr(request.app.state, "discovery_cache", None)
+    global _cache_indexed
+    if cache is not None and not _cache_indexed:
+        try:
+            await cache.create_index("expires", expireAfterSeconds=0)
+            _cache_indexed = True
+        except Exception:
+            cache = None  # never block discovery on the cache
+    cache_key = sha256(json.dumps([user.id, body.model_dump(mode="json"), sorted(str(item.get("id") or item.get("_id"))
+                                   for item in library)], sort_keys=True, default=str).encode()).hexdigest()
+    if cache is not None and not library_unavailable:
+        hit = await cache.find_one({"_id": cache_key, "expires": {"$gt": datetime.now(timezone.utc)}})
+        if hit:
+            result = hit["result"]
+            result["results"] = attach_full_text_grants(result["results"], user.id, get_settings().session_signing_secret)
+            log("API RESPONSE", operation, started, "cache_hit", recommendation_count=len(result["results"]), dispatch_count=0)
+            return {**result, "dispatch_count": 0, "cached": True}
     try:
         result = await run_in_threadpool(recommend, request.app.state.discovery_service, body, library, operation,
                                          library_unavailable=library_unavailable, semantic_candidates=True)
@@ -95,6 +118,9 @@ async def discover_for_studio(body: StudioSearch, request: Request,
         if ranking == "embeddings_unavailable":
             result["provider_errors"]["semantic_ranking"] = "Relevance checks are temporarily unavailable"
         log("SEMANTIC RANKING", operation, phase, ranking, source_count=len(result["results"]))
+        if cache is not None and not result["provider_errors"] and not library_unavailable:
+            await cache.replace_one({"_id": cache_key}, {"_id": cache_key, "owner_id": user.id, "result": result,
+                                    "expires": datetime.now(timezone.utc) + DISCOVERY_CACHE_TTL}, upsert=True)
         result["results"] = attach_full_text_grants(result["results"], user.id, get_settings().session_signing_secret)
     except ValueError:
         raise HTTPException(422, "Enter a topic with searchable words.") from None

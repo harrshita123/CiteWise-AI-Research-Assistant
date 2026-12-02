@@ -1,0 +1,247 @@
+{
+ "set": "sleep_v12_heldout",
+ "role": "fresh held-out test: produced after all verification fixes, not used to design any rule; stratified 15 Supported, 2 Partial (all), 13 removed",
+ "reviewer": "Claude (AI reviewer), reading each claim against its full cited passage; not a domain expert; no human validation yet",
+ "items": [
+  {
+   "claim": "The aim of the present study was to investigate the effect of 1 night of sleep deprivation on emotional working memory.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The results showed that although detrimental in terms of accuracy, sleep deprivation did not impair working memory speed.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The reliance on global working memory measures in prior research may contribute to inconsistent findings regarding sleep deprivation effects, according to the literature.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Research suggests that sleep deprivation, both acute and chronic, impairs attention significantly, with sleep-deprived individuals showing slower responses, increased variability, and higher rates of attention failures.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The effects of sleep deprivation on cognitive performance are dependent on the specific process being examined, with some components being more vulnerable than others.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "evidence is a reference-list title"
+  },
+  {
+   "claim": "For instance, working memory capacity is influenced by sleep loss, particularly in visual tasks where fewer studies have examined its effects compared to verbal tasks.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "first clause not stated"
+  },
+  {
+   "claim": "The cognitive deficits associated with chronic sleep deprivation are underpinned by a range of neurophysiological alterations affecting both cortical and subcortical systems.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Despite being a complex, multicomponent process underpinning many everyday activities, prior studies examine only global performance.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Acute partial sleep deprivation (PSD) is a common form of sleep loss that has received less attention compared to total sleep deprivation (TSD). Recent research has focused on examining its effects on novel cognitive tasks involving working memory systems.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "second sentence not in quote"
+  },
+  {
+   "claim": "Chronic sleep deprivation affects working memory performance in a domain-specific manner, with certain cognitive tasks being more vulnerable than others, as demonstrated by studies focusing on verbal and spatial working memory components in different age groups.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "revised_from_evidence",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "second clause from another study"
+  },
+  {
+   "claim": "A limitation of the current literature is that many studies do not address the dissociation between executive and non-executive components of emotional working memory following sleep deprivation.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "'many studies' generalises one study"
+  },
+  {
+   "claim": "Working memory deficits following sleep deprivation may be more pronounced in high-complex emotional situations due to the intertwined relationship between emotion and cognition.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The significance of sleep-cognition interaction is emphasized in the first study that investigates both verbal and spatial working memory components across younger and older adults under sleep deprivation conditions.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Current evidence from multiple studies demonstrates that inadequate sleep, whether daily or over multiple days, leads to a gradual decline in body systems and cognitive performance.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "adds cognitive performance"
+  },
+  {
+   "claim": "The exact effects of sleep deprivation, though, are dependent upon the cognitive process examined.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Supported",
+   "verifier_reason": "accepted",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "uncertain from the shown passage"
+  },
+  {
+   "claim": "Recovery studies demonstrate that deficits in working memory performance caused by sleep deprivation can be partially reversed through extended sleep periods.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "inference_scope_mismatch",
+   "reviewer_label": "Supported",
+   "reviewer_note": "passage states partial reversibility (under-graded)"
+  },
+  {
+   "claim": "Some studies have reported conflicting results on the effects of sleep deprivation on memory function, highlighting the need for further investigation into the nuances of sleep-cognition interactions.",
+   "verifier_decision": "accepted",
+   "verifier_status": "Partially supported",
+   "verifier_reason": "compound_assertion_partly_supported",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Working memory capacity is particularly vulnerable to sleep deprivation, especially in tasks involving visual stimuli, where deficits may arise from compromised encoding and maintenance processes.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "bibliography"
+  },
+  {
+   "claim": "Specifically, Belenky et al. (2003) found that two nights of recovery sleep following chronic sleep restriction significantly reduced performance lapses.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "supported except 'significantly' (false rejection)"
+  },
+  {
+   "claim": "In an extensive review, Waters and Bucks (2011) point out that a major contributor to inter-subject variance in a large number of cognitive studies is the fact that many of these subjects will be fatigued and sleepy, often as a result of partial sleep loss.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "misattributed_year",
+   "reviewer_label": "Supported",
+   "reviewer_note": "verbatim secondary citation (false rejection: year check)"
+  },
+  {
+   "claim": "However, complete restoration of executive functions required longer recovery durations.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Supported",
+   "reviewer_note": "verbatim paraphrase of the passage (false rejection: sentence filtered as bibliography)"
+  },
+  {
+   "claim": "Recovery from working memory deficits following sleep deprivation may depend on the restoration of sleep, with varying recovery patterns observed based on the duration and severity of the deprivation.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "A meta-analysis revealed that total sleep deprivation consistently slows cognitive performance, with the deterioration being more pronounced for tasks requiring sustained attention.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "The neural basis of these effects is supported by research from Drummond et al. (2005), which shows altered brain activity during demanding cognitive tasks following sleep loss.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Indeed, restriction of sleep has frequently been employed as an experimental manipulation in cognitive studies to examine the extent to which various cognitive processes are affected by fatigue.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "incomplete_statement",
+   "reviewer_label": "Supported",
+   "reviewer_note": "verbatim (false rejection: fragment check)"
+  },
+  {
+   "claim": "Sleep deprivation, encompassing both acute and chronic forms, has been shown to impact various cognitive functions, including working memory, as evidenced by multiple studies.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "revision_duplicates_text",
+   "reviewer_label": "Partially supported",
+   "reviewer_note": "false rejection (revision duplicate)"
+  },
+  {
+   "claim": "These findings align with the broader literature on sleep homeostasis and cognitive recovery.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Moreover, meta-analyses such as Lim and Dinges (2010) highlight that acute fatigue from sleep deprivation significantly impairs cognitive performance, including attention-driven tasks.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  },
+  {
+   "claim": "Specifically, working memory load appears to influence the extent of impairment, with studies showing that deficits may be more pronounced in certain tasks.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": "passage reports no load interaction"
+  },
+  {
+   "claim": "The neural mechanisms underlying these impairments involve alterations in brain activity and response patterns during cognitive tasks, which are influenced by the duration and type of sleep loss.",
+   "verifier_decision": "removed",
+   "verifier_status": "Unsupported",
+   "verifier_reason": "no_overlapping_extract",
+   "reviewer_label": "Unsupported",
+   "reviewer_note": ""
+  }
+ ]
+}

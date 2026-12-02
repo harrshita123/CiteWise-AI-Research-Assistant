@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from pydantic import BaseModel, Field
 import time
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -22,7 +23,7 @@ from ..services.demo_research import SAMPLE_IDENTITY, is_sample
 from ..services.pdf_structure import analyze_pdf_structure
 from ..services.pdf_processing import extract_pages, PdfTextUnavailable, PdfValidationError
 from ..services.document_classification import classify_document, DocumentType
-from ..services.publication_identity import extract_identity_input, extracted_paper_metadata
+from ..services.publication_identity import extract_identity_input, extracted_paper_metadata, select_edition
 from ..services.verification_gates import VerificationReport, document_quality, ready_for_research
 from ..telemetry import event, exception_fields, stage
 
@@ -155,6 +156,29 @@ async def retry_publication_verification(paper_id: str, request: Request,
     if not await repository.retry_identity_job(user.id, paper_id):
         raise HTTPException(409, "Verification cannot be retried for this paper right now.")
     return {"status": "pending"}
+
+
+class EditionChoice(BaseModel):
+    key: str = Field(min_length=1, max_length=300)
+
+
+@router.post("/{paper_id}/verification/edition")
+async def choose_publication_edition(paper_id: str, body: EditionChoice, request: Request,
+        user: UserResponse = Depends(get_current_user), repository: PaperRepository = Depends(get_paper_repository)):
+    """Record which of several matching editions (for example the arXiv preprint or the proceedings paper) the author
+    read. Only an edition already matched on the PDF's title and authors can be chosen; no provider is contacted."""
+    origin = request.headers.get("origin")
+    if origin and origin not in get_settings().cors_origins:
+        raise HTTPException(403, "This request origin is not allowed.")
+    paper = await repository.find(user.id, paper_id)
+    if not paper:
+        raise HTTPException(404, "Paper not found.")
+    identity = select_edition(paper.get("publication_identity") or {}, body.key, datetime.now(timezone.utc))
+    if identity is None:
+        raise HTTPException(409, "This edition cannot be selected for this paper.")
+    await repository.update(user.id, paper_id, publication_identity=identity)
+    logging.getLogger(__name__).info("publication edition selected paper_id=%s status=%s", paper_id, identity["status"])
+    return {"publication_identity": identity}
 
 
 @router.get("/{paper_id}/file")

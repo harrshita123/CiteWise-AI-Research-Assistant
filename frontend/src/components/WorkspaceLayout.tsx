@@ -7,6 +7,7 @@ import { listPapers, type Paper } from "../services/papersApi";
 import ConversationNavigation from "./ConversationNavigation";
 import { clampSidebarWidth, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, resizedSidebarWidth } from "../utils/sidebarWidth";
 import ThemeToggle from "./ThemeToggle";
+import { loginReturning, SESSION_EXPIRED_EVENT } from "../services/activity";
 import { BrandMark } from "./Logo";
 
 const workspaceSections: Record<string, string> = {
@@ -62,6 +63,12 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
   };
 
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    // The server keeps generating while signed out; after signing in again the same page and project reopen.
+    const expired = () => navigate(loginReturning(window.location), { replace: true });
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  }, [navigate]);
   useEffect(() => {
     let active = true;
     const version = conversationVersionRef.current;

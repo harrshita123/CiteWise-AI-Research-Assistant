@@ -92,17 +92,20 @@ export type EvidenceRecovery = {
 };
 
 export type VisualSuggestions = {
-  tables: import("./model").ManuscriptTable[];
-  figures: (import("./orchestraApi").OrchestraFigure & { id: string })[];
+  tables: (import("./model").ManuscriptTable & { section?: string })[];
+  /** nature: "conceptual" diagrams show organisation, not evidence; "records" diagrams count the project's own records. */
+  figures: (import("./orchestraApi").OrchestraFigure & { id: string; section?: string; nature?: "conceptual" | "records" })[];
+  charts_note?: string;
 };
 
 export function getVisualSuggestions(id: string) {
   return request<VisualSuggestions>(`/${encodeURIComponent(id)}/visual-suggestions`);
 }
 
-export function recoverStudioEvidence(id: string, version: number, target: number, checkQuestionCoverage = false) {
+export function recoverStudioEvidence(id: string, version: number, target: number, checkQuestionCoverage = false, sectionId?: string) {
   return request<EvidenceRecovery>(`/${encodeURIComponent(id)}/recover-evidence`, "POST", {
     version, target, auto_approve: false, check_question_coverage: checkQuestionCoverage,
+    ...(sectionId && { section_id: sectionId, max_attempts: 6 }),
   });
 }
 

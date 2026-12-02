@@ -1,6 +1,7 @@
 import ResearchStudioPage from "./pages/ResearchStudioPage";
 import { ReactNode, useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { loginReturning } from "./services/activity";
 import AdminPage from "./pages/AdminPage";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
@@ -52,6 +53,7 @@ function GuestOnly({ children }: { children: ReactNode }) {
 }
 
 function WorkspaceRoute({ demoMode }: { demoMode: boolean }) {
+  const location = useLocation();
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [status, setStatus] = useState<"checking" | "error" | "expired">("checking");
   const [attempt, setAttempt] = useState(0);
@@ -67,7 +69,7 @@ function WorkspaceRoute({ demoMode }: { demoMode: boolean }) {
     return () => { active = false; };
   }, [attempt]);
 
-  if (status === "expired") return <Navigate to="/login" replace />;
+  if (status === "expired") return <Navigate to={loginReturning(location)} replace />;
   if (user) return <WorkspaceLayout user={user} demoMode={demoMode} />;
   if (status === "error") return <main className="session-check">
     <p>We could not load your workspace. Please make sure the backend is running.</p>

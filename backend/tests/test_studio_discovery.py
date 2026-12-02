@@ -134,6 +134,41 @@ class StudioDiscoveryTests(unittest.TestCase):
         self.assertEqual(broad, "water quality")
         self.assertEqual(focused, "water quality ecology calibration")
 
+    def test_reopening_repeats_no_identical_provider_search_and_cache_is_owner_scoped(self):
+        # Measured: reopening a finished project ran three 7-8 s external searches. An identical recent search by the
+        # same owner over the same library is served from the cache; another owner or input searches again.
+        class Collection:
+            def __init__(self):
+                self.rows = {}
+            async def create_index(self, *args, **kwargs):
+                return "expires_1"
+            async def find_one(self, query):
+                row = self.rows.get(query["_id"])
+                return row if row and row["expires"] > query["expires"]["$gt"] else None
+            async def replace_one(self, query, row, upsert=False):
+                self.rows[query["_id"]] = row
+        app = FastAPI()
+        app.include_router(router)
+        app.state.discovery_service = self.service
+        app.state.discovery_cache = Collection()
+        app.state.ingestion_service = SimpleNamespace(embeddings=SimpleNamespace(embed=lambda texts: [[1, 0] for _ in texts]))
+        owner = "a"
+        app.dependency_overrides[get_current_user] = lambda: UserResponse(id=owner, name="Researcher", email="sample@example.org", role="user")
+        repo = MagicMock()
+        repo.list_for_user = AsyncMock(return_value=[])
+        app.dependency_overrides[get_paper_repository] = lambda: repo
+        with TestClient(app) as client, patch("app.services.paper_discovery.requests.get", side_effect=provider_responses()) as dispatch:
+            first = client.post("/api/v1/discovery/studio", json=self.body.model_dump())
+            calls = dispatch.call_count
+            again = client.post("/api/v1/discovery/studio", json=self.body.model_dump())
+            self.assertEqual(dispatch.call_count, calls)  # no provider request on reopening
+            owner = "b"
+            other = client.post("/api/v1/discovery/studio", json=self.body.model_dump())
+        self.assertNotIn("cached", other.json())  # another owner never receives the first owner's cached response
+        self.assertTrue(again.json()["cached"])
+        self.assertEqual([row["title"] for row in again.json()["results"]], [row["title"] for row in first.json()["results"]])
+        self.assertEqual(again.json()["dispatch_count"], 0)
+
     def test_authenticated_route_scopes_library_to_current_user_and_does_not_cache_private_rows(self):
         app = FastAPI()
         app.include_router(router)

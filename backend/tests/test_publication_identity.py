@@ -291,6 +291,23 @@ class PublicationIdentityTests(unittest.TestCase):
         result = verify_identity_input({"first": first, "text": first, "metadata_title": self.record["title"]}, self.service)
         self.assertEqual(result["status"], "conflicting")
         self.assertIn("does not distinguish their editions", result["reason"])
+        # The matching editions are kept so the author can say which one they read, without another lookup.
+        statuses = sorted(row["status"] for row in result["editions"])
+        self.assertEqual(len(result["editions"]), 2)
+        self.assertIn("verified_preprint", statuses)
+        from datetime import datetime, timezone
+        from app.services.publication_identity import select_edition
+        preprint = next(row for row in result["editions"] if row["status"] == "verified_preprint")
+        chosen = select_edition(result, preprint["key"], datetime.now(timezone.utc))
+        self.assertEqual(chosen["status"], "verified_preprint")
+        self.assertEqual(chosen["reason_code"], "edition_selected_by_author")
+        self.assertEqual(len(chosen["editions"]), 2)  # the author can change the choice later
+        self.assertIsNotNone(select_edition(chosen, result["editions"][0]["key"], datetime.now(timezone.utc)))
+        # Only an edition that matched this PDF can be chosen, and only for an ambiguous identity.
+        self.assertIsNone(select_edition(result, "doi:10.9999/not-a-match", datetime.now(timezone.utc)))
+        self.assertIsNone(select_edition({**result, "reason_code": "no_corroborated_record"}, preprint["key"], datetime.now(timezone.utc)))
+        unverified = {**result, "editions": [{**preprint, "status": "conflicting"}]}
+        self.assertIsNone(select_edition(unverified, preprint["key"], datetime.now(timezone.utc)))
 
     def test_journal_masthead_distinguishes_editions_without_a_printed_doi(self):
         published = {**self.record, "title": "A Field Study of Unusual Materials", "year": 2019,

@@ -9,8 +9,9 @@ import unicodedata
 import hmac
 from threading import Lock
 import re
+import json
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 from urllib.parse import urlparse
 from requests.exceptions import HTTPError, Timeout as RequestTimeout
@@ -116,6 +117,49 @@ _verified_answer_cache: OrderedDict[tuple, tuple[float, "AskResponse", str | Non
 _verified_answer_cache_lock = Lock()
 _verified_answer_cache_limit = 64
 _verified_answer_cache_seconds = 300
+# Verified answers also persist across restarts (MongoDB, expiring). The key names the prompt version, provider, every
+# model route, the owner, the exact indexed version of the paper and the question, so any change misses the cache.
+ANSWER_CACHE_VERSION = "qa-2026-12-03"
+ANSWER_CACHE_TTL_DAYS = 30
+_answer_cache_indexed = False
+
+
+def _persistent_answer_key(provider, user_id, paper_id, version, limit, allow_external, question):
+    routes = provider.router
+    models = [getattr(route, "model", None) for route in (routes.simple_generation, routes.generation, routes.evidence,
+                                                          routes.reassessment, routes.verifier, routes.rerank)]
+    # The provider class is part of the identity, so a routed provider (for example a hosted model behind the same
+    # router object) never reuses an answer verified by another provider.
+    parts = [ANSWER_CACHE_VERSION, type(provider).__name__, getattr(provider, "API_PROVIDER", ""),
+             getattr(provider, "route_fingerprint", None), getattr(provider, "ollama_url", provider.base_url),
+             models, provider.require_zdr, provider.rerank_enabled, user_id, paper_id, repr(version), limit, allow_external,
+             unicodedata.normalize("NFC", question)]
+    return sha256(json.dumps(parts, default=str).encode()).hexdigest()
+
+
+def _starter_recommendation_key(service, user_id, paper_id, paper):
+    """Starter questions change only with the paper's indexed version, the rules or the provider and its models."""
+    provider = None if service.local_only else service.provider
+    routes = getattr(provider, "router", None)
+    models = [getattr(getattr(routes, name, None), "model", None) for name in ("suggestions", "generation")] if routes else []
+    version = [paper.get("file_hash"), paper.get("updated_at"), paper.get("embedding_model"), paper.get("embedding_dimensions"),
+               paper.get("chunk_count")]
+    parts = ["starter-recommendations", ANSWER_CACHE_VERSION, service._rules_version, service.local_only,
+             type(provider).__name__, getattr(provider, "API_PROVIDER", ""), getattr(provider, "route_fingerprint", None),
+             models, user_id, paper_id, version]
+    return "rec-" + sha256(json.dumps(parts, default=str).encode()).hexdigest()
+
+
+async def _answer_cache(request):
+    global _answer_cache_indexed
+    cache = getattr(request.app.state, "answer_cache", None)
+    if cache is not None and not _answer_cache_indexed:
+        try:
+            await cache.create_index("expires", expireAfterSeconds=0)
+            _answer_cache_indexed = True
+        except Exception:
+            return None  # never block an answer on the cache
+    return cache
 _verified_answer_flights: dict[tuple, tuple[asyncio.Lock, int]] = {}
 _verification_locks = [asyncio.Lock() for _ in range(64)]
 
@@ -262,6 +306,8 @@ class EvidenceReview(BaseModel):
     level: Literal["sufficient", "partial", "none"]
     chunk_ids: list[str]
     missing_information: str = ""
+    # Exact quotes that passed validation (verbatim in their source chunk), used for extractive replies.
+    quotes: list[dict[str, str]] = Field(default_factory=list)
 
 
 class AskResponse(BaseModel):
@@ -755,8 +801,27 @@ async def starter_recommendations(paper_id: str, request: Request,
     if getattr(request.app.state, "demo_mode", False):
         return await _demo_recommendations(request, user, paper_id, paper, [], len(CASES))
     service = _recommendation_service(request, local_only=local_only)
+    # Reopening a paper (also after a backend restart) reuses its saved starter questions: no model call.
+    cache = await _answer_cache(request)
+    key = _starter_recommendation_key(service, user.id, paper_id, paper)
+    if cache is not None:
+        try:
+            saved = await cache.find_one({"_id": key, "expires": {"$gt": datetime.now(timezone.utc)}})
+        except PyMongoError:
+            saved = None
+        if saved:
+            event("recommendation_cache", cache="persistent_hit", mode="starter")
+            return RecommendationResponse(**saved["response"])
     recommendations = await _generate_recommendations(service.starter, user.id, paper_id, paper)
-    return _finish_recommendations(paper_id, service, recommendations)
+    response = _finish_recommendations(paper_id, service, recommendations)
+    if (cache is not None and recommendations and not service.used_local_fallback and not service.rate_limited
+            and service.evidence_source == "index"):
+        try:
+            await cache.update_one({"_id": key}, {"$set": {"kind": "starter_recommendations", "response": response.model_dump(),
+                "expires": datetime.now(timezone.utc) + timedelta(days=ANSWER_CACHE_TTL_DAYS)}}, upsert=True)
+        except PyMongoError:
+            pass  # never fail a response because the cache could not be written
+    return response
 
 
 @router.post("/papers/{paper_id}/recommendations/alternatives", response_model=RecommendationResponse)
@@ -958,6 +1023,9 @@ def _log_evidence_handoff(request_id: str | None, stage: str,
 
 def _quote_tokens(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).casefold().replace("−", "-")
+    # Close PDF line-break hyphenation ("min- utes" -> "minutes") on both the source and the quote, so an exact quote
+    # of the printed word is not rejected (measured: correct quotes of hyphenated passages failed as "fragment_missing").
+    value = re.sub(r"(?<=[^\W\d_])-\s+(?=[^\W\d_])", "", value)
     return " ".join(re.findall(r"(?<!\w)-?\d[\d,]*(?:\.\d+)?|[^\W\d_]+|%", value))
 
 
@@ -1073,7 +1141,10 @@ def _validate_assessment(assessment: EvidenceAssessment, question: str,
                                  for item in remaining_report)
         complete = bool(dimensions and valid_ids and
                         all(status == "information_present" for _, _, status in coverage_statuses))
-        if not complete and not any(status == "information_present" for _, _, status in coverage_statuses):
+        # With no requested dimension to cover, the exact quotes stand on their own; an inexact quote is dropped
+        # rather than discarding them (measured: one paraphrased quote among three exact ones rejected the answer).
+        if (not complete and not any(status == "information_present" for _, _, status in coverage_statuses)
+                and not (not dimensions and valid_ids)):
             return reject("quote_not_found_or_order_mismatch")
         ids = valid_ids
         logging.getLogger(__name__).info(
@@ -1139,7 +1210,9 @@ def _validate_assessment(assessment: EvidenceAssessment, question: str,
         [(subject_aliases.get(item.subject, "document"), item.dimension, item.status)
          for item in report])
     return EvidenceReview(level=level, chunk_ids=list(dict.fromkeys(ids)),
-                          missing_information=missing[:500])
+                          missing_information=missing[:500],
+                          quotes=[{"chunk_id": quote.chunk_id, "quote": quote.quote} for quote in valid_quotes
+                                  if quote.chunk_id in ids][:4])
 
 
 def _reconcile_assessment_gap(assessment: EvidenceReview | None,
@@ -1668,6 +1741,15 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 _verified_answer_cache.move_to_end(answer_cache_key)
                 if len(_verified_answer_cache) > _verified_answer_cache_limit:
                     _verified_answer_cache.popitem(last=False)
+            stored_cache = await _answer_cache(request)
+            if stored_cache is not None and persistent_key:
+                try:
+                    await stored_cache.replace_one({"_id": persistent_key}, {
+                        "_id": persistent_key, "owner_id": user.id, "paper_id": payload.paper_id, "route": answer_route,
+                        "response": cached.model_dump(mode="json"),
+                        "expires": datetime.now(timezone.utc) + timedelta(days=ANSWER_CACHE_TTL_DAYS)}, upsert=True)
+                except Exception:
+                    event("answer_cache", outcome="store_failed", safe_error=True)
         answer_call = next((call for call in reversed(runs)
                             if call["stage"] in {"citewise_answer", "citewise_external_answer"}
                             and call.get("status") == 200 and not call.get("error")), None)
@@ -1735,6 +1817,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                  and not payload.conversation_id and not request.scope.get("citewise_evaluation")
                  and not _requests_external_evidence(payload.question))
     cached_answer = None
+    persistent_key = None
     if can_cache:
         routes = provider.router
         answer_cache_key = (request.app.state.ingestion_service, provider, routes.simple_generation,
@@ -1754,6 +1837,21 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             elif cached:
                 del _verified_answer_cache[answer_cache_key]
                 invalidation = "expired"
+        persistent_key = _persistent_answer_key(provider, user.id, payload.paper_id, version, payload.limit,
+                                                payload.allow_external, question_for_retrieval)
+        stored_cache = await _answer_cache(request)
+        if cached_answer is None and stored_cache is not None:
+            try:
+                stored = await stored_cache.find_one({"_id": persistent_key, "owner_id": user.id,
+                                                      "expires": {"$gt": datetime.now(timezone.utc)}})
+            except Exception:
+                stored = None
+            if stored:
+                cached_answer, cached_route = AskResponse.model_validate(stored["response"]), stored.get("route")
+                invalidation = None
+                with _verified_answer_cache_lock:
+                    _verified_answer_cache[answer_cache_key] = (time.monotonic() + _verified_answer_cache_seconds,
+                                                                cached_answer, cached_route)
     event("answer_cache", outcome="hit" if cached_answer is not None else "miss" if can_cache else "skipped",
           route=cached_route if cached_answer is not None else None,
           reason=(invalidation or "no_matching_scope") if can_cache and cached_answer is None
@@ -1904,10 +2002,23 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             if prior_pdf:
                 explanation = f"{prior_pdf[0]}\n\n{explanation}"
             return AskResponse(paper_id=payload.paper_id,
-                status="partially_supported" if pdf_sources else "not_mentioned", answer=explanation,
+                status="partially_supported" if pdf_sources else "insufficient_evidence" if prior_pdf else "not_mentioned",
+                answer=explanation,
                 sources=pdf_sources, assessment=assessment, claims=prior_pdf[1] if prior_pdf else [])
 
         if not payload.allow_external:
+            # Extractive only: point to the validated PDF passages and name what they do not establish. No new
+            # statement is generated here (measured: a generated answer on this path asserted a fact the evidence lacked).
+            if pdf_sources and not prior_pdf:
+                missing = assessment.missing_information.strip()
+                # The validated quotes are exact source text, so stating them adds nothing the PDF does not say.
+                reported = " ".join(f"The PDF reports: \u201c{row['quote'].strip()}\u201d [{row['chunk_id']}]."
+                                    for row in assessment.quotes[:3])
+                return await save_result(no_web_answer(
+                    (reported + " " if reported else "The PDF contains related evidence, shown in the sources. ")
+                    + "It may not fully answer this question."
+                    + (f" Not established: {missing.rstrip('.')}." if missing else "")
+                    + " External research is disabled for this question."))
             return await save_result(no_web_answer("External research is disabled for this question."))
         if (_asks_for_paper_specific_fact(payload.question)
                 and not _requests_external_evidence(payload.question)):
@@ -2081,7 +2192,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
              for subject, dimension, status, ids in external_parts])
         cited_external = [_external_source(item) for item in external if item.id in used_ids]
         cited_pdf = [item for item in sources.values() if item.id in used_ids]
-        pdf_section = (checked_pdf if assessment.level == "partial" else
+        pdf_section = (checked_pdf if assessment.level == "partial" else PDF_UNVERIFIED_SECTION if prior_pdf else
                        "This information was not found in the retrieved passages of your uploaded paper.")
         answer = (f"Evidence from your PDF\n{pdf_section}\n\n"
                   f"Additional information from external sources\n{checked_external}")
@@ -2205,6 +2316,18 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             labels = ", ".join(f"{subject + ' ' if subject else ''}{dimension}"
                                 for subject, dimension in unresolved_parts)
             checked_pdf = (f"{checked_pdf} The cited claims do not fully verify: {labels}.".strip())
+    if status == "insufficient_evidence" and payload.allow_external and claim_reviews:
+        # The PDF looked sufficient, but every drafted statement failed claim verification. With external research
+        # enabled, search once (bounded like the partial case); the PDF section states that nothing was verified.
+        external_search = getattr(request.app.state, "external_search", None)
+        if external_search is not None and external_search.available():
+            event("external_research_fallback", outcome="started", reason="pdf_claims_unverified",
+                  claim_count=len(claim_reviews))
+            review = EvidenceReview(level="none", chunk_ids=[], missing_information=(
+                assessment.missing_information if assessment and assessment.missing_information
+                else "The retrieved PDF passages did not verify an answer to this question."))
+            with stage("external_research_fallback", announce=True):
+                return await fallback_to_external(review, (PDF_UNVERIFIED_SECTION, claim_reviews))
     if status == "partially_supported":
         external_search = getattr(request.app.state, "external_search", None)
         if external_search is not None and external_search.available():
@@ -2233,3 +2356,227 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
     return await save_result(AskResponse(paper_id=payload.paper_id, status=status, answer=checked_pdf,
         sources=[sources[item] for item in cited if item in used_ids], assessment=assessment,
         claims=claim_reviews))
+
+
+# Shown as the PDF section when every statement drafted from the PDF failed claim verification.
+PDF_UNVERIFIED_SECTION = ("The passages retrieved from your PDF did not verify an answer: the statements drafted from "
+                          "them were not supported by the cited text, so none is shown.")
+
+
+# Multi-paper Research Q&A: one question across two to four of the author's papers. Each study is retrieved separately
+# (bounded), answered in one generation call and checked in one batched claim review; statements stay attributed to
+# their study and results are never combined into a pooled estimate.
+class CompareRequest(BaseModel):
+    paper_ids: list[str] = Field(min_length=2, max_length=4)
+    question: str = Field(min_length=1, max_length=1000)
+    request_id: str | None = Field(default=None, max_length=64)
+
+
+class ComparedPaper(BaseModel):
+    paper_id: str
+    label: str
+    document_name: str
+    passages: int
+    addressed: bool
+
+
+class CompareResponse(BaseModel):
+    question: str
+    status: EvidenceStatus
+    answer: str | None
+    papers: list[ComparedPaper]
+    sources: list[AnswerSource]
+    claims: list[ClaimReviewResponse] = Field(default_factory=list)
+    verification_status: Literal["verified", "not_verified", "unavailable"] = "not_verified"
+    model_calls: int = 0
+
+
+COMPARE_PASSAGES_PER_PAPER = 3
+_POOLING = re.compile(r"\b(pooled|weighted average|combined (?:estimate|effect|sample)|meta-analy\w*|overall (?:effect|estimate))\b", re.I)
+
+
+def _compare_instruction(question: str, labels: list[str]) -> str:
+    return (f"{question.strip()}\n\nAnswer across these studies: {'; '.join(labels)}. Each passage begins with the study it "
+            "comes from; attribute a fact only to the study named at the start of its passage. Name the study in every "
+            "statement and cite only that study's passages. Report each study's own methods, population and numbers; do not add, average "
+            "or combine results across studies into a pooled estimate. When studies agree or differ, write one sentence that "
+            "names both and cites a passage from each. Do not write about what a study does not report; leave it out. "
+            "Use at most two short sentences per study.")
+
+
+# "Study X does not report Y": no passage can be cited for an absence, and CiteWise lists unaddressed studies itself.
+_ABSENCE = re.compile(r"\b(?:does|did|do) not (?:report|address|mention|provide|discuss|examine|include|describe|specify|state|"
+                      r"investigate|assess|measure|explore)\b|\b(?:is|are|was|were) not (?:reported|addressed|mentioned|provided|"
+                      r"discussed|examined|described|specified|stated)\b|\bno (?:information|data|details?|mention) (?:on|about|"
+                      r"regarding|of)\b", re.I)
+# A statement that sets studies against each other; kept only with a quote from each study, plus a comparability note.
+_CROSS_STUDY_CONTRAST = re.compile(r"\b(?:contradict\w*|conflict\w*|disagree\w*|inconsistent|in contrast|whereas|unlike|"
+                                   r"differ\w*|opposite)\b", re.I)
+COMPARABILITY_NOTE = ("Differences between these studies may reflect different populations, methods or measures; check that "
+                      "they are comparable before treating them as conflicting findings.")
+
+
+def _without_absence_statements(text: str) -> tuple[str, int]:
+    """The generated answer without sentences about what a study does not report, and how many were removed."""
+    sentences = [part for part in re.split(r"(?<=[.!?\]])\s+(?=[A-Z(])", text.strip()) if part]
+    kept = [sentence for sentence in sentences if not _ABSENCE.search(sentence)]
+    return " ".join(kept).strip(), len(sentences) - len(kept)
+
+
+def _study_index(source_id: str) -> int | None:
+    match = re.match(r"c(\d+)-", source_id)
+    return int(match.group(1)) - 1 if match else None
+
+
+def _attribution_review(claim: ClaimReviewResponse, names: list[str | None]) -> tuple[str, str] | None:
+    """Deterministic attribution check for one multi-paper statement: the (status, reason) to lower it to, or None.
+
+    A study the statement names must be supported by that study's own passages; support from a study the statement
+    does not name is misattribution; a comparison must quote each study it names; an unnamed statement may not mix
+    passages from several studies."""
+    supporting = {_study_index(quote.source_id) for quote in claim.supporting} - {None}
+    if not supporting:
+        return None
+    named = {index for index, name in enumerate(names)
+             if name and re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", claim.text, re.I)}
+    if not named:
+        return ("partially_supported", "unattributed_cross_study") if len(supporting) > 1 else None
+    if supporting - named:
+        return "unsupported", "misattributed_study"
+    if named - supporting:
+        return "partially_supported", "comparison_missing_study_support"
+    return None
+
+
+def _compare_answer(rows: list[dict], claims: list[ClaimReviewResponse]) -> tuple[str, set[str]]:
+    """The answer grouped by study, built only from reviewed statements, and the passage ids it cites."""
+    groups: dict[int | None, list[str]] = {}
+    cited: set[str] = set()
+    for claim in claims:
+        if claim.status not in {"supported", "partially_supported"}:
+            continue
+        studies = {_study_index(quote.source_id) for quote in claim.supporting} - {None}
+        key = next(iter(studies)) if len(studies) == 1 else None
+        refs = " ".join(f"[{item}]" for item in dict.fromkeys(quote.source_id for quote in claim.supporting))
+        if claim.status == "supported":
+            text = re.sub(r"\s+([.,;:!?])", r"\1", re.sub(r"\s*\[c\d+-\d+\]", "", claim.text)).strip()
+            groups.setdefault(key, []).append(f"{text[:-1]} {refs}{text[-1]}" if text[-1:] in ".!?" else f"{text} {refs}")
+        else:  # partial support: show only what the cited passages say, not the unverified statement
+            groups.setdefault(key, []).extend(f"The cited passage reports: “{quote.quote.strip()}” [{quote.source_id}]."
+                                              for quote in claim.supporting)
+        cited |= {quote.source_id for quote in claim.supporting}
+    parts = [f"{row['label']}: {' '.join(groups[index])}" for index, row in enumerate(rows) if groups.get(index)]
+    if groups.get(None):
+        parts.append("Across studies: " + " ".join(groups[None]))
+    return "\n\n".join(parts), cited
+
+
+def _pooled_without_source(claim: ClaimReviewResponse, texts: dict[str, str]) -> bool:
+    """A statement that pools results across studies unless a cited passage itself reports that pooled analysis."""
+    match = _POOLING.search(claim.text)
+    if not match:
+        return False
+    cited = " ".join(texts.get(quote.source_id, "") for quote in claim.supporting)
+    return match.group(1).lower() not in cited.lower()
+
+
+@router.post("/compare", response_model=CompareResponse)
+async def compare_papers(payload: CompareRequest, request: Request, user: UserResponse = Depends(get_current_user)):
+    if getattr(request.app.state, "demo_mode", False):
+        raise HTTPException(409, "Comparing papers is unavailable in the demo.")
+    paper_ids = list(dict.fromkeys(item.strip() for item in payload.paper_ids if item.strip()))
+    if len(paper_ids) < 2:
+        raise HTTPException(422, "Choose at least two different papers.")
+    provider = getattr(request.app.state, "answer_provider", None)
+    if provider is None or not getattr(provider, "available", lambda: True)():
+        raise HTTPException(503, "Research answers are unavailable right now.")
+    repository: PaperRepository = request.app.state.paper_repository
+    papers = []
+    for paper_id in paper_ids:
+        paper = await repository.find(user.id, paper_id)
+        if paper is None:
+            raise HTTPException(404, "Paper not found.")
+        if not ready_for_research(paper):
+            raise HTTPException(409, "Wait until every selected paper is ready.")
+        papers.append(paper)
+    question = payload.question.strip()
+    sources: dict[str, AnswerSource] = {}
+    compact: dict[str, AnswerSource] = {}
+    labels: dict[str, str] = {}
+    rows = []
+    for index, paper in enumerate(papers):
+        identity = paper.get("publication_identity") or {}
+        name = identity.get("title") or paper.get("filename") or "Untitled paper"
+        authors = identity.get("authors") or []
+        label = (f"{authors[0].split()[-1]} et al." if len(authors) > 1 else authors[0].split()[-1] if authors else name[:60])
+        label += f" ({identity['year']})" if identity.get("year") else ""
+        chunks = await _retrieve(SearchRequest(paper_id=paper_ids[index], question=question, limit=COMPARE_PASSAGES_PER_PAPER),
+                                 request, user, paper=paper)
+        for chunk in chunks[:COMPARE_PASSAGES_PER_PAPER]:
+            source_id = f"c{index + 1}-{chunk.chunk_index}"  # PDF evidence IDs start with "c" (claim review rule)
+            source = AnswerSource(id=source_id, highlight_text=_evidence_excerpt(question, chunk.text),
+                                  document_name=name, **chunk.model_dump())
+            sources[source_id] = source
+            compact[source_id] = source.model_copy(update={"text": _evidence_context(question, chunk.text)})
+            labels[source_id] = label
+        rows.append({"paper_id": paper_ids[index], "label": label, "document_name": name, "passages": len(chunks[:COMPARE_PASSAGES_PER_PAPER]),
+                     "name": authors[0].split()[-1] if authors else None})
+    if not sources:
+        return CompareResponse(question=question, status="insufficient_evidence", sources=[],
+                               answer="No passages in the selected papers relate to this question.",
+                               papers=[ComparedPaper(**row, addressed=False) for row in rows])
+    # The study label helps the model attribute statements; verification uses only the passage text, so a label can
+    # never serve as a supporting quote.
+    evidence = [Evidence(item.id, f"(Study: {labels[item.id]}) {item.text}", {"origin": "pdf"}) for item in compact.values()]
+    calls = 0
+    try:
+        with stage("multi_paper_generation", announce=True):
+            generated = await run_in_threadpool(provider.generate, _compare_instruction(question, [row["label"] for row in rows]), evidence)
+            calls += 1
+        drafted, absences = _without_absence_statements(generated.text or "")
+        claims: list[ClaimReviewResponse] = []
+        if drafted:
+            with stage("multi_paper_verification", announce=True):
+                _, _, claims = await _verified_sections(provider, question, drafted, "",
+                                                        list(generated.evidence_ids or []), [], compact, {},
+                                                        payload.request_id, raise_unavailable=True)
+                calls += 1
+    except AnswerRateLimitError as exc:
+        raise HTTPException(429, _rate_limit_detail(exc, "Research answers are temporarily rate limited."),
+                            headers=_rate_limit_headers(exc, provider)) from None
+    except Exception as exc:
+        event("research_provider_failure", task="multi_paper_question", status=502, safe_error=True, error_type=type(exc).__name__)
+        raise HTTPException(502, "Answer generation is temporarily unavailable.") from None
+    texts = {key: item.text for key, item in compact.items()}
+    names = [row.pop("name") for row in rows]
+    if len({name.casefold() for name in names if name}) < len([name for name in names if name]):
+        names = [None] * len(names)  # two studies share a first-author surname: names cannot identify a study
+    reviewed = []
+    for claim in claims:
+        if _pooled_without_source(claim, texts):
+            claim = claim.model_copy(update={"status": "unsupported", "reason_code": "pooled_across_studies"})
+        elif claim.status in {"supported", "partially_supported"} and (lowered := _attribution_review(claim, names)):
+            if not (lowered[0] == "partially_supported" and claim.status == "partially_supported"):
+                claim = claim.model_copy(update={"status": lowered[0], "reason_code": lowered[1],
+                                                 **({"supporting": []} if lowered[0] == "unsupported" else {})})
+        reviewed.append(claim)
+    claims = reviewed
+    answer, cited = _compare_answer(rows, claims)
+    kept = [claim for claim in claims if claim.status in {"supported", "partially_supported"}]
+    papers_out = [ComparedPaper(**row, addressed=any(_study_index(item) == index for item in cited))
+                  for index, row in enumerate(rows)]
+    missing = [row.label for row in papers_out if not row.addressed]
+    if answer and any(claim.status == "supported" and _CROSS_STUDY_CONTRAST.search(claim.text)
+                      and len({_study_index(quote.source_id) for quote in claim.supporting}) > 1 for claim in claims):
+        answer += "\n\n" + COMPARABILITY_NOTE
+    if answer and missing:
+        answer += "\n\nNot established from the retrieved passages: " + "; ".join(missing) + "."
+    event("multi_paper_question", outcome="answered" if answer else "abstained", papers=len(rows), model_calls=calls,
+          statements=len(claims), kept=len(kept), absence_statements_removed=absences,
+          misattributed=sum(claim.reason_code == "misattributed_study" for claim in claims))
+    status = _reviewed_status(claims, bool(missing))
+    used = [sources[item] for item in sources if item in cited]
+    return CompareResponse(question=question, status=status if answer else "insufficient_evidence",
+                           answer=answer or "The selected papers' passages do not establish an answer to this question.",
+                           papers=papers_out, sources=used, claims=claims, model_calls=calls,
+                           verification_status="verified" if kept and len(kept) == len(claims) else "not_verified")

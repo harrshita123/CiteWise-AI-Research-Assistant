@@ -4,11 +4,13 @@ import AuthLayout from "../components/AuthLayout";
 import GoogleSignInButton from "../components/GoogleSignInButton";
 import PasswordInput from "../components/PasswordInput";
 import { logIn, signInWithGoogle, SignedInUser } from "../services/authApi";
+import { safeReturnPath } from "../services/activity";
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const destination = params.get("next") === "/research" ? "/research" : "/home";
+  // After a session ends, return to the same workspace page (for example the open Studio project).
+  const destination = safeReturnPath(params.get("next")) ?? "/home";
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -732,3 +732,13 @@ class ClaimVerificationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LineBreakHyphenQuoteTests(unittest.TestCase):
+    def test_pdf_line_break_hyphen_matches_the_joined_word_only(self):
+        from app.services.claim_verification import _verbatim
+        from app.providers.answers import ClaimQuote, Evidence
+        evidence = {"c1": Evidence("c1", "participants in each condi- tion completed the self-reported scale", {"origin": "pdf"})}
+        self.assertTrue(_verbatim(ClaimQuote("c1", "participants in each condition completed"), evidence))
+        self.assertTrue(_verbatim(ClaimQuote("c1", "completed the self-reported scale"), evidence))
+        self.assertFalse(_verbatim(ClaimQuote("c1", "completed the self-reported scales"), evidence))

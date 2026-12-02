@@ -231,7 +231,7 @@ class GeminiReferenceTopics:
                 continue
             title = topic.topic.strip()
             title_terms = set(terms(title))
-            if (len(title_terms) < 4 or
+            if (len(title_terms) < 3 or  # "Prefix-Tuning for Code Generation" is a meaningful three-term title
                     re.search(r"(?i)\b(?:this paper|research topic|unexplored by anyone)\b", title)):
                 unsuitable_titles += 1
                 continue
@@ -245,8 +245,10 @@ class GeminiReferenceTopics:
                    for prior in [*source_titles, *accepted_titles]):
                 duplicates += 1
                 continue
-            if not any(title_terms & set(terms(references[key]["title"] + " " + (references[key].get("abstract") or "")))
-                       for key in ids if key in references):
+            # The direction must connect to its cited related source or to the reference paper itself (extending or
+            # applying the reference method elsewhere shares the reference's terms, not necessarily the source's).
+            if not (any(title_terms & set(terms(references[key]["title"] + " " + (references[key].get("abstract") or "")))
+                        for key in ids if key in references) or title_terms & set(terms(context["title"]))):
                 unsuitable_titles += 1
                 continue
             accepted_titles.append(title_terms)

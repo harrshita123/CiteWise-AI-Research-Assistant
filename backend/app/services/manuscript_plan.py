@@ -262,7 +262,7 @@ def reference_entry(identity, source=None):
     same_version = not preprint(identity) and (not own_doi or own_doi.casefold() == str(source.get("doi") or "").casefold())
     borrowed = source if same_version else {}
     year = identity.get("year") or (str(borrowed.get("date") or "")[:4] or None)
-    title = identity.get("title") or source.get("title") or ""
+    title = identity.get("title") or clean_file_title(source.get("title") or "")
     arxiv = str(identity.get("arxiv_id") or "") if preprint(identity) else ""
     venue = identity.get("venue") or borrowed.get("venue") or ""
     if arxiv and (not venue or venue.casefold() == "arxiv"):
@@ -273,6 +273,16 @@ def reference_entry(identity, source=None):
     head = f"{author_text} ({year})." if author_text and year else f"{author_text}." if author_text else f"({year})." if year else ""
     parts = [head, f"{title.rstrip('.')}.", f"{venue}." if venue else "", link]
     return " ".join(part for part in parts if part).strip()
+
+
+def clean_file_title(title):
+    """A title that is really an uploaded file name: drop the extension and rejoin words split at a line-break
+    hyphen ("Ur- ban" -> "Urban"). Registry titles are never changed."""
+    title = " ".join(str(title).split())
+    if not re.search(r"\.pdf$", title, re.I):
+        return title
+    title = re.sub(r"\.pdf$", "", title, flags=re.I)
+    return re.sub(r"(?<=[a-z])- (?=[a-z])", "", title).replace("_", " ").strip()
 
 
 def preprint(identity):
