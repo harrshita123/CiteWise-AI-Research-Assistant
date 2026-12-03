@@ -15,12 +15,20 @@ export function conversationViews(conversations, papers = []) {
 // Keep the independent groupings available to other consumers. The sidebar gives each
 // conversation a single home, with older unsaved conversations filed under their PDFs.
 export function sidebarConversationViews(conversations, papers = []) {
-  const views = conversationViews(conversations, papers);
+  const unique = new Map();
+  for (const item of conversations) {
+    const existing = unique.get(item.id);
+    if (!existing || Date.parse(item.updated_at) > Date.parse(existing.updated_at)) unique.set(item.id, item);
+  }
+  const views = conversationViews([...unique.values()], papers);
   const pinned = views.pinned;
   const saved = views.saved.filter(item => !item.pinned);
   const recents = views.recents.filter(item => !item.pinned && !item.saved).slice(0, 5);
   const displayed = new Set([...pinned, ...saved, ...recents].map(item => item.id));
-  const folders = new Map([...views.folders].map(([id, items]) =>
-    [id, items.filter(item => !displayed.has(item.id))]));
+  const libraryIds = new Set(papers.map(paper => paper.id));
+  const folders = new Map([...views.folders].flatMap(([id, items]) => {
+    const remaining = items.filter(item => !displayed.has(item.id));
+    return remaining.length || libraryIds.has(id) ? [[id, remaining]] : [];
+  }));
   return { pinned, saved, recents, folders };
 }

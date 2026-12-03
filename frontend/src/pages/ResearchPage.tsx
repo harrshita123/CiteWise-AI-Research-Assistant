@@ -1,4 +1,4 @@
-import { Component, FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Component, FormEvent, type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
 import { getPaper, listPapers, paperFileUrl, Paper } from "../services/papersApi";
@@ -26,6 +26,27 @@ class RecommendationRenderBoundary extends Component<
       ? <p role="alert">Suggestions could not be displayed. You can still enter a question.</p>
       : this.props.children;
   }
+}
+
+function RevealedAnswer({ animate, text, ...citationProps }: ComponentProps<typeof CitedAnswer> & { animate: boolean }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (!animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setShown(text.length);
+      return;
+    }
+    const started = performance.now();
+    const duration = Math.min(1200, Math.max(300, text.length * 2));
+    const timer = window.setInterval(() => {
+      const elapsed = performance.now() - started;
+      setShown(Math.min(text.length, Math.ceil(text.length * elapsed / duration)));
+      if (elapsed >= duration) window.clearInterval(timer);
+    }, 32);
+    return () => window.clearInterval(timer);
+  }, [animate, text]);
+  return <p aria-busy={animate && shown < text.length}>
+    <CitedAnswer {...citationProps} text={animate && shown < text.length ? text.slice(0, shown).replace(/\[(?:[pe]\d*)?$/, "") : text} />
+  </p>;
 }
 
 function highlightedSource(text: string, excerpt: string) {
@@ -74,6 +95,7 @@ export default function ResearchPage() {
   const [answerResult, setAnswerResult] = useState<AskResult | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SavedMessage[]>([]);
+  const [revealing, setRevealing] = useState<string>();
   const [canAnswer, setCanAnswer] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -388,8 +410,10 @@ export default function ResearchPage() {
           openedFromRouteRef.current = answer.conversation_id;
           setParams({ conversation: answer.conversation_id }, { replace: true });
         }
+        const messageId = answer.message_id ?? crypto.randomUUID();
+        if (recording) setRevealing(messageId);
         setMessages((current) => [...current, {
-          id: answer.message_id ?? crypto.randomUUID(), question: askedQuestion, status: answer.status,
+          id: messageId, question: askedQuestion, status: answer.status,
           answer: answer.answer, sources: answer.sources, external_sources: answer.external_sources,
           assessment: answer.assessment, claims: answer.claims, verification_status: answer.verification_status,
           answer_state: answer.answer_state,
@@ -522,7 +546,8 @@ export default function ResearchPage() {
 
   const initialSuggestionLimit = 4;
   const suggestionLimit = conversationActive ? 3 : initialSuggestionLimit;
-  const suggestionPanel = paperId && !busy && !failedQuestion && suggestionView !== "hidden" && <section className="question-recommendations" aria-live="polite">
+  const suggestionPanel = paperId && !busy && !failedQuestion && suggestionView !== "hidden" &&
+    (!recording || recommendations.length > 0 || suggestionView === "error") && <section className="question-recommendations" aria-live="polite">
     <div><h2>{demoMode ? "Suggested research questions" : recommendationLabel}</h2>{recommendationsLoading && <span>Finding useful questions…</span>}</div>
     {demoMode && !demoSample && recommendations.length > 0 &&
       <small>Choose a question to find supporting passages in this PDF.</small>}
@@ -544,11 +569,11 @@ export default function ResearchPage() {
     }}><WorkspaceIcon name="refresh" size={16} /></button>}
     {recommendations.length > 0 && <RecommendationRenderBoundary key={suggestionRun?.requestId}
       requestId={suggestionRun?.requestId} operationId={suggestionRun?.operationId}>
-      <RecommendationCards items={expandedSuggestions ? recommendations : recommendations.slice(0, suggestionLimit)} busy={busy}
+      <RecommendationCards items={expandedSuggestions && (!recording || !conversationActive) ? recommendations : recommendations.slice(0, suggestionLimit)} busy={busy}
         originalPdfUrl={suggestionRun?.evidence_source === "original_pdf" ? paperFileUrl(paperId) : undefined}
         onSelect={(text) => void submit(submitMode, text)} />
     </RecommendationRenderBoundary>}
-    {recommendations.length > suggestionLimit && <button className="research-more-suggestions" type="button"
+    {recommendations.length > suggestionLimit && (!recording || !conversationActive) && <button className="research-more-suggestions" type="button"
       aria-expanded={expandedSuggestions} onClick={() => setExpandedSuggestions(value => !value)}>
       {expandedSuggestions ? "See fewer" : "See more"}
     </button>}
@@ -588,7 +613,8 @@ export default function ResearchPage() {
                   <button className="research-retry-icon" type="button" aria-label="Retry verification" title="Retry verification (answer not verified)" disabled={busy || retryRemaining > 0} onClick={() => void verifyAgain(message)}><WorkspaceIcon name="refresh" size={16} /></button>
                 </div>}
                 {(demoMode || recording) && !!message.assessment?.missing_information && <p>{message.assessment.missing_information}</p>}
-                <p><CitedAnswer text={evidenceText(message.status, message.answer)} sources={message.sources} externalSources={message.external_sources} sourcePrefix={`source-${message.id}`} detailsId={`sources-${message.id}`} /></p>
+                <RevealedAnswer animate={revealing === message.id} text={evidenceText(message.status, message.answer)}
+                  sources={message.sources} externalSources={message.external_sources} sourcePrefix={`source-${message.id}`} detailsId={`sources-${message.id}`} />
                 {(demoMode || recording) && !!message.external_sources?.length && !!message.claims?.some(claim => claim.explanation) &&
                   <details className="answer-sources">
                     <summary>{recording ? "Evidence assessment" : "Sample claim verification"}</summary>

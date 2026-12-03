@@ -32,7 +32,7 @@ type Chunk = { chunk_index: number; page_number: number; content_hash: string; t
 type Fixture = Awaited<ReturnType<typeof fixtures>>[number];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const error = (detail: string, status = 422) => json({ detail }, status);
-const unsupported = "CiteWise could not replay this action. It has no prepared result in this demo.";
+const unsupported = "This action is unavailable in the preview workspace. Choose one of the suggested questions, topics, or papers.";
 const resolveAlias = (path: string) => path.split("/").filter(Boolean).map(decodeURIComponent);
 
 function prepared(project: Project, data: Fixture[]) {
@@ -246,11 +246,11 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       state.signedIn = true; store(state);
       return json({ user: demoUser, paper_id: sampleId });
     }
-    if (route === "me") return state.signedIn ? json(demoUser) : error("Enter the demo workspace first.", 401);
+    if (route === "me") return state.signedIn ? json(demoUser) : error("Open the workspace first.", 401);
     if (route === "logout" && method === "POST") { state.signedIn = false; store(state); return json(null); }
     return error(unsupported);
   }
-  if (!state.signedIn) return error("Enter the demo workspace first.", 401);
+  if (!state.signedIn) return error("Open the workspace first.", 401);
   if (area === "research") {
     if (route === "capabilities") return json({ answer_generation: true, retry_after_seconds: 0 });
     if (route === "papers" && action === "recommendations" ||
@@ -320,7 +320,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     if (!(file instanceof File) || file.size > 8_000_000) return error("Live document processing is unavailable. Choose an exact copy of a prepared Library PDF.");
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), v => v.toString(16).padStart(2, "0")).join("");
     const matched = Object.entries(localPdfs).find(([, row]) => row.sha256 === hash);
-    if (!matched) return error("This PDF is outside the prepared dataset. Live document processing is unavailable in demo mode.");
+    if (!matched) return error("This PDF is not in the preview Library. Choose one of the available papers.");
     state = read(); state.hiddenPapers = state.hiddenPapers.filter(id => id !== matched[0]); store(state);
     const paper = matched[1].paper ?? sample;
     return json({ paper, extracted_metadata: paper.publication_identity, chunks: [], duplicate: true }, 200);
@@ -338,11 +338,11 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     const paper = paperRows(data).find(row => row.id === route && !state.hiddenPapers.includes(row.id));
     if (!paper) return error("Prepared paper unavailable.", 404);
     if (method === "DELETE") { state.hiddenPapers.push(paper.id); store(state); return json(null); }
-    if (child === "verification") return error("This demo uses the saved publication record. Live checking is unavailable.");
+    if (child === "verification") return error("The saved publication record is shown here. A new verification check is unavailable in this workspace.");
     if (child === "structure") {
       if (paper.id !== sampleId) {
         const preparedStructure = localPdfs[paper.id]?.structure;
-        if (!preparedStructure) return error("Template analysis is prepared only for the suggested demo reference.");
+        if (!preparedStructure) return error("Choose the suggested reference paper to see its structure.");
         return json(await asset(preparedStructure));
       }
       return json({ title: sampleTitle, authors: sample.publication_identity?.authors, venue: "PLOS ONE",
@@ -457,13 +457,13 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   }
   if (!action) return json(current);
   if (action === "understand") {
-    if (!fixture) return error("AI topic analysis has no prepared result for this topic. You can edit the research brief manually.", 422);
+    if (!fixture) return error("Choose a suggested topic for an analyzed brief, or edit the research brief manually.", 422);
     const p = fixture.project;
     return json({ plan: { domain:p.domain, problem:p.problem, objectives:p.objectives, researchQuestions:p.researchQuestions,
       direction:p.direction, paperType:p.paperType, scope:p.scope ?? "", keywords:p.keywords ?? [] }, model_dispatch_count: 0 });
   }
   if (action === "prepare") {
-    if (!fixture || changedDirection) return error("CiteWise could not replay preparation for this changed research direction.");
+    if (!fixture || changedDirection) return error("The available evidence does not cover this research direction. Choose a suggested direction to continue.");
     return json(preparedResearch(fixture, project));
   }
   if (action === "recover-evidence") {
@@ -491,8 +491,9 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     ]);
     return json({ tables: rows.length > 1 ? [{ id:"recorded-literature", kind:"literature", title:"Literature comparison",
       caption:"Comparison using excerpts saved in the literature matrix.", columns:["Source","Methods","Findings","Limitations"], rows }] : [],
-      figures: approved.length ? [recordedSourceSelection(project)] : [],
-      charts_note: "The demo can render the prepared source-selection diagram from saved records." });
+      figures: fixture && !changedDirection && !missingManuscriptSources(manuscriptSources(fixture.project), project).length
+        ? [recordedSourceSelection(fixture.project)] : [],
+      charts_note: "The source-selection diagram shows the source set saved with this manuscript. Additional research sources remain in the Research stage." });
   }
   if (action !== "orchestra") return error(unsupported);
   if (runId === "export") {
@@ -503,8 +504,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       original.sections.every((row, index) => row.title === project.sections[index].title && row.body === project.sections[index].body);
     const selectedFigures: string[] = body.original_prepared ? [] : (body.figures ?? []);
     const hasPreparedFigure = selectedFigures.length === 1 && state.runs.some(({projectId, scenario, run}) =>
-      projectId === child && scenario === fixture.kind && run.id === selectedFigures[0] && run.task === "figure" && run.decision === "accepted")
-      && recordedSourceSelection(project).concepts === recordedSourceSelection(original).concepts;
+      projectId === child && scenario === fixture.kind && run.id === selectedFigures[0] && run.task === "figure" && run.decision === "accepted");
     const authorReviewed = !body.original_prepared && project.authorReviewed === true;
     const originalDisclosure = original.recordingExport?.disclosure;
     const expectedDisclosure = authorReviewed
@@ -574,9 +574,10 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
     if (!fixture || changedDirection || body.version !== current.version) return error(unsupported);
     const figure = recordedSourceSelection(fixture.project);
     const fields = ["chart", "title", "caption", "concepts", "assisted"] as const;
-    if (fields.some(key => body.figure?.[key] !== figure[key]) ||
-      recordedSourceSelection(project).concepts !== figure.concepts) {
-      return error("Choose the prepared Source selection diagram with its original counts and caption.");
+    if (missingManuscriptSources(manuscriptSources(fixture.project), project).length)
+      return error("Approve the manuscript’s required sources in Research before including this diagram.");
+    if (fields.some(key => body.figure?.[key] !== figure[key])) {
+      return error("Select the suggested Source selection diagram to preview its saved counts and caption.");
     }
     const existing = state.runs.find(row => row.projectId === child && row.scenario === fixture.kind &&
       row.run.task === "figure" && row.run.decision !== "rejected");
@@ -613,7 +614,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
   const colliding = state.runs.find(item => item.projectId === child && item.run.status === "running");
   if (colliding) return json(colliding.run);
   if (body.task === "section_action" && body.action === "improve")
-    return error("This section has no separate reviewed rewrite in the demo. You can edit it or restore the prepared version.");
+    return error("No reviewed rewrite is available for this section. You can edit it or restore the saved version.");
   if (body.task === "section_action" && !["regenerate", "review", "expand"].includes(body.action)) return error(unsupported);
   if (body.task === "section_action" && body.action === "regenerate" && !body.replace) {
     const { target, fixture: original } = fixtureSection(fixture.project, project, body.section_id);

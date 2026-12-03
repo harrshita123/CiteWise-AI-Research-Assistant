@@ -3,7 +3,7 @@ import { asset, topicKey } from "./localState";
 import { researchCases, type ResearchCase } from "./researchFixtures";
 
 const caseKey = (row: ResearchCase) => topicKey(row.question);
-const missingFixture = "This question has no prepared answer in the demo. Choose a suggested question to inspect its saved evidence.";
+const missingFixture = "The available sources do not answer this question. Choose a suggested question to inspect its evidence.";
 
 export function preparedRecommendations(paperId: string, messages: SavedMessage[], replyId?: string) {
   const seen = new Set(messages.map(message => topicKey(message.question)));
@@ -28,7 +28,7 @@ export async function preparedAnswer(paperId: string, question: string, previous
   const row = cases.find(item => caseKey(item) === topicKey(question) && (!item.followFrom ||
     cases.some(parent => parent.id === item.followFrom && reply && caseKey(parent) === topicKey(reply.question))));
   if (!row) return { answer: missingFixture, sources: [], status: "insufficient_evidence", answer_state: "INSUFFICIENT_EVIDENCE",
-    assessment: { level: "none", chunk_ids: [], missing_information: "No matching prepared question in this context." } };
+    assessment: { level: "none", chunk_ids: [], missing_information: "The available sources do not cover this question." } };
   const sources: AnswerSource[] = [];
   if (row.pdf) {
     const { page, excerpt } = row.pdf;

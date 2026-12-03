@@ -2,12 +2,12 @@
 
 Build the isolated recording branch with `npm ci && npm run build` from this directory, then run
 `npm run preview`. This uses the actual frontend snapshot, a fail-closed local API adapter,
-bundled PDFs, and versioned browser storage. The Reset demo control clears the recording workspace.
+bundled PDFs, and versioned browser storage. The Reset workspace control clears the recording workspace.
 Deploy only the generated static output to the existing Vercel demo project `citewise-mentor-demo`.
 
 ## Recording path
 
-The demo opens on the real CiteWise homepage. Try demo leads to Demo Mode (`/demo-mode`); Open demo workspace
+The demo opens on the real CiteWise homepage. Explore workspace leads to Welcome to CiteWise (`/demo-mode`); Open workspace
 opens the Dashboard, and Back to home returns to the homepage.
 
 1. Open the demo workspace. In Library, open the Neves et al. paper and select Ask this paper.
@@ -58,6 +58,13 @@ adapter honors this existing request flag and replays prepared results without c
 service. The source links identify the original publications. Opening a DOI explicitly navigates to the
 publisher. For other questions, the demo reports when a prepared answer is unavailable.
 
+## Library deletion example
+
+Use **Why Most Published Research Findings Are False.pdf** by John P. A. Ioannidis,
+PLOS Medicine (2005), six pages. Select **Delete**, cancel once to show the confirmation,
+then confirm. **Reset workspace** restores it and resets browser edits in the workspace.
+The example question is “What does the Type I error rate represent in this model?”
+
 ## Exact Library inputs
 
 **Neves et al. (2022) - Continuous universe.pdf**
@@ -91,10 +98,10 @@ factual errors in large language models**, then click **Analyze topic**. This is
 prepared Start New manuscript. Continue through source approval, **Approve and open manuscript**,
 and **Generate Full Manuscript**. The editor fills 13 sections. Review shows four verified references.
 
-For **Write Similar Research Paper**, select **Effects of Social Media Use on Youth and Adolescent
+For **Write Similar Paper**, select **Effects of Social Media Use on Youth and Adolescent
 Mental Health: A Scoping Review of Reviews.pdf** in Library. If you removed it, download and upload the
 [exact bundled PDF](https://citewise-research-demo.vercel.app/demo/social-effects.pdf).
-Open **Open PDF viewer**, then use the single **Write Similar Research Paper** action directly above the
+Open **View PDF**, then use the single **Write Similar Paper** action directly above the
 viewer. In Studio, select **Social media use and adolescent mental health: a narrative review of depression
 and anxiety measures** with **Use This Topic**. Review the brief and click **Continue to research**.
 Under **Research tools → Reference paper structure → Advanced Template Trace**, see the reference
@@ -109,7 +116,7 @@ Choose **PDF** to show the illustrated manuscript or **Source archive** to get t
 and image together. The demo can replay this diagram with its original labels and counts.
 
 Return through the **Research Studio** link and select the title in **My Research Projects** to reopen
-the saved manuscript. Use the sidebar **Reset demo** only when you want to clear edits and restart.
+the saved manuscript. Use the sidebar **Reset workspace** only when you want to clear edits and restart.
 
 ## Recording evidence recovery
 
@@ -152,7 +159,7 @@ text exists. Edited files can still be downloaded as Markdown.
 2. For **Start New Research**, choose **Retrieval-augmented generation for reducing
    factual errors in large language models**. For **Build on Existing Research**, open
    **Effects of Social Media Use on Youth and Adolescent Mental Health: A Scoping
-   Review of Reviews** from the Library and choose **Write Similar Research Paper**.
+   Review of Reviews** from the Library and choose **Write Similar Paper**.
 3. Continue through Research, approve the sources, and choose **Generate Full
    Manuscript**. Leave the animation running to demonstrate saved section progress.
 4. In Write, select **Introduction** and open the assistant. Use **Improve writing**,

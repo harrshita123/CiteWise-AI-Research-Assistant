@@ -19,6 +19,7 @@ export type ConversationState = {
   conversations: Conversation[];
   setConversations: Dispatch<SetStateAction<Conversation[]>>;
   refreshConversations: () => Promise<void>;
+  removeLibraryPaper: (paperId: string) => void;
 };
 
 export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser; demoMode: boolean }) {
@@ -180,15 +181,15 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
         <div className="workspace-sidebar-footer">
           <div className="workspace-account">
             <div className="workspace-profile">
-              <span className="workspace-avatar">{initials}</span><span className="workspace-profile-text"><strong>{user.name || user.email}</strong><small>{import.meta.env.MODE === "recording" ? "Demo mode · Prepared research data" : user.role === "admin" ? "Administrator" : "Research workspace"}</small></span>
+              <span className="workspace-avatar">{initials}</span><span className="workspace-profile-text"><strong>{user.name || user.email}</strong><small className={import.meta.env.MODE === "recording" ? "workspace-preview-disclosure" : undefined}>{import.meta.env.MODE === "recording" ? "Preview workspace · Prepared research data" : user.role === "admin" ? "Administrator" : "Research workspace"}</small></span>
             </div>
           </div>
-          {import.meta.env.MODE === "recording" && <button type="button" title="Reset demo" aria-label="Reset demo"
+          {import.meta.env.MODE === "recording" && <button type="button" title="Reset workspace" aria-label="Reset workspace"
             onClick={() => {
-              if (window.confirm("Reset the demo and remove edits made in this browser?")) {
+              if (window.confirm("Reset the workspace? This removes your browser edits and restores the original papers and projects.")) {
                 void import("../demo/localState").then(module => module.resetDemo());
               }
-            }}><WorkspaceIcon name="refresh" /><span className="workspace-nav-label">Reset demo</span></button>}
+            }}><WorkspaceIcon name="refresh" /><span className="workspace-nav-label">Reset workspace</span></button>}
           <button type="button" title="Sign out" aria-label="Sign out" onClick={() => void handleLogout()} disabled={signingOut}><WorkspaceIcon name="logout" /><span className="workspace-nav-label">{signingOut ? "Signing out..." : "Sign out"}</span></button>
           {logoutError && <p role="alert">{logoutError}</p>}
         </div>
@@ -216,7 +217,7 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
         {demoMode && <div className="citewise-demo-banner" role="note">
           <strong>Demo Mode</strong> · Sample AI responses
         </div>}
-        <Outlet context={{ conversations, setConversations: updateConversations, refreshConversations, demoMode, ownerId: user.id } satisfies ConversationState} />
+        <Outlet context={{ conversations, setConversations: updateConversations, refreshConversations, removeLibraryPaper: paperId => setPapers(items => items.filter(paper => paper.id !== paperId)), demoMode, ownerId: user.id } satisfies ConversationState} />
       </div>
     </div>
   );

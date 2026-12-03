@@ -112,3 +112,11 @@ test("the sidebar assigns each conversation to one visible group without droppin
   assert.equal(new Set(allIds).size, records.length);
   assert.equal(allIds.length, records.length);
 });
+
+test("the sidebar keeps the latest copy of a chat and removes empty folders for deleted papers", () => {
+  const old = chat("one", "deleted-paper", "2026-01-01T00:00:00Z");
+  const latest = { ...old, title: "Updated title", updated_at: "2026-01-02T00:00:00Z" };
+  const views = sidebarConversationViews([latest, old], [{ id: "remaining-paper" }]);
+  assert.deepEqual(views.saved, [latest]);
+  assert.deepEqual([...views.folders.keys()], ["remaining-paper"]);
+});

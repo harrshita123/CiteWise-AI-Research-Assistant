@@ -78,6 +78,11 @@ export const researchCases: Record<string, ResearchCase[]> = {
       pdf: { page: threshold.page, excerpt: threshold.excerpt }, answer: threshold.answer + " [p1]",
     },
   ],
+  "doi:10.1371/journal.pmed.0020124": [{
+    id: "type-one-error", question: "What does the Type I error rate represent in this model?", kind: "methodology",
+    pdf: { page: 1, excerpt: "The probability of claiming a relationship when none truly exists reflects the Type I error rate" },
+    answer: "It represents the probability of claiming a relationship when none actually exists. [p1]",
+  }],
   "doi:10.3390/bs15050574": [{
     id: "usage-patterns", question: "Which patterns of social media use were most strongly associated with adverse outcomes?", kind: "findings",
     pdf: { page: 1, excerpt: "problematic use and passive consumption of social media were most strongly associated with adverse effects." },

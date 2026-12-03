@@ -24,7 +24,7 @@ export default function LandingPage({ demo = false }: { demo?: boolean }) {
         <nav aria-label="Main navigation">
           <a className="edition-guide-link" href="#how-it-works">How it works</a>
           <Link to={login}>Log in</Link>
-          <Link className="primary-button small" to={start}>{demo ? "Try demo" : "Get started"} <WorkspaceIcon name="arrow" size={15} /></Link>
+          <Link className="primary-button small" to={start}>{demo ? "Explore workspace" : "Get started"} <WorkspaceIcon name="arrow" size={15} /></Link>
           <ThemeToggle className="site-theme-toggle" />
         </nav>
       </header>
@@ -35,7 +35,7 @@ export default function LandingPage({ demo = false }: { demo?: boolean }) {
             <h1 id="edition-title">Follow the<br /><em>evidence.</em></h1>
             <p>Read papers, ask sharper questions, and write with citations you can trace to the original page.</p>
             <div className="edition-actions">
-              <Link className="primary-button" to={start}>{demo ? "Try demo" : "Start researching"} <WorkspaceIcon name="arrow" size={19} /></Link>
+              <Link className="primary-button" to={start}>{demo ? "Explore workspace" : "Start researching"} <WorkspaceIcon name="arrow" size={19} /></Link>
               <a className="edition-text-link" href="#how-it-works">See how it works <span aria-hidden="true">↓</span></a>
             </div>
           </div>
@@ -78,7 +78,7 @@ export default function LandingPage({ demo = false }: { demo?: boolean }) {
         </section>
         <section className="edition-ending">
           <div><h2>What are you<br />working on?</h2>
-            <Link className="primary-button" to={start}>{demo ? "Try demo" : "Start researching"} <WorkspaceIcon name="arrow" size={19} /></Link></div>
+            <Link className="primary-button" to={start}>{demo ? "Explore workspace" : "Start researching"} <WorkspaceIcon name="arrow" size={19} /></Link></div>
           <div aria-hidden="true" className="edition-ending-art"><BrandMark /></div>
         </section>
       </main>

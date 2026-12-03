@@ -1,6 +1,32 @@
 import type { Paper } from "../services/papersApi";
 
 export const localPdfs: Record<string, {url: string; sha256: string; paper?: Paper; structure?: string}> = {
+  "doi:10.1371/journal.pmed.0020124": {
+    url: "/demo/ioannidis-2005.pdf",
+    sha256: "ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362",
+    paper: {
+      id: "doi:10.1371/journal.pmed.0020124",
+      filename: "Why Most Published Research Findings Are False.pdf",
+      status: "ready",
+      page_count: 6,
+      chunk_count: 1,
+      embedding_model: "",
+      embedding_dimensions: 0,
+      created_at: "2026-11-26T00:00:00Z",
+      error: null,
+      publication_identity: {
+        title: "Why Most Published Research Findings Are False",
+        authors: ["John P. A. Ioannidis"],
+        year: 2005,
+        venue: "PLOS Medicine",
+        doi: "10.1371/journal.pmed.0020124",
+        abstract: "This methodological essay models how study power, bias and the prior probability of a true relationship affect the credibility of published findings.",
+        status: "verified_fulltext",
+        source: "PLOS Medicine publisher record and PDF masthead",
+        source_url: "https://journals.plos.org/plosmedicine/article?id=10.1371/journal.pmed.0020124",
+      },
+    },
+  },
   "doi:10.3390/bs15050574": {
     "url": "/demo/social-effects.pdf",
     "structure": "social-effects-structure-v1.json",
