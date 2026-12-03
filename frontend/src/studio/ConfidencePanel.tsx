@@ -61,6 +61,7 @@ export function ConfidenceSummary({ result }: { project: Project; section: Secti
       {(counts.partial > 0 || counts.unsupported + counts.contradicted > 0) && <p>
         {counts.partial > 0 && `${plural(counts.partial, "statement")} partly supported. `}
         {counts.unsupported + counts.contradicted > 0 && `${plural(counts.unsupported + counts.contradicted, "statement")} unsupported or conflicting.`}</p>}
+      <small>Coverage measures support among assessed statements. Publication verification checks source identity. Neither guarantees factual accuracy.</small>
       <p className="studio-confidence-math">Calculation: ({counts.supported} / {assessed}) × 100 = {result.coverage}%</p>
       {open > 0 && <p><small>This percentage covers only the {assessed} assessed statements; {plural(open, "statement")} in this section
         {open === 1 ? " is" : " are"} not yet checked.</small></p>}

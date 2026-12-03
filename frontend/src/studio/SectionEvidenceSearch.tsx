@@ -55,7 +55,7 @@ export default function SectionEvidenceSearch({ project, sectionId, update, sync
           {[source.authors, source.date.slice(0, 4), source.venue, source.doi, "Prepared indexed passage"].filter(Boolean).join(" · ")}
         </small></span></label></li>)}</ul>
       <button type="button" className="studio-button" disabled={!chosen.length} onClick={approve}>Add {chosen.length} to project</button>
-    </> : recording ? <p>No additional prepared sources available in this demo.</p> : <p>No new accessible publications were found for this section{result.attempts.length ? ` (${result.attempts.length} tried)` : ""}.
+    </> : recording ? <p>No more sources are available for this research topic.</p> : <p>No new accessible publications were found for this section{result.attempts.length ? ` (${result.attempts.length} tried)` : ""}.
       You can write this part yourself or add a PDF you have access to in Library.</p>)}
     {result && result.attempts.length > 0 && !added && <details><summary>Search details</summary><ul>{result.attempts.map((row, index) =>
       <li key={index}><small>{row.title} · {row.status === "evidence_indexed" ? "indexed" : fullTextReasons[row.reason ?? ""] ?? row.status.replaceAll("_", " ")}</small></li>)}</ul></details>}

@@ -8,7 +8,7 @@ import { getCurrentUser, SignedInUser } from "../services/authApi";
 import { deletePaper, getLibraryPaper, listPapers, paperFileUrl, Paper, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
 
 export default function PapersPage() {
-  const { demoMode } = useOutletContext<ConversationState>();
+  const { demoMode, removeLibraryPaper } = useOutletContext<ConversationState>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const paperId = searchParams.get("paper");
@@ -246,11 +246,13 @@ export default function PapersPage() {
   }
 
   async function handleDelete(paper: Paper) {
-    if (busy || deletingId || !window.confirm(`Delete "${paper.filename}" from your library? This also removes its saved PDF and extracted text.`)) return;
+    if (busy || deletingId || !window.confirm(`Delete "${paper.filename}" from your Library?`)) return;
     setError("");
     setDeletingId(paper.id);
     try {
       await deletePaper(paper.id);
+      removeLibraryPaper(paper.id);
+      setPapers(items => items.filter(item => item.id !== paper.id));
       if (selected?.paper.id === paper.id) {
         selectionRequest.current += 1;
         setSelected(null);
@@ -386,7 +388,7 @@ export default function PapersPage() {
               </section>
             )}
         {!statusFilter && (demoMode
-          ? <section className="paper-preview"><h2>Discover academic papers</h2><p>Live discovery is unavailable in Demo Mode. Open the bundled sample from your Library.</p></section>
+          ? <section className="paper-preview"><h2>Discover academic papers</h2><p>Open a paper from your Library to explore its evidence.</p></section>
           : <PaperDiscovery />)}
       </main>
     </>

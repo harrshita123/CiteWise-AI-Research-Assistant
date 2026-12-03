@@ -679,3 +679,7 @@ html .workspace-page .research-main.research-active .research-message-answer { p
 .workspace-page .paper-preview > p { margin-block: .35rem; }
 .workspace-page .paper-preview > p:has(> strong) { margin-block: .75rem; }
 .workspace-page .research-message-answer > small + small::before { content: " · "; }
+
+/* Keep the preview disclosure readable within the existing account area. */
+.workspace-page .research-welcome { min-height: clamp(170px, 27dvh, 250px); }
+.workspace-sidebar .workspace-preview-disclosure { max-width: none; white-space: normal; line-height: 1.35; }

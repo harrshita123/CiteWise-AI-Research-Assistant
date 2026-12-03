@@ -380,7 +380,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
     {error && <p role="alert">{error}</p>}
     {result && recording && <p role="status">{result.sources.length
       ? `Added ${result.sources.length} prepared indexed ${result.sources.length === 1 ? "source" : "sources"}.${result.met_target ? " The indexed source target is met." : ""}`
-      : "No additional prepared sources available in this demo."}</p>}
+      : "No more sources are available for this research topic."}</p>}
     {result && !recording && <p role="status">{result.sources.length ? `Added ${result.sources.length} indexed ${result.sources.length === 1 ? "source" : "sources"}. ` :
       result.attempts.length ? "No additional accessible sources were found. " : "Evidence check complete. "}
       {result.met_target ? "The indexed source target is met." :

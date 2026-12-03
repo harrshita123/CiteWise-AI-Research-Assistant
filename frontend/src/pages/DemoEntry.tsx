@@ -15,18 +15,18 @@ export default function DemoEntry() {
       const { paper_id } = await enterDemo();
       navigate(import.meta.env.MODE === "recording" ? "/home" : `/research?paper=${encodeURIComponent(paper_id)}`, { replace: true });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The demo could not open.");
+      setError(cause instanceof Error ? cause.message : "The workspace could not open.");
     } finally {
       setBusy(false);
     }
   }
 
-  return <AuthLayout title="Demo Mode"
+  return <AuthLayout title="Welcome to CiteWise"
     description="Explore CiteWise with prepared research data."
     footer="Your guest workspace is separate from live CiteWise accounts.">
     <div className="auth-form">
       <button className="primary-button" type="button" onClick={() => void start()} disabled={busy}>
-        {busy ? "Preparing sample paper…" : "Open demo workspace"}
+        {busy ? "Opening workspace…" : "Open workspace"}
       </button>
       {error && <p className="oauth-error" role="alert">{error}</p>}
     </div>
