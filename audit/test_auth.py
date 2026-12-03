@@ -27,6 +27,11 @@ class AuthAudit(unittest.TestCase):
             find_by_id=AsyncMock(side_effect=lambda uid: self.user if uid == self.user["_id"] else None),
         )
         app.state.user_repository = self.users
+        # Sign-in creates a revocable server-side session (normally created at startup); same contract, in memory.
+        from test_sessions import MemorySessions
+        self.sessions = MemorySessions()
+        app.state.session_repository = self.sessions
+        self.addCleanup(lambda: delattr(app.state, "session_repository"))
         self.payload = {"name": "Audit Researcher", "email": "audit@example.com", "password": "fixture-password"}
 
     def create_account(self, name, email, password_hash):
@@ -44,10 +49,14 @@ class AuthAudit(unittest.TestCase):
         self.assertEqual(self.client.get(auth + "/me").json()["id"], self.user["_id"])
         self.assertEqual(self.client.post(auth + "/signup", json=self.payload).status_code, 409)
         self.assertFalse({"password", "password_hash"} & created.json()["user"].keys())
+        copied = self.client.cookies.get(self.settings.session_cookie_name)
         logged_out = self.client.post(auth + "/logout")
         self.assertEqual(logged_out.status_code, 204)
         self.assertIn("Max-Age=0", logged_out.headers["set-cookie"])
         self.assertEqual(self.client.get(auth + "/me").status_code, 401)
+        # Sign-out revokes the session server-side: a copied cookie stops working too.
+        revoked = self.client.get(auth + "/me", headers={"Cookie": f"{self.settings.session_cookie_name}={copied}"})
+        self.assertEqual(revoked.status_code, 401)
         invalid = self.client.post(auth + "/login", json={**self.payload, "password": "wrong-password"})
         unknown = self.client.post(auth + "/login", json={**self.payload, "email": "unknown@example.com"})
         self.assertEqual((invalid.status_code, unknown.status_code), (401, 401))

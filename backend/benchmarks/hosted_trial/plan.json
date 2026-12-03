@@ -1,0 +1,31 @@
+{
+  "note": "Bounded hosted DeepSeek trial. Not run until the owner approves it and supplies the hosted configuration. Expected answers come from benchmarks/research_qa/questions_2026-12.json (read from each paper before any run) and the saved 2007 PLOS Medicine excerpts.",
+  "limits": {"max_dispatches": 16, "max_micros": 250000, "concurrency": 1},
+  "papers": {
+    "plos": "plos.pdf",
+    "hta": "A pedometer-based walking intervention in 45- to 75-year-olds",
+    "steps": "The association between daily steps and health",
+    "neves": "Neves"
+  },
+  "cases": [
+    {"id": "simple", "kind": "ask", "paper": "plos", "ceiling": 2,
+     "question": "How long after the walking interventions were participants followed up?",
+     "expected": "3-4 years (PACE-UP at 3 years, PACE-Lift at 4 years)", "checks": ["direct answer", "exact passage", "PDF page"]},
+    {"id": "numerical", "kind": "ask", "paper": "plos", "ceiling": 3,
+     "question": "How many more minutes per week of moderate-to-vigorous activity in bouts did the nurse-supported group do than the control group at 3-4 years?",
+     "expected": "about 33 minutes/week", "checks": ["value", "unit", "cohort", "PDF page"]},
+    {"id": "comparative", "kind": "compare", "papers": ["plos", "steps"], "ceiling": 2,
+     "question": "How many participants did each study include, and how were steps measured?",
+     "expected": "each study's own sample and measurement, attributed separately; no pooled figure", "checks": ["separate attribution", "fair comparison"]},
+    {"id": "external", "kind": "ask", "paper": "neves", "ceiling": 3, "allow_external": true,
+     "question": "What did Ioannidis say in his reply about significant p-values near 0.05?",
+     "expected": "he did not assume all significant p-values are around 0.05 (2007 reply)", "checks": ["PDF and external sections separate", "external citation with DOI"]},
+    {"id": "unsupported", "kind": "ask", "paper": "steps", "ceiling": 2,
+     "question": "Did the study measure sleep duration?",
+     "expected": "not reported", "checks": ["clear abstention", "zero invented citations"]},
+    {"id": "section", "kind": "studio", "task": "section", "ceiling": 2,
+     "expected": "one drafted section whose statements are verified against approved passages", "checks": ["one draft", "one verification batch", "saved version reloads"]},
+    {"id": "refine", "kind": "studio", "task": "section_action", "action": "improve", "ceiling": 2,
+     "expected": "refined text keeps verified statements and history", "checks": ["one refinement", "one verification batch", "verified claims preserved"]}
+  ]
+}

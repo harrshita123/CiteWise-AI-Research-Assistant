@@ -72,6 +72,11 @@ class HostedUsage:
         self.attempts.create_index([("account", 1), ("operation_key", 1)])
         self.attempts.create_index([("account", 1), ("user", 1), ("created", -1)])
 
+    def check_transactions(self):
+        """Startup proof that this deployment supports the multi-document transactions admission needs
+        (a replica set or Atlas). Reads one document inside a majority transaction; writes nothing."""
+        self._transaction(lambda session: self.counters.find_one({"_id": f"{self.account}:active"}, session=session))
+
     def _transaction(self, callback):
         try:
             with self.client.start_session() as session:

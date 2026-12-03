@@ -1,6 +1,8 @@
 """Opt-in role routing over existing CiteWise prompt and transport contracts."""
 
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from hashlib import sha256
 import json
 from uuid import uuid4
 
@@ -20,14 +22,40 @@ QA_ROLES = {
     "citewise_claim_verification": "claim_verification",
     "citewise_question_recommendations": "recommendations",
 }
+# Optional Q&A routes for particular question kinds. When one is not configured the question uses the
+# configured "qa" (simple) or "complex_synthesis" route of the same hosted provider; nothing falls back to
+# another provider.
+QA_TASK_ROLES = ("numerical", "multi_paper", "external_evidence")
 STUDIO_ROLES = {
     "section": "manuscript_generation", "literature": "manuscript_generation",
     "refine": "manuscript_refinement", "revise": "manuscript_refinement",
     "verify": "manuscript_verification", "manuscript_review": "manuscript_verification",
+    # Planning and analysis dispatches (optional): outline, purpose check, literature matrix, assistant, figure plan.
+    "outline": "manuscript_planning", "purpose_review": "manuscript_planning", "matrix": "manuscript_planning",
+    "assist": "manuscript_planning", "figure_plan": "manuscript_planning", "understand": "manuscript_planning",
 }
+# Section actions that rewrite existing text: they dispatch the drafting agent but use the refinement route.
+REFINEMENT_ACTIONS = frozenset({"improve", "expand", "correct"})
+QA_LANE_ROLES = frozenset({"qa", "complex_synthesis", *QA_TASK_ROLES, *QA_ROLES.values()})
 ROLES = frozenset({
-    "qa", "complex_synthesis", *QA_ROLES.values(), *STUDIO_ROLES.values(),
+    "qa", "complex_synthesis", *QA_TASK_ROLES, *QA_ROLES.values(), *STUDIO_ROLES.values(),
 })
+# Set by the research router for the current question ("numerical" or "multi_paper").
+hosted_task = ContextVar("hosted_task", default=None)
+
+
+def routes_fingerprint(routes, roles):
+    """Stable identity of the configured routes for ``roles`` (model, limits, thinking), for cache keys and run pins."""
+    rows = {role: [route.model, route.max_input_tokens, route.max_output_tokens, route.timeout, route.thinking]
+            for role, route in sorted(routes.items()) if role in roles}
+    return sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:24] if rows else None
+
+
+def studio_route_role(role, action=None):
+    """The hosted Studio route role for one agent dispatch; refinement actions use the refinement route."""
+    if role in {"section", "literature"} and action in REFINEMENT_ACTIONS:
+        return "manuscript_refinement"
+    return STUDIO_ROLES.get(role)
 
 
 @dataclass(frozen=True)
@@ -76,13 +104,22 @@ class RoutedResearchProvider(OpenRouterAnswerProvider):
         if self.require_zdr and any(role in {"qa", "complex_synthesis", *QA_ROLES.values()} for role in routes):
             raise ValueError("Hosted DeepSeek routes cannot inherit OpenRouter zero-data-retention settings.")
         self.hosted, self.hosted_routes = hosted, dict(routes)
+        # Saved answers and suggestions are keyed by this, so a change of hosted model or limits never reuses them.
+        self.route_fingerprint = routes_fingerprint(self.hosted_routes, QA_LANE_ROLES)
 
     def available(self):
-        return super().available() or any(role in self.hosted_routes for role in {"qa", "complex_synthesis", *QA_ROLES.values()})
+        return super().available() or any(role in self.hosted_routes for role in QA_LANE_ROLES)
+
+    def _generation_role(self, name, simple):
+        base = "qa" if simple else "complex_synthesis"
+        wanted = ["external_evidence"] if name == "citewise_external_answer" else []
+        if (task := hosted_task.get()) in QA_TASK_ROLES:
+            wanted.append(task)
+        return next((role for role in wanted if role in self.hosted_routes), base)
 
     def _complete(self, name, schema, system, user, *, allowed_sources=frozenset(), simple=False):
         generation = name in {"citewise_answer", "citewise_external_answer"}
-        role = ("qa" if simple else "complex_synthesis") if generation else QA_ROLES.get(name)
+        role = self._generation_role(name, simple) if generation else QA_ROLES.get(name)
         route = self.hosted_routes.get(role)
         if route is None:
             return super()._complete(name, schema, system, user, allowed_sources=allowed_sources, simple=simple)
@@ -186,6 +223,14 @@ class HostedStudioTransport:
         return self.generate_prepared(payload)
 
 
-def studio_transport_for_role(hosted, routes, role, existing, *, user, project, operation):
-    route = routes.get(STUDIO_ROLES.get(role))
+def studio_transport_for_role(hosted, routes, role, existing, *, user, project, operation, action=None):
+    route = routes.get(studio_route_role(role, action))
     return HostedStudioTransport(hosted, route, user=user, project=project, operation=operation) if route else existing
+
+
+def studio_profile(routes, legacy_version):
+    """The provider identity a Studio run is pinned to: hosted Studio routes plus any legacy transport version."""
+    hosted = routes_fingerprint(routes or {}, set(STUDIO_ROLES.values()))
+    if hosted is None:
+        return legacy_version
+    return f"hosted-deepseek:{hosted}:{legacy_version or 'none'}"

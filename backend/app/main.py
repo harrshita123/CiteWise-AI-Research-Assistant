@@ -6,6 +6,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import dotenv_values
 from pymongo import AsyncMongoClient, MongoClient
 
 from .config import get_settings
@@ -39,6 +40,8 @@ from .services.identity_worker import run_worker
 from .services.provider_coordination import ProviderCoordinator
 from .providers.ollama_answers import OllamaAnswerProvider
 from .providers.openrouter_answers import OpenRouterAnswerProvider
+from .providers.hosted_deepseek import HostedUsageReport
+from .providers.hosted_routes import HostedConfiguration, QA_LANE_ROLES, RoutedResearchProvider, STUDIO_ROLES
 from .providers.openrouter_routing import ModelRouter, SharedRequestBudget
 from .providers.external_search import TavilyExternalSearch
 
@@ -132,11 +135,20 @@ async def _lifespan(app: FastAPI):
 
         with stage("research_services", announce=True):
             _configure_services(app, resources)
+        if getattr(app.state, "hosted_studio_routes", None) and getattr(app.state, "orchestra_cache", None) is None:
+            # Hosted Studio dispatches are cached like any other provider's, so repeated work costs nothing.
+            app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
+            await app.state.orchestra_cache.ensure_indexes()
         orchestra_worker = asyncio.create_task(run_orchestra_worker(app)) if not settings.citewise_demo_mode else None
+        reconciler = asyncio.create_task(_reconcile_hosted(app)) if getattr(app.state, "hosted_chat", None) else None
         event("api_ready")
         try:
             yield
         finally:
+            if reconciler:
+                reconciler.cancel()
+                with suppress(asyncio.CancelledError):
+                    await reconciler
             if orchestra_worker:
                 orchestra_worker.cancel()
                 with suppress(asyncio.CancelledError):
@@ -145,6 +157,47 @@ async def _lifespan(app: FastAPI):
                 worker.cancel()
                 with suppress(asyncio.CancelledError):
                     await worker
+
+
+HOSTED_RECONCILE_SECONDS = 300
+
+
+async def _reconcile_hosted(app: FastAPI):
+    """Bounded settlement of hosted reservations whose lease expired after startup (no redispatch, no refund)."""
+    while True:
+        await asyncio.sleep(HOSTED_RECONCILE_SECONDS)
+        try:
+            settled = await asyncio.to_thread(app.state.hosted_chat.ledger.reconcile_expired, HostedUsageReport())
+            if settled:
+                event("hosted_usage_reconciled", level=logging.WARNING, settled=settled, provider="DeepSeek")
+        except Exception as exc:
+            event("hosted_usage_reconciled", level=logging.ERROR, outcome="failed", error_type=type(exc).__name__)
+
+
+def hosted_environment():
+    """Hosted provider variables from the service environment, falling back to backend/.env (never logged)."""
+    env_file = settings.model_config.get("env_file")
+    values = {key: value for key, value in dotenv_values(env_file).items() if value is not None} if env_file else {}
+    return {**values, **os.environ}
+
+
+def configure_hosted(settings, collections, resources):
+    """Hosted DeepSeek (disabled by default). Invalid configuration, missing transaction support or failed
+    accounting setup stops startup. Startup dispatches no completion."""
+    hosted = HostedConfiguration.from_environment(hosted_environment())
+    if hosted is None:
+        return None, {}, {}
+    qa = {role: route for role, route in hosted.routes.items() if role in QA_LANE_ROLES}
+    studio = {role: route for role, route in hosted.routes.items() if role in set(STUDIO_ROLES.values())}
+    if qa and settings.research_qa_provider == "ollama":
+        raise ValueError("Local Ollama Research Q&A cannot be combined with hosted Q&A routes.")
+    chat = hosted.create_chat(collections)
+    resources.callback(chat.close)
+    chat.ledger.check_transactions()
+    settled = chat.ledger.reconcile_expired(HostedUsageReport())
+    event("hosted_provider_configuration", provider="DeepSeek", qa_roles=sorted(qa), studio_roles=sorted(studio),
+          models=sorted({route.model for route in hosted.routes.values()}), reconciled=settled, dispatch_count=0)
+    return chat, qa, studio
 
 
 def _configure_services(app: FastAPI, resources: AsyncExitStack):
@@ -165,6 +218,7 @@ def _configure_services(app: FastAPI, resources: AsyncExitStack):
     app.state.upload_lock = asyncio.Lock()
     app.state.demo_mode = settings.citewise_demo_mode
     app.state.identity_worker = None
+    app.state.hosted_chat, app.state.hosted_studio_routes = None, {}
     if settings.citewise_demo_mode:
         app.state.discovery_service = None
         app.state.answer_provider = None
@@ -190,23 +244,35 @@ def _configure_services(app: FastAPI, resources: AsyncExitStack):
                          output_limits=settings.openrouter_output_limits)
     budget = SharedRequestBudget(collections["llm_request_budget"],
                                  "openrouter", settings.openrouter_daily_limit, settings.openrouter_minute_limit)
+    try:
+        chat, hosted_qa, hosted_studio = configure_hosted(settings, collections, resources)
+    except Exception as exc:
+        # Configuration messages name no secret; other failures (for example missing transaction support) are named
+        # by type only.
+        reason = str(exc) if isinstance(exc, ValueError) else getattr(exc, "category", None) or type(exc).__name__
+        event("hosted_provider_configuration", level=logging.ERROR, provider="DeepSeek", outcome="failed", reason=reason)
+        raise RuntimeError(f"Hosted AI configuration failed: {reason}") from None
+    app.state.hosted_chat, app.state.hosted_studio_routes = chat, hosted_studio
     if settings.research_qa_provider == "ollama":
         # Local testing only: Research Q&A on a loopback Ollama model, independent of the Studio model.
         app.state.answer_provider = OllamaAnswerProvider(settings.research_qa_ollama_url, settings.research_qa_ollama_model,
                                                          timeout=settings.research_qa_ollama_timeout_seconds,
                                                          context_tokens=settings.research_qa_ollama_context_tokens)
     else:
-        app.state.answer_provider = OpenRouterAnswerProvider(key, models, budget=budget,
-                                                            require_zdr=settings.openrouter_require_zdr,
-                                                            rerank_enabled=settings.openrouter_rerank_enabled,
-                                                            vision_enabled=settings.openrouter_vision_enabled,
-                                                            research_dispatch_limit=settings.openrouter_research_dispatch_limit)
+        options = dict(budget=budget, require_zdr=settings.openrouter_require_zdr,
+                       rerank_enabled=settings.openrouter_rerank_enabled, vision_enabled=settings.openrouter_vision_enabled,
+                       research_dispatch_limit=settings.openrouter_research_dispatch_limit)
+        # Hosted Q&A roles replace only the roles they name; other roles keep their OpenRouter route. A hosted
+        # failure surfaces its own safe category and never switches to another paid provider.
+        app.state.answer_provider = (RoutedResearchProvider(key, models, hosted=chat, routes=hosted_qa, **options)
+                                     if hosted_qa else OpenRouterAnswerProvider(key, models, **options))
     app.state.external_search = TavilyExternalSearch(
         settings.tavily_api_key.get_secret_value() if settings.tavily_api_key else "")
     event("provider_configuration", research_qa=settings.research_qa_provider,
           research_qa_model=settings.research_qa_ollama_model if settings.research_qa_provider == "ollama" else None,
           openrouter="configured" if key else "missing",
-          tavily="configured" if settings.tavily_api_key else "missing", mode="live")
+          tavily="configured" if settings.tavily_api_key else "missing", mode="live",
+          hosted_qa=sorted(hosted_qa), hosted_studio=sorted(hosted_studio))
     app.state.identity_worker = asyncio.create_task(run_worker(
         app.state.paper_repository, app.state.discovery_service, app.state.ingestion_service.read_original))
 

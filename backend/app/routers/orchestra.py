@@ -19,7 +19,8 @@ from ..services.orchestra_docx import manuscript_docx
 from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, manuscript_markdown, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
 from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, source_versions_match
-from ..services.orchestra_runs import CALL_TOKEN_RESERVATION, new_job, owned_papers
+from ..services.orchestra_runs import (CALL_TOKEN_RESERVATION, hosted_studio, new_job, owned_papers,
+                                       required_hosted_routes, studio_model_available, studio_provider)
 from ..services.studio_writing import WritingProviderError
 from ..telemetry import event, request_id
 
@@ -136,8 +137,12 @@ def public(job, details=False):
 async def capabilities(request: Request, user: UserResponse = Depends(get_current_user)):
     app = state(request)
     transport = getattr(app, "orchestra_transport", None)
-    return {"upstream": UPSTREAM, "model_transport": transport is not None,
-            "model_provider": getattr(transport, "name", None), "model": getattr(transport, "model", None),
+    hosted = hosted_studio(app)
+    drafting = hosted[1].get("manuscript_generation") if hosted else None
+    return {"upstream": UPSTREAM, "model_transport": studio_model_available(app),
+            "model_provider": "DeepSeek" if drafting else getattr(transport, "name", None),
+            "model": drafting.model if drafting else getattr(transport, "model", None),
+            "hosted_roles": sorted(hosted[1]) if hosted else [],
             "pdf_export": compiler_available(get_settings().orchestra_latex_image)}
 
 
@@ -169,12 +174,16 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
                 raise WritingProviderError("figure_input_required")
             figure_data(body.figure.model_dump())
         transport = getattr(app, "orchestra_transport", None)
-        configured = getattr(transport, "budget_version", None)
+        configured = studio_provider(app)
         provider = configured if body.task != "figure" or (body.figure and body.figure.assisted) else None
         job = new_job(user.id, project, record, body, papers, provider if isinstance(provider, str) else None)
     except WritingProviderError as exc:
         raise HTTPException(422, exc.category) from None
-    if job["requires_model"] and getattr(app, "orchestra_transport", None) is None:
+    hosted = hosted_studio(app)
+    if job["requires_model"] and hosted and transport is None and (missing := required_hosted_routes(job) - set(hosted[1])):
+        # Hosted-only Studio: a task whose model stages have no configured route is refused before any dispatch.
+        raise HTTPException(503, "This task is not enabled for the hosted AI provider (" + ", ".join(sorted(missing)) + ").")
+    if job["requires_model"] and not studio_model_available(app):
         if (problem := getattr(app, "studio_model_problem", None)) and problem.startswith("ollama_"):
             raise HTTPException(503, f"Local AI is unavailable ({problem}).")
         raise HTTPException(503, "PaperOrchestra model access is disabled.")
@@ -190,7 +199,9 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
                                      "or use Regenerate instead.")
     if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist", "section_action"} and not papers:
         raise HTTPException(422, "Approve at least one indexed source first.")
-    max_tokens = transport.request_capacity if job.get("provider") else CALL_TOKEN_RESERVATION
+    capacities = [route.max_input_tokens + route.max_output_tokens for route in (hosted[1].values() if hosted else [])]
+    capacities += [transport.request_capacity] if transport is not None and hasattr(transport, "request_capacity") else []
+    max_tokens = max(capacities) if job.get("provider") and capacities else CALL_TOKEN_RESERVATION
     if job["expected_dispatches"] > body.request_limit or job["expected_dispatches"] * max_tokens > body.token_limit:
         raise HTTPException(422, "The requested job exceeds its request or token budget.")
     job["request_id"] = request_id.get()

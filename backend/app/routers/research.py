@@ -27,6 +27,7 @@ from ..paper_models import ChunkResponse
 from ..providers.answers import (AnswerProvider, AnswerRateLimitError, Evidence, EvidenceAssessment, EvidenceQuote,
                                  EvidenceStatus, ExternalEvidence)
 from ..providers.hosted_deepseek import DeepSeekError, hosted_failure_message
+from ..providers.hosted_routes import hosted_task
 from ..providers.openrouter_answers import (
     NoEligibleEndpointError, OpenRouterAnswerProvider, ResearchDispatchBudget, model_log_fields, model_runs,
     openrouter_cache_scope, openrouter_request_id, openrouter_trace, research_dispatch_budget,
@@ -1285,6 +1286,14 @@ def _assessment_gap_in_selected_chunks(assessment: EvidenceReview | None,
                                 coverage_report(assessment.missing_information, passages)))
 
 
+def _numerical_question(question: str) -> bool:
+    """A question asking for a number (count, amount, rate or statistic); selects the hosted "numerical" route."""
+    return bool(count_pattern(question) or re.search(
+        r"\b(?:how (?:many|much|long|large|often)|what (?:percentage|proportion|share|number|rate|value|amount)|"
+        r"percent\w*|mean|median|average|standard deviation|p[ -]?value|confidence interval|odds ratio|hazard ratio|"
+        r"effect size|sample size|correlation)\b", question, re.I))
+
+
 def _asks_for_paper_specific_fact(question: str) -> bool:
     """Outside papers cannot supply a statistic missing from this particular PDF."""
     return bool(re.search(r"\b(p[ -]?value|sample size|number of participants|cohort size|"
@@ -1655,6 +1664,7 @@ async def ask_paper(
     contexts = (model_runs, openrouter_trace, openrouter_request_id,
                 openrouter_cache_scope, research_dispatch_budget)
     tokens = [(variable, variable.set(None)) for variable in contexts]
+    tokens.append((hosted_task, hosted_task.set("numerical" if _numerical_question(payload.question) else None)))
     try:
         async with AsyncExitStack() as resources:
             return await _ask_paper(payload, request, response, user, resources)
@@ -2424,6 +2434,33 @@ COMPARABILITY_NOTE = ("Differences between these studies may reflect different p
                       "they are comparable before treating them as conflicting findings.")
 
 
+# Boundaries between the requested details of a compound question ("How many ..., and how long ...?").
+_QUESTION_PART = re.compile(r"[;?]\s*|,?\s+(?:and|as well as|plus)\s+(?=(?:how|what|which|when|where|who|why|whether|did|"
+                            r"does|do|was|were|is|are|its|their)\b)", re.I)
+
+
+def _question_parts(question: str) -> list[str]:
+    """The separately requested details of a compound question (at most three), or [] for a single request."""
+    parts = [part.strip(" ,.") for part in _QUESTION_PART.split(question) if len(part.split()) >= 3]
+    return parts[:3] if len(parts) > 1 else []
+
+
+async def _compare_passages(request, user, paper, paper_id, question, parts):
+    """Passages for one paper: the best passage for each requested detail first, then the best for the whole
+    question, within the same per-paper limit. Each passage keeps the text it was retrieved for as its focus."""
+    chosen, seen = [], set()
+    for focus in [*parts, question]:
+        wanted = 1 if focus is not question else COMPARE_PASSAGES_PER_PAPER
+        found = await _retrieve(SearchRequest(paper_id=paper_id, question=focus, limit=COMPARE_PASSAGES_PER_PAPER),
+                                request, user, paper=paper)
+        for chunk in [row for row in found if row.chunk_index not in seen][:wanted]:
+            if len(chosen) >= COMPARE_PASSAGES_PER_PAPER:
+                break
+            chosen.append((chunk, focus))
+            seen.add(chunk.chunk_index)
+    return chosen
+
+
 def _without_absence_statements(text: str) -> tuple[str, int]:
     """The generated answer without sentences about what a study does not report, and how many were removed."""
     sentences = [part for part in re.split(r"(?<=[.!?\]])\s+(?=[A-Z(])", text.strip()) if part]
@@ -2508,6 +2545,7 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
             raise HTTPException(409, "Wait until every selected paper is ready.")
         papers.append(paper)
     question = payload.question.strip()
+    parts = _question_parts(question)
     sources: dict[str, AnswerSource] = {}
     compact: dict[str, AnswerSource] = {}
     labels: dict[str, str] = {}
@@ -2518,16 +2556,15 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
         authors = identity.get("authors") or []
         label = (f"{authors[0].split()[-1]} et al." if len(authors) > 1 else authors[0].split()[-1] if authors else name[:60])
         label += f" ({identity['year']})" if identity.get("year") else ""
-        chunks = await _retrieve(SearchRequest(paper_id=paper_ids[index], question=question, limit=COMPARE_PASSAGES_PER_PAPER),
-                                 request, user, paper=paper)
-        for chunk in chunks[:COMPARE_PASSAGES_PER_PAPER]:
+        chunks = await _compare_passages(request, user, paper, paper_ids[index], question, parts)
+        for chunk, focus in chunks:
             source_id = f"c{index + 1}-{chunk.chunk_index}"  # PDF evidence IDs start with "c" (claim review rule)
-            source = AnswerSource(id=source_id, highlight_text=_evidence_excerpt(question, chunk.text),
+            source = AnswerSource(id=source_id, highlight_text=_evidence_excerpt(focus, chunk.text),
                                   document_name=name, **chunk.model_dump())
             sources[source_id] = source
-            compact[source_id] = source.model_copy(update={"text": _evidence_context(question, chunk.text)})
+            compact[source_id] = source.model_copy(update={"text": _evidence_context(focus, chunk.text)})
             labels[source_id] = label
-        rows.append({"paper_id": paper_ids[index], "label": label, "document_name": name, "passages": len(chunks[:COMPARE_PASSAGES_PER_PAPER]),
+        rows.append({"paper_id": paper_ids[index], "label": label, "document_name": name, "passages": len(chunks),
                      "name": authors[0].split()[-1] if authors else None})
     if not sources:
         return CompareResponse(question=question, status="insufficient_evidence", sources=[],
@@ -2537,6 +2574,14 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
     # never serve as a supporting quote.
     evidence = [Evidence(item.id, f"(Study: {labels[item.id]}) {item.text}", {"origin": "pdf"}) for item in compact.values()]
     calls = 0
+    # Same per-question context as /ask: owner-scoped usage (papers and their indexed versions), a dispatch cap
+    # for this question and the call trace. Hosted providers refuse a call without this scope.
+    scope = sha256(repr(sorted((paper_id, paper.get("file_hash"), paper.get("updated_at"), paper.get("chunk_count"))
+                               for paper_id, paper in zip(paper_ids, papers))).encode()).hexdigest()
+    context = [(hosted_task, hosted_task.set("multi_paper")), (openrouter_cache_scope, openrouter_cache_scope.set((user.id, scope))),
+               (model_runs, model_runs.set([])),
+               (research_dispatch_budget, research_dispatch_budget.set(
+                   ResearchDispatchBudget(provider.research_dispatch_limit) if isinstance(provider, OpenRouterAnswerProvider) else None))]
     try:
         with stage("multi_paper_generation", announce=True):
             generated = await run_in_threadpool(provider.generate, _compare_instruction(question, [row["label"] for row in rows]), evidence)
@@ -2553,8 +2598,14 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
         raise HTTPException(429, _rate_limit_detail(exc, "Research answers are temporarily rate limited."),
                             headers=_rate_limit_headers(exc, provider)) from None
     except Exception as exc:
-        event("research_provider_failure", task="multi_paper_question", status=502, safe_error=True, error_type=type(exc).__name__)
-        raise HTTPException(502, "Answer generation is temporarily unavailable.") from None
+        event("research_provider_failure", task="multi_paper_question", status=502, safe_error=True, error_type=type(exc).__name__,
+              **({"provider_category": exc.category} if isinstance(exc, DeepSeekError) else {}))
+        message = (hosted_failure_message(exc.category) if isinstance(exc, DeepSeekError)
+                   else "Answer generation is temporarily unavailable.")
+        raise HTTPException(502, message) from None
+    finally:
+        for variable, token in reversed(context):
+            variable.reset(token)
     texts = {key: item.text for key, item in compact.items()}
     names = [row.pop("name") for row in rows]
     if len({name.casefold() for name in names if name}) < len([name for name in names if name]):

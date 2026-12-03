@@ -11,6 +11,7 @@ from anyio import from_thread
 from starlette.concurrency import run_in_threadpool
 
 from ..providers.answers import ClaimAssessment, ClaimQuote, Evidence as VerificationEvidence
+from ..providers.hosted_routes import studio_profile, studio_route_role, studio_transport_for_role
 from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATION
 from ..repositories.orchestra_runs import now
 from ..telemetry import event, request_id
@@ -411,6 +412,7 @@ async def execute_step(app, job):
     operation = job["_id"]
     source = job["snapshot"]
     agents = OrchestraAgents(getattr(app.state, "orchestra_transport", None))
+    agents.hosted = hosted_studio(app.state)
     agents.budget = getattr(app.state, "orchestra_budget", None)
     agents.cache = getattr(app.state, "orchestra_cache", None)
     agents.cache_write = None
@@ -424,7 +426,7 @@ async def execute_step(app, job):
         saved = await app.state.studio_repository.find(job["owner"], job["project"])
         if not saved or saved["version"] != job["project_version"]:
             raise WritingProviderError("research_context_changed")
-        if job.get("provider") and job["provider"] != getattr(agents.transport, "budget_version", None):
+        if job.get("provider") and job["provider"] != studio_provider(app.state):
             raise WritingProviderError("research_provider_changed")
         retried = [row for row in job["artifacts"] if (row.get("data") or {}).get("retry")]
         target = next((row for row in saved["project"].get("sections", []) if row["id"] == step.get("section")), None)
@@ -435,7 +437,7 @@ async def execute_step(app, job):
         elif role == "figure":
             data = await run_in_threadpool(render_figure, job["request"]["figure"])
         elif role == "figure_plan":
-            if agents.transport is None:
+            if not model_access(agents):
                 raise WritingProviderError("transport_disabled")
             options = job["request"]["figure"]
             plan = await dispatch(store, job, agents, role, {
@@ -573,7 +575,7 @@ async def execute_step(app, job):
                 await check_source_versions(app, job)
                 reviewed = await dispatch(store, job, agents, role, {"claims": draft["claims"],
                     "passages": [row for row in _passages({"evidence": draft["evidence"]}) if row["id"] in cited]})
-                data = verified_artifact(draft, reviewed, guard_relevance=getattr(agents.transport, "name", None) == "Ollama")
+                data = verified_artifact(draft, reviewed, guard_relevance=getattr(agents.transport, "name", None) in GUARDED_PROVIDERS or bool(agents.hosted))
                 if job["request"]["task"] != "refine":
                     data = reviewable_draft(data)
             else:
@@ -581,7 +583,7 @@ async def execute_step(app, job):
                 event("orchestra_verification_skipped", operation_id=operation, reason="no_cited_claims")
             artifact_usage = agents.usage
         else:
-            if agents.transport is None:
+            if not model_access(agents):
                 raise WritingProviderError("transport_disabled")
             papers = await check_source_versions(app, job)
             section = next((row for row in source["sections"] if row["id"] == step.get("section")), None)
@@ -724,7 +726,7 @@ async def execute_step(app, job):
                 if cited:
                     reviewed = await dispatch(store, job, agents, role, {"claims": draft["claims"],
                         "passages": [row for row in _passages({"evidence": draft["evidence"]}) if row["id"] in cited]})
-                    data = verified_artifact(draft, reviewed, guard_relevance=getattr(agents.transport, "name", None) == "Ollama")
+                    data = verified_artifact(draft, reviewed, guard_relevance=getattr(agents.transport, "name", None) in GUARDED_PROVIDERS or bool(agents.hosted))
                 else:
                     data = draft
             else:
@@ -772,7 +774,9 @@ async def execute_step(app, job):
             await store.fail(job, exc.category)
         event("orchestra_admission", operation_id=operation, agent=role, outcome="blocked", reason=exc.category)
     except WritingProviderError as exc:
-        if agents.budget and exc.category in {"provider_rate_limited", "provider_busy"}:
+        if (agents.budget or agents.hosted) and exc.category in RETRY_LATER:
+            # A worker restart repeats the same hosted operation id (the ledger refuses a second charge); a deferred
+            # or author-approved retry increments retry_count and so is a new, separately admitted operation.
             await store.defer(job, exc.category, provider_retry_at(agents, job), provider_retry=True)
         elif getattr(agents.transport, "name", None) == "Ollama" and exc.category in {
             "ollama_queue_timeout", "ollama_empty_output",
@@ -1393,7 +1397,82 @@ def provider_retry_at(agents, job):
     return now() + timedelta(seconds=max(agents.retry_after or 0, default))
 
 
+GUARDED_PROVIDERS = {"Ollama"}
+# Waits decided before any request is sent: the step is retried later instead of failing.
+RETRY_LATER = {"provider_rate_limited", "provider_busy", "provider_rate_wait", "provider_cooldown",
+               "provider_request_in_progress"}
+
+
+def hosted_studio(state):
+    """(chat, Studio routes) when hosted Studio routes are configured, else None."""
+    chat, routes = getattr(state, "hosted_chat", None), getattr(state, "hosted_studio_routes", None)
+    return (chat, routes) if chat is not None and routes else None
+
+
+def studio_provider(state):
+    """Provider identity a Studio run is pinned to (hosted route profile and/or the legacy transport)."""
+    legacy = getattr(getattr(state, "orchestra_transport", None), "budget_version", None)
+    return studio_profile(getattr(state, "hosted_studio_routes", None) if hosted_studio(state) else None,
+                          legacy if isinstance(legacy, str) else None)
+
+
+def studio_model_available(state):
+    return getattr(state, "orchestra_transport", None) is not None or hosted_studio(state) is not None
+
+
+# Hosted Studio routes each planned stage can dispatch (final verification and corrections may revise statements).
+STAGE_ROUTES = {
+    "outline": {"manuscript_planning"}, "purpose_review": {"manuscript_planning"}, "assist": {"manuscript_planning"},
+    "figure_plan": {"manuscript_planning"}, "matrix": {"manuscript_planning"},
+    "verify": {"manuscript_verification"}, "manuscript_review": {"manuscript_verification"},
+    "final_verify": {"manuscript_verification", "manuscript_refinement"},
+    "correct_issue": {"manuscript_refinement", "manuscript_verification"},
+}
+
+
+def required_hosted_routes(job):
+    """Hosted Studio routes a planned job needs, so an unconfigured route is refused before any dispatch."""
+    needed = set()
+    action = (job.get("request") or {}).get("action")
+    for stage in job.get("stages", []):
+        role = stage["role"]
+        if role in NO_MODEL and not stage.get("assisted"):
+            continue
+        if role in STAGE_ROUTES:
+            needed |= STAGE_ROUTES[role]
+        elif (route := studio_route_role(role, stage.get("action") or action)) is not None:
+            needed |= {route, "manuscript_verification"}
+    return needed
+
+
+def model_access(agents):
+    return agents.transport is not None or bool(getattr(agents, "hosted", None))
+
+
 async def dispatch(store, job, agents, role, payload):
+    """One model dispatch. With hosted Studio routes, the transport is resolved for this dispatch only: the route
+    for the agent role (refinement actions use the refinement route), bound to the owner, project and a stable
+    operation id (run, cursor, role, subcall), and the hosted ledger alone accounts for its spend."""
+    base, budget = agents.transport, agents.budget
+    if getattr(agents, "hosted", None):
+        chat, routes = agents.hosted
+        agents.subcall = getattr(agents, "subcall", 0) + 1
+        step = job["stages"][job["cursor"]] if job.get("stages") and job["cursor"] < len(job["stages"]) else {}
+        action = step.get("action") or (job.get("request") or {}).get("action")
+        scoped = studio_transport_for_role(chat, routes, role, base, user=job["owner"], project=job["project"],
+                                           operation=(f"{job['_id']}:{job['cursor']}:{job.get('retry_count', 0)}:"
+                                                      f"{role}:{agents.subcall}"), action=action)
+        if scoped is None:
+            raise WritingProviderError("hosted_role_not_configured")
+        if scoped is not base:
+            agents.transport, agents.budget = scoped, None
+    try:
+        return await _dispatch(store, job, agents, role, payload)
+    finally:
+        agents.transport, agents.budget = base, budget
+
+
+async def _dispatch(store, job, agents, role, payload):
     if not agents.transport:
         raise WritingProviderError("transport_disabled")
     model = agents.model(role)
@@ -1437,7 +1516,7 @@ async def dispatch(store, job, agents, role, payload):
             agents.cache_write = (key, result)
         return result
     except WritingProviderError as exc:
-        if exc.category in {"provider_rate_limited", "provider_busy"}:
+        if exc.category in RETRY_LATER:
             retry = provider_retry_at(agents, job)
         elif exc.category in {"provider_credentials", "provider_model_unavailable"}:
             retry = now() + timedelta(minutes=10)
@@ -1453,7 +1532,7 @@ async def dispatch(store, job, agents, role, payload):
 async def run_worker(app):
     while True:
         try:
-            job = await app.state.orchestra_runs.claim(uuid4().hex, getattr(app.state, "orchestra_transport", None) is not None)
+            job = await app.state.orchestra_runs.claim(uuid4().hex, studio_model_available(app.state))
             if job:
                 await execute_step(app, job)
                 await asyncio.sleep(0)
