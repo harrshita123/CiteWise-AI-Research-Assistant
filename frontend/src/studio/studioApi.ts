@@ -95,6 +95,7 @@ export type VisualSuggestions = {
   tables: (import("./model").ManuscriptTable & { section?: string })[];
   /** nature: "conceptual" diagrams show organisation, not evidence; "records" diagrams count the project's own records. */
   figures: (import("./orchestraApi").OrchestraFigure & { id: string; section?: string; nature?: "conceptual" | "records" })[];
+  matrix?: LiteratureReview;
   charts_note?: string;
 };
 

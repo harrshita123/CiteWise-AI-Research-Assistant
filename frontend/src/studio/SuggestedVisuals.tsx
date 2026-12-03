@@ -4,9 +4,10 @@ import type { OrchestraFigure } from "./orchestraApi";
 import { getVisualSuggestions, type VisualSuggestions } from "./studioApi";
 
 /** Figures and tables CiteWise can build from the project's own records; the author accepts, previews or removes each. */
-export default function SuggestedVisuals({ project, update, accountReady, onUseFigure }: {
+export default function SuggestedVisuals({ project, update, accountReady, onUseFigure, onPrepared }: {
   project: Project; update: (patch: Partial<Project>) => void; accountReady: boolean;
   onUseFigure: (figure: OrchestraFigure) => void;
+  onPrepared?: (data: VisualSuggestions) => void;
 }) {
   const [suggested, setSuggested] = useState<VisualSuggestions>();
   const [error, setError] = useState("");
@@ -14,10 +15,14 @@ export default function SuggestedVisuals({ project, update, accountReady, onUseF
   useEffect(() => {
     if (!accountReady) return;
     let active = true;
-    getVisualSuggestions(project.id).then(result => { if (active) setSuggested(result); })
+    getVisualSuggestions(project.id).then(result => {
+      if (!active) return;
+      setSuggested(result);
+      onPrepared?.(result);
+    })
       .catch(() => { if (active) setError("Suggestions are unavailable right now."); });
     return () => { active = false; };
-  }, [accountReady, project.id, literatureKey]);
+  }, [accountReady, project.id, literatureKey, onPrepared]);
   const saved = (id: string) => project.tables?.find(table => table.id === id);
   const [editing, setEditing] = useState<string>();
   function decide(table: ManuscriptTable, accepted: boolean) {

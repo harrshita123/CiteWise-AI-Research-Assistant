@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { reviewCsv, reviewFor, withReviewNote } from "./reviewMatrix";
+import { mergeExtractedMatrix, reviewCsv, reviewFor, withReviewNote, type LiteratureReview } from "./reviewMatrix";
 import { SourceCard } from "./StudioSources";
 import type { Project, Source } from "./model";
 
@@ -8,13 +8,14 @@ export function PaperActions({ source }: { source: Source }) {
   return source.paperId ? <Link to={`/research?paper=${encodeURIComponent(source.paperId)}`}>Ask this PDF</Link> : null;
 }
 
-export default function LiteratureMatrix({ project, update, readOnly = false }: {
-  project: Project; update: (patch: Partial<Project>) => void; readOnly?: boolean;
+export default function LiteratureMatrix({ project, update, readOnly = false, prepared }: {
+  project: Project; update: (patch: Partial<Project>) => void; readOnly?: boolean; prepared?: LiteratureReview;
 }) {
   const [label, setLabel] = useState("");
   const [message, setMessage] = useState("");
   const sources = project.candidates.filter(source => project.approved.includes(source.id));
-  const review = reviewFor(project);
+  const review = prepared ? mergeExtractedMatrix(project.literatureReview, prepared) : reviewFor(project);
+  const recording = import.meta.env.MODE === "recording";
 
   function download() {
     const url = URL.createObjectURL(new Blob(["\uFEFF", reviewCsv(sources, review)], { type: "text/csv;charset=utf-8;" }));
@@ -31,7 +32,8 @@ export default function LiteratureMatrix({ project, update, readOnly = false }: 
       <button className="studio-button secondary" type="button" disabled={!sources.length} onClick={download}>Export CSV</button>
     </div>
     {!sources.length ? <p>Approve papers in Discover to start comparing them.</p> : <>
-      {!readOnly && <p>Record your own notes after reading each paper. Use Evidence locator to save the PDF page or section you checked.</p>}
+      {!readOnly && <p>{recording ? "The table includes available evidence from approved papers. You can add or revise notes." :
+        "Record your own notes after reading each paper. Use Evidence locator to save the PDF page or section you checked."}</p>}
       <div className="studio-table-scroll" tabIndex={0} role="region" aria-label="Scrollable literature matrix">
         <table className="studio-review-table">
           <thead><tr><th scope="col">Paper</th>{review.columns.map(column => <th scope="col" key={column.id}>{column.label}</th>)}</tr></thead>
@@ -39,7 +41,7 @@ export default function LiteratureMatrix({ project, update, readOnly = false }: 
             <th scope="row"><SourceCard source={source}><PaperActions source={source} /></SourceCard></th>
             {review.columns.map(column => <td key={column.id}>{readOnly ? review.notes[source.id]?.[column.id] || "Not recorded" : <textarea
               aria-label={`${column.label} for ${source.title}`} value={review.notes[source.id]?.[column.id] ?? ""}
-              placeholder="Add a note" maxLength={4000}
+              placeholder={recording ? "Not established in saved evidence" : "Add a note"} maxLength={4000}
               onChange={event => update({ literatureReview: withReviewNote(review, source.id, column.id, event.target.value) })} />}</td>)}
           </tr>)}</tbody>
         </table>

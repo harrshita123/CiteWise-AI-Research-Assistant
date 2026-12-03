@@ -102,8 +102,12 @@ function preparedResearch(fixture: Fixture, project: Project): ResearchPreparati
     const row = approved.find(item => item.id === approvedId);
     return row?.paperId ? [[id, row] as const] : [];
   }));
-  const notes = Object.fromEntries(Object.entries(original.literatureReview?.notes ?? {}).flatMap(([id, note]) =>
-    mapped.has(id) ? [[mapped.get(id)!.id, note]] : []));
+  const review = original.literatureReview;
+  const notes = Object.fromEntries([...mapped].flatMap(([id, source]) => {
+    const extracted = review?.generated?.[id];
+    const curated = review?.notes[id];
+    return extracted || curated ? [[source.id, { ...extracted, ...curated }]] : [];
+  }));
   const evidence: ResearchPreparation["evidence"] = getEvidence(original, [...mapped.keys()]).map(row => ({
     ...row, sourceId: mapped.get(row.sourceId)!.id, paperId: mapped.get(row.sourceId)!.paperId!,
   }));
@@ -119,7 +123,7 @@ function preparedResearch(fixture: Fixture, project: Project): ResearchPreparati
     opportunities: original.gaps.filter(gap => mapped.has(gap.sourceId))
       .map(gap => ({ ...gap, sourceId: mapped.get(gap.sourceId)!.id })),
     outline: original.sections.map(row => row.title),
-    matrix: original.literatureReview && { ...original.literatureReview, notes },
+    matrix: review && { columns: review.columns, notes },
     evidence, origin: "indexed_evidence_only",
   };
 }
@@ -493,6 +497,7 @@ export async function demoFetch(input: string, options: RequestInit): Promise<Re
       caption:"Comparison using excerpts saved in the literature matrix.", columns:["Source","Methods","Findings","Limitations"], rows }] : [],
       figures: fixture && !changedDirection && !missingManuscriptSources(manuscriptSources(fixture.project), project).length
         ? [recordedSourceSelection(fixture.project)] : [],
+      matrix: fixture && !changedDirection ? preparedResearch(fixture, project).matrix : undefined,
       charts_note: "The source-selection diagram shows the source set saved with this manuscript. Additional research sources remain in the Research stage." });
   }
   if (action !== "orchestra") return error(unsupported);

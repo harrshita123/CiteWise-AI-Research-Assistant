@@ -9,7 +9,7 @@ import { orchestraCapabilities, orchestraExport, orchestraRun, orchestraRuns, st
   type UnverifiedReference } from "./orchestraApi";
 import { retryPublicationVerification } from "../services/papersApi";
 import { friendlyReasons } from "./ManuscriptGenerator";
-import { getStudioProject } from "./studioApi";
+import { getStudioProject, type VisualSuggestions } from "./studioApi";
 
 type Props = {
   project: Project; update: (patch: Partial<Project>) => void; onWrite: (sectionId?: string) => void; accountReady: boolean;
@@ -36,6 +36,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const [includeFigures, setIncludeFigures] = useState(true);
   // The disclosure only states author review once the author has confirmed it.
   const [figurePreset, setFigurePreset] = useState<OrchestraFigure>();
+  const [preparedVisuals, setPreparedVisuals] = useState<VisualSuggestions>();
+  const recording = import.meta.env.MODE === "recording";
+  const suggestedFigure = preparedVisuals?.figures.find(figure => !project.dismissedVisuals?.includes(figure.id));
   const [originalFormat, setOriginalFormat] = useState<"docx" | "latex" | "bibtex" | "archive" | "pdf">();
   const [blocked, setBlocked] = useState<{ format: "docx" | "latex" | "bibtex" | "archive" | "pdf"; references: UnverifiedReference[] }>();
   const [recheck, setRecheck] = useState<Record<string, string>>({});
@@ -246,10 +249,15 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
 
     <details className="studio-item"><summary>Suggested figures and tables</summary>
       <div className="studio-stack">
-        <SuggestedVisuals project={project} update={update} accountReady={accountReady} onUseFigure={figure => setFigurePreset({ ...figure })} />
-        <FigurePanel preset={figurePreset} project={project} accountReady={accountReady} modelAvailable={Boolean(capabilities?.model_transport)}
-          syncProject={syncProject} onAccepted={run => setFigures(current => [run, ...current.filter(item => item.id !== run.id)])} />
-        <details><summary>Literature comparison table</summary><LiteratureMatrix project={project} update={update} /></details>
+        <SuggestedVisuals project={project} update={update} accountReady={accountReady}
+          onPrepared={recording ? setPreparedVisuals : undefined} onUseFigure={setFigurePreset} />
+        {(!recording || figurePreset || suggestedFigure) &&
+          <FigurePanel preset={figurePreset ?? suggestedFigure} project={project} accountReady={accountReady}
+            modelAvailable={!recording && Boolean(capabilities?.model_transport)}
+            syncProject={syncProject} onAccepted={run => setFigures(current => [run, ...current.filter(item => item.id !== run.id)])} />}
+        <details><summary>Literature comparison table</summary>
+          <LiteratureMatrix project={project} update={update} prepared={preparedVisuals?.matrix} />
+        </details>
       </div>
     </details>
 
