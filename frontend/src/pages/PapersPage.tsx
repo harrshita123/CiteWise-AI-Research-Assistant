@@ -19,6 +19,7 @@ export default function PapersPage() {
   const [loading, setLoading] = useState(true);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [selected, setSelected] = useState<PaperDetail | null>(null);
+  const [viewerPaperId, setViewerPaperId] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -33,10 +34,12 @@ export default function PapersPage() {
   const selectionRequest = useRef(0);
   const uploadInput = useRef<HTMLInputElement>(null);
   const detailsSection = useRef<HTMLElement>(null);
+  const pdfViewer = useRef<HTMLElement>(null);
   const revealUploadedPaper = useRef<string | null>(null);
 
   const [pollingStopped, setPollingStopped] = useState<string | null>(null);
   const selectedId = selected?.paper.id;
+  const viewerOpen = !!selectedId && viewerPaperId === selectedId;
   const identity = selected?.paper.publication_identity;
   const verifying = identity?.status === "pending" || identity?.status === "checking";
   const retryUntil = Date.parse(identity?.retry_after ?? "");
@@ -55,6 +58,10 @@ export default function PapersPage() {
   const arxiv = extracted?.arxiv_id || registry?.arxiv_id;
   const pmid = extracted?.pmid || registry?.pmid;
   const pmcid = extracted?.pmcid || registry?.pmcid;
+
+  useEffect(() => {
+    if (viewerOpen) pdfViewer.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [selectedId, viewerOpen]);
 
   useEffect(() => {
     if (!Number.isFinite(retryUntil)) return;
@@ -227,7 +234,7 @@ export default function PapersPage() {
     }
   }
 
-  async function selectPaper(paper: Paper) {
+  async function selectPaper(paper: Paper, openViewer = false) {
     const requestId = ++selectionRequest.current;
     setLoadingPaper(true);
     setError("");
@@ -236,6 +243,7 @@ export default function PapersPage() {
       if (requestId === selectionRequest.current) {
         setPollingStopped(null);
         setSelected(detail);
+        setViewerPaperId(openViewer ? detail.paper.id : null);
         setPapers(current => current.map(item => item.id === paper.id ? detail.paper : item));
         if (paper.id !== paperId) {
           const params = new URLSearchParams(searchParams);
@@ -319,7 +327,12 @@ export default function PapersPage() {
                         <span className="library-file-name"><strong>{paper.filename}</strong><small>{paper.page_count} pages</small></span>
                         <span className={`paper-status ${paper.status}`}>{paper.status === "not_research" ? "Not a research paper" : paper.status === "ready" ? "Ready for Research" : paper.status === "needs_review" ? "Needs Review" : paper.status}</span>
                       </button>
-                      {(paper.status === "ready" || paper.status === "not_research") && <a className="secondary-button paper-list-view" href={paperFileUrl(paper.id)} target="_blank" rel="noopener noreferrer" aria-label={`View ${paper.filename} PDF`}>View PDF</a>}
+                      {(paper.status === "ready" || paper.status === "not_research") && <button type="button" className="secondary-button paper-list-view" disabled={busy || deletingId !== null}
+                        aria-label={`View ${paper.filename} PDF`} onClick={() => {
+                          if (paper.id !== selectedId) void selectPaper(paper, true);
+                          else if (viewerOpen) pdfViewer.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+                          else setViewerPaperId(paper.id);
+                        }}>View PDF</button>}
                       {paper.status !== "processing" && <button className="secondary-button paper-list-delete" type="button" disabled={busy || deletingId !== null} onClick={() => void handleDelete(paper)} aria-label={`Delete ${paper.filename}`}>
                         {deletingId === paper.id ? "Deleting..." : "Delete"}
                       </button>}
@@ -383,24 +396,22 @@ export default function PapersPage() {
                 {identity?.checked_at && <p>Checked: {new Date(identity.checked_at).toLocaleString()}</p>}
                 {selected.paper.status === "needs_review" && <p>{selected.paper.error}</p>}
                 {(selected.paper.status === "ready" || selected.paper.status === "not_research" || selected.paper.status === "needs_review") ? (
+                  <>
                     <div className="paper-studio-actions">
-                      <a className="secondary-button paper-view-link" href={paperFileUrl(selected.paper.id)} target="_blank" rel="noopener noreferrer">View original PDF</a>
+                      <button type="button" className="secondary-button" aria-expanded={viewerOpen} aria-controls="paper-pdf-viewer"
+                        onClick={() => setViewerPaperId(viewerOpen ? null : selected.paper.id)}>View PDF</button>
                       {selected.paper.status === "ready" && <Link className="secondary-button" to={`/research?paper=${encodeURIComponent(selected.paper.id)}`}>Ask this paper</Link>}
-                      {!demoMode && selected.paper.status === "ready" && <Link className="secondary-button" to={`/studio?add=${encodeURIComponent(selected.paper.id)}`}>Add to project</Link>}
-                      {!demoMode && selected.paper.status !== "not_research" && <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Research Paper</Link>}
+                      {!demoMode && selected.paper.status === "ready" && <Link className="secondary-button" to={`/studio?add=${encodeURIComponent(selected.paper.id)}`}>Add as reference</Link>}
+                      {!demoMode && selected.paper.status !== "not_research" && <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Paper</Link>}
                     </div>
+                    <section ref={pdfViewer} id="paper-pdf-viewer" className="paper-pdf-viewer" aria-label="PDF viewer" hidden={!viewerOpen}>
+                      {viewerOpen && <>
+                        <a href={paperFileUrl(selected.paper.id)} target="_blank" rel="noopener noreferrer">Open original PDF in a new tab</a>
+                        <iframe className="paper-studio-viewer" title="Original PDF viewer" src={paperFileUrl(selected.paper.id)} />
+                      </>}
+                    </section>
+                  </>
                 ) : <p>{selected.paper.error || "This paper is still processing. Refresh the list to check its status."}</p>}
-                {!demoMode && ["ready", "needs_review"].includes(selected.paper.status) &&
-                  <details key={selected.paper.id} onToggle={event => {
-                    const frame = event.currentTarget.querySelector("iframe");
-                    if (event.currentTarget.open && frame && !frame.hasAttribute("src")) frame.src = paperFileUrl(selected.paper.id);
-                  }}>
-                    <summary>Open PDF viewer</summary>
-                    <div className="paper-studio-actions">
-                      <Link className="secondary-button" to={`/studio?reference=${encodeURIComponent(selected.paper.id)}`}>Write Similar Research Paper</Link>
-                    </div>
-                    <iframe className="paper-studio-viewer" title="Original PDF viewer" />
-                  </details>}
               </section>
             )}
         {!statusFilter && (demoMode

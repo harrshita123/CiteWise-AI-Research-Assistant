@@ -525,6 +525,7 @@ body::before { content: none; }
   min-height: 37px; min-width: auto; width: auto; padding: 6px 11px; border-radius: 7px;
   border: 1px solid var(--cw-border); box-shadow: none; background: var(--cw-surface);
 }
+.workspace-page .paper-list-row > .paper-list-view { display: inline-flex; justify-content: center; }
 .workspace-page .paper-list-row > .paper-list-delete { color: var(--cw-danger); }
 .workspace-page .paper-list-row > .paper-list-delete:hover:not(:disabled) { background: var(--cw-danger-soft); border-color: var(--cw-danger); }
 .workspace-page .paper-upload > .primary-button { align-self: center; }
@@ -556,8 +557,11 @@ body::before { content: none; }
 }
 .workspace-page .paper-preview .paper-studio-actions > :is(a,button) {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--workspace-control); margin: 0;
-  padding: 0 var(--workspace-space); border-radius: var(--workspace-control-radius); font-size: .9rem; line-height: 1.2; white-space: nowrap;
+  padding: 0 var(--workspace-space); border-radius: var(--workspace-control-radius); font-size: .9rem; line-height: 1.2;
+  font-weight: 600; text-align: center; text-decoration: none;
 }
+.workspace-page .paper-pdf-viewer > a { display: inline-block; margin-block-end: var(--workspace-space-sm); }
+.workspace-page .paper-pdf-viewer > iframe { display: block; box-sizing: border-box; }
 
 /* Shared workspace spacing tokens (same values as the recording demo). */
 .workspace-page {
