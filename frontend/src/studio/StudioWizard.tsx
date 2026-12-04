@@ -161,9 +161,9 @@ export function Outline({ project, update }: { project: Project; update: Update 
 }
 
 
-export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary, preparedPublications, missingPrepared = [] }: {
+export function StudioResearch({ project, update, papers, libraryState, onWrite, accountReady, syncProject, refreshLibrary, preparedPublications, missingPrepared = [], reviewSourceId }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; onWrite: (patch?: Partial<Project>) => void; accountReady: boolean;
-  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void; preparedPublications?: Paper[]; missingPrepared?: Source[];
+  syncProject: (project: Project) => Promise<number>; refreshLibrary?: () => void; preparedPublications?: Paper[]; missingPrepared?: Source[]; reviewSourceId?: string;
 }) {
   const research = useResearchPreparation({ project, update, papers, libraryState, accountReady, syncProject });
   const [recoveringEvidence, setRecoveringEvidence] = useState(false);
@@ -172,6 +172,13 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
     project.pendingReferenceSources?.includes(source.id) && !project.approved.includes(source.id) &&
     !project.rejectedSources?.includes(source.id));
   const [selection, setSelection] = useState<string[]>([]);
+  const sourceToReview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reviewSourceId) return;
+    sourceToReview.current?.focus({ preventScroll: true });
+    sourceToReview.current?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [reviewSourceId]);
+
   const recording = import.meta.env.MODE === "recording";
   const publicationPapers = preparedPublications ? [...papers, ...preparedPublications] : papers;
   const rows = sourceReadiness(project, publicationPapers, recording);
@@ -220,7 +227,8 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
       <div className="studio-actions"><h3 className="studio-grow">Sources</h3>
         <small>{summary.ready} of {summary.approved} ready for writing</small></div>
       <ul className="studio-source-readiness">{rows.map(row => <li key={row.source.id}>
-        <div className="studio-grow"><strong>{row.source.title}</strong>
+        <div className="studio-grow" ref={row.source.id === reviewSourceId ? sourceToReview : undefined}
+          tabIndex={row.source.id === reviewSourceId ? -1 : undefined}><strong>{row.source.title}</strong>
           {[row.source.authors, row.source.date.match(/\d{4}/)?.[0], row.source.venue, row.source.doi && `DOI ${row.source.doi}`].some(Boolean) &&
             <small>{[row.source.authors, row.source.date.match(/\d{4}/)?.[0], row.source.venue, row.source.doi && `DOI ${row.source.doi}`].filter(Boolean).join(" · ")}</small>}
           <ol className="studio-source-states" aria-label="Source status">
@@ -257,19 +265,20 @@ export function StudioResearch({ project, update, papers, libraryState, onWrite,
     {research.processingError && <div role="alert"><p>{research.processingError}</p>
       <button type="button" className="studio-button secondary" onClick={research.retryImport}>Retry full-text retrieval</button></div>}
     {pending.length > 0 && <section className="studio-item studio-stack" aria-label="Review suggested references">
-      <div className="studio-actions"><h3 className="studio-grow">Suggested from your reference paper</h3>
+      <div className="studio-actions"><h3 className="studio-grow">References to review</h3>
         <button type="button" className="studio-button secondary" onClick={() => {
           const chosen = selection.length ? pending.filter(source => selection.includes(source.id)) : pending;
           update({ approved: [...project.approved, ...chosen.map(source => source.id)] });
           setSelection([]);
         }}>{selection.length ? `Approve ${selection.length} selected` : `Approve all ${pending.length}`}</button></div>
-      {pending.map(source => <SourceCard key={source.id} source={source}>
+      {pending.map(source => <div key={source.id} ref={source.id === reviewSourceId ? sourceToReview : undefined}
+        tabIndex={source.id === reviewSourceId ? -1 : undefined}><SourceCard source={source}>
         <label className="studio-check"><input type="checkbox" checked={selection.includes(source.id)}
           aria-label={`Select ${source.title}`} onChange={event => setSelection(current => event.target.checked
             ? [...current, source.id] : current.filter(id => id !== source.id))} /> Select</label>
         <button type="button" className="studio-button secondary" onClick={() =>
           update({ rejectedSources: [...(project.rejectedSources ?? []), source.id] })}>Remove</button>
-      </SourceCard>)}
+      </SourceCard></div>)}
     </section>}
     <details className="studio-item studio-tools"><summary>Research tools</summary>
       <div className="studio-stack">

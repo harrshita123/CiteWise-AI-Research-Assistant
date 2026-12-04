@@ -48,6 +48,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const [saveAttempt, setSaveAttempt] = useState(0);
   const pendingReference = query.get("reference") ?? "";
   const addPaperId = query.get("add");
+  const reviewSourceId = query.get("reviewSource") ?? undefined;
   const [targetId, setTargetId] = useState("");
   const hasReference = useRef("");
   const project = projects.find(item => item.id === query.get("project"));
@@ -67,11 +68,11 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const lastStage = useRef<StudioStage>(undefined);
   useEffect(() => {
     if (stage && project?.id) {
-      if (stage !== lastStage.current) heading.current?.focus({ preventScroll: true });
+      if (stage !== lastStage.current && !(stage === "Research" && reviewSourceId)) heading.current?.focus({ preventScroll: true });
       studioLog("FRONTEND RENDER", stage, project.id, crypto.randomUUID());
     }
     lastStage.current = stage;
-  }, [project?.id, stage]);
+  }, [project?.id, reviewSourceId, stage]);
 
   useEffect(() => {
     studioLog("studio initialization", initial.error ? "context unavailable" : "success", operation, operation, { projects: initial.projects.length });
@@ -171,7 +172,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         pendingReference={pendingReference} recordingOptions={recordingOptions} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} onWrite={openWriting} refreshLibrary={library.refresh}
         preparedPublications={recordingOptions?.publications} missingPrepared={missingPrepared}
-        accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
+        reviewSourceId={reviewSourceId} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {(stage === "Write" || stage === "Review & Export") && <p className="studio-note" aria-label="Source readiness">{sourceProgress}</p>}
       {stage === "Write" && <StudioEditor key={project.id} project={project} missingPrepared={missingPrepared.length > 0} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
@@ -189,11 +190,17 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
             const target = projects.find(item => item.id === targetId);
             if (!target) return;
             const source = librarySource(paperToAdd);
-            if (!target.candidates.some(item => sameSource(item, source))) {
-              updateProject(target.id, { candidates: [...target.candidates, source],
-                pendingReferenceSources: [...(target.pendingReferenceSources ?? []), source.id] });
-            }
-            setQuery({ project: target.id });
+            const existing = target.candidates.find(item => sameSource(item, source));
+            const referenceId = existing?.id ?? source.id;
+            updateProject(target.id, {
+              stage: "Research", editor: false,
+              ...(existing ? {} : { candidates: [...target.candidates, source] }),
+              ...(!target.approved.includes(referenceId) && {
+                pendingReferenceSources: [...new Set([...(target.pendingReferenceSources ?? []), referenceId])],
+                rejectedSources: target.rejectedSources?.filter(id => id !== referenceId),
+              }),
+            });
+            setQuery({ project: target.id, reviewSource: referenceId }, { replace: true });
           }}>
             <p>{paperToAdd.publication_identity?.title || paperToAdd.filename}</p>
             {ordered.length ? <><label>Project<select required value={targetId} onChange={event => setTargetId(event.target.value)}>
