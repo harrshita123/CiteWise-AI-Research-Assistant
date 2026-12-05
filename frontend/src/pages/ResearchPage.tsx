@@ -9,6 +9,8 @@ import { evidenceText } from "../utils/evidenceOutcome";
 import { matchesAnswerRequest } from "../utils/answerRequest";
 import { deadlineFromRetry, formatRetryDuration, remainingSeconds } from "../utils/providerCooldown";
 import CitedAnswer from "../components/CitedAnswer";
+import ResearchClaimChecks from "../components/ResearchClaimChecks";
+import { usableResearchSuggestions } from "../utils/usableResearchSuggestions";
 import type { ConversationState } from "../components/WorkspaceLayout";
 import { recommendationView, researchQuestionMode, shareRecommendationRequest } from "../utils/recommendations";
 
@@ -84,7 +86,7 @@ export default function ResearchPage() {
   const [failedQuestion, setFailedQuestion] = useState<{
     text: string; mode: "ask" | "search"; paperId: string; conversationId: string | null;
     retrieved?: ResearchApiError["retrieved"];
-    rateLimitMessage?: string;
+    failureMessage?: string;
   } | null>(null);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
@@ -94,6 +96,7 @@ export default function ResearchPage() {
   const [feedbackBusy, setFeedbackBusy] = useState<string | null>(null);
   const [feedbackReasons, setFeedbackReasons] = useState<Record<string, "wrong_page" | "unsupported_answer" | "other">>({});
   const [recommendations, setRecommendations] = useState<RecommendedQuestion[]>([]);
+  const [expandedSuggestions, setExpandedSuggestions] = useState(false);
   const [recommendationLabel, setRecommendationLabel] = useState("Suggested questions");
   const [recommendationsLoading, setRecommendationsLoading] = useState(false);
   const [recommendationError, setRecommendationError] = useState(false);
@@ -122,6 +125,7 @@ export default function ResearchPage() {
     recommendationVersionRef.current += 1;
     suggestionRetryRef.current = false;
     setRecommendations([]);
+    setExpandedSuggestions(false);
     setSuggestionRun(null);
     setRecommendationsLoading(false);
     setRecommendationError(false);
@@ -185,7 +189,10 @@ export default function ResearchPage() {
 
   useEffect(() => {
     const transcript = transcriptRef.current;
-    if (transcript) transcript.scrollTop = retryScrollRef.current ?? transcript.scrollHeight;
+    if (!transcript) return;
+    const latest = transcript.querySelector(pendingQuestion ? ".research-pending" : ".research-message:last-child");
+    const top = latest ? transcript.scrollTop + latest.getBoundingClientRect().top - transcript.getBoundingClientRect().top : transcript.scrollHeight;
+    transcript.scrollTop = retryScrollRef.current ?? top;
   }, [messages.length, conversationId, result, pendingQuestion]);
 
   useEffect(() => {
@@ -234,6 +241,7 @@ export default function ResearchPage() {
     const remote = !demoMode && (privateDevice && automaticAiSuggestions && !requestedConversation
       || recommendationAttempt.remote && remoteSuggestionScope.current === suggestionScope);
     setRecommendations([]);
+    setExpandedSuggestions(false);
     setSuggestionRun(null);
     setRecommendationError(false);
     setSuggestionLimitMessage("");
@@ -249,7 +257,7 @@ export default function ResearchPage() {
       });
     void request.then((response) => {
       if (!active || version !== recommendationVersionRef.current) return;
-      setRecommendations(response.recommendations);
+      setRecommendations(usableResearchSuggestions(response.recommendations, suggestionQuestion));
       setSuggestionRun(response);
       console.info("[FRONTEND STATE] Recommendations received", {
         request_id: response.requestId, operation_id: response.operationId,
@@ -384,7 +392,7 @@ export default function ResearchPage() {
         const retrieved = caught instanceof ResearchApiError && caught.retrieved?.paperId === selectedPaperId
           ? caught.retrieved : null;
         setFailedQuestion({ text: askedQuestion, mode, paperId: selectedPaperId, conversationId: selectedConversationId,
-          retrieved, rateLimitMessage: caught instanceof ResearchApiError && caught.status === 429 ? caught.message : undefined });
+          retrieved, failureMessage: caught instanceof Error ? caught.message : undefined });
         setQuestion("");
       } else {
         setQuestion(askedQuestion);
@@ -491,38 +499,44 @@ export default function ResearchPage() {
   const demoSample = papers.find((paper) => paper.id === paperId)?.publication_identity?.demo_sample === true;
   const submitMode = researchQuestionMode({ demoMode, demoSample, canAnswer, retryRemaining });
   const visiblePassages = failedQuestion?.retrieved ?? result;
+  const conversationActive = Boolean(conversationId || requestedConversation || messages.length || pendingQuestion || failedQuestion || answerResult || result);
+  const paper = papers.find(item => item.id === paperId);
+
+  const paperTitle = paper?.publication_identity?.title || paper?.filename;
 
   return <>
-    <main className="paper-main research-main">
+    <main className={`paper-main research-main research-chat${conversationActive ? " research-active" : ""}`}>
       <header className="research-header">
-        <div><h1>Ask your paper</h1>
-          <p className="research-intro">{demoMode
-            ? "Try a sample question on the PLOS ONE paper, or find passages in a PDF you upload."
-            : "Get a concise answer, then open its supporting passage when you need to verify it."}</p></div>
-        {privateDevice && <p className="research-intro">AI processes your questions and relevant PDF excerpts on a connected private device operated by CiteWise.</p>}
+        {conversationActive ? <div className="research-current-paper">
+          <h1>Research</h1>
+          {paperTitle && <p title={paperTitle}>{paperTitle}</p>}
+        </div> : <h1>Ask your paper</h1>}
+        <button className="research-new-conversation" type="button" disabled={busy || !paperId} onClick={() => {
+                invalidateRequest(); openedFromRouteRef.current = null; setParams({ paper: paperId }, { replace: true });
+                setConversationId(null); setMessages([]); setQuestion(""); setAnswerResult(null); setResult(null);
+                setRecommendationAttempt(({ id }) => ({ id: id + 1, remote: false }));
+              }}>New conversation</button>
       </header>
-      <div className="research-grid">
-        <div className="research-content">
+      <div className="research-content">
           <div className="research-transcript" ref={transcriptRef} aria-label="Research conversation">
-          {messages.length === 0 && !result && !answerResult && !busy && <div className="research-welcome">
-            <div className="research-emblem" aria-hidden="true"><i /><i /><span><WorkspaceIcon name="search" size={34} /></span></div>
+          {!conversationActive && <div className="research-welcome">
             <h2>{paperId ? "What would you like to know?" : "Start with a paper."}</h2>
             <p>{paperId ? "Ask a question below and follow the answer back to its source."
               : "Choose a PDF below to ask a question or find a passage."}</p>
             {!papers.length && <Link className="research-library-link" to="/papers?focus=upload">Upload a paper <WorkspaceIcon name="arrow" size={15} /></Link>}
           </div>}
-          {messages.length > 0 && <section className="research-results research-conversation" aria-label="Conversation" aria-live="polite">
+          {messages.length > 0 && <section className="research-conversation" aria-label="Conversation" aria-live="polite">
             {feedbackError && <p className="form-error" role="alert">{feedbackError}</p>}
             <div className="research-message-list">{messages.map((message) => <article className="research-message" key={message.id}>
               <div className="research-message-question"><span>You</span><p>{message.question}</p></div>
               <div className="research-message-answer">
                 {!!message.external_sources?.length && <small>{demoMode ? "Sample External Research" : "Answer from external sources"}</small>}
                 {demoMode && <small>{message.claims?.length ? "Sample answer · Sample claim check" : "Sample response"}</small>}
-                {!demoMode && message.answer_state === "VERIFIED" && <small>Verified against cited evidence</small>}
-                {message.answer_state === "PARTIALLY_SUPPORTED" && <small>{message.status === "contradictory_evidence" ? "Conflicting evidence" : "Partially supported"}</small>}
+                {!demoMode && message.answer_state === "VERIFIED" && <small className="research-claim-status is-verified">Verified against cited evidence</small>}
+                {message.answer_state === "PARTIALLY_SUPPORTED" && <small className="research-claim-status is-partial">{message.status === "contradictory_evidence" ? "Conflicting evidence" : "Partially supported"}</small>}
                 {!demoMode && message.answer_state === "INSUFFICIENT_EVIDENCE" && <small>Insufficient evidence</small>}
                 {message.verification_status === "unavailable" && <div role="status">
-                  <small>Claim verification is temporarily unavailable. This draft is not verified.</small>
+                  <small className="research-claim-status is-unverified">Claim verification is temporarily unavailable. This draft is not verified.</small>
                   <button className="research-retry-icon" type="button" aria-label="Retry verification" title="Retry verification (answer not verified)" disabled={busy || retryRemaining > 0} onClick={() => void verifyAgain(message)}><WorkspaceIcon name="refresh" size={16} /></button>
                 </div>}
                 {demoMode && !!message.external_sources?.length && <p>{message.assessment?.missing_information}</p>}
@@ -538,13 +552,14 @@ export default function ResearchPage() {
                   <summary><span className="sources-closed-label">Show</span><span className="sources-open-label">Hide</span> {message.verification_status === "unavailable" ? "retrieved" : "supporting"} {message.sources.length === 1 ? "passage" : "passages"}</summary>
                   <p className="research-source-help">{message.verification_status === "unavailable" ? "These passages have not yet been verified as supporting the answer." : "Check the highlighted text against the answer and original PDF."}</p>
                   {message.sources.map((source, index) => <article className="paper-chunk" key={source.id} id={`source-${message.id}-${index}`}>
-                    <h3>Page {source.page_number}</h3><p>{highlightedSource(source.text, source.highlight_text)}</p>
+                    <h3>[{index + 1}] Page {source.page_number}</h3><p>{highlightedSource(source.text, source.highlight_text)}</p>
                     <a href={`${paperFileUrl(paperId)}#page=${source.page_number}`} target="_blank" rel="noreferrer">Open original PDF ↗</a>
                   </article>)}
                 </details>}
-                {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{source.id}] {source.title} ↗</a>{demoMode
+                {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source, index) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{message.sources.length + index + 1}] {source.title} ↗</a>{demoMode
                   ? <small> · {[source.author, source.publisher, source.verified_publication_date].filter(Boolean).join(" · ")}</small>
                   : source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
+                {!demoMode && <ResearchClaimChecks claims={message.claims} />}
                 <div className="answer-feedback">
                   <div className="answer-feedback-actions">
                     <button type="button" title="Helpful" aria-label="Helpful" disabled={feedbackBusy === message.id} aria-pressed={message.feedback?.rating === "helpful"} onClick={() => void rateAnswer(message, "helpful")}><WorkspaceIcon name="thumbUp" size={16} /></button>
@@ -567,30 +582,30 @@ export default function ResearchPage() {
           </div>}
           {failedQuestion && !pendingQuestion && <div className="research-pending">
             <div className="research-message-question"><span>You</span><p>{failedQuestion.text}</p></div>
-            {(waitingForProvider || failedQuestion.rateLimitMessage) && <p className="research-pending-status" role="status">
-              {failedQuestion.rateLimitMessage ?? "Answer generation is temporarily unavailable."}
+            <p className="research-pending-status" role="status">
+              {failedQuestion.failureMessage ?? "Answer generation is temporarily unavailable."}
               {retryRemaining > 0 ? ` Retry available in ${formatRetryDuration(retryRemaining)}.` : ""}
-            </p>}
+            </p>
             <button className="research-retry-icon" type="button" aria-label="Retry answer" title="Retry answer" disabled={busy || retryRemaining > 0 || failedQuestion.paperId !== paperId || failedQuestion.conversationId !== conversationId}
               onClick={() => void submit(failedQuestion.mode, failedQuestion.text, true)}><WorkspaceIcon name="refresh" size={16} /></button>
           </div>}
           {busy && !pendingQuestion && <p className="research-progress" role="status">Checking your paper and external sources if needed…</p>}
           {answerResult && messages.length === 0 && <section className="research-results research-answer-card" aria-live="polite">
-            <div className="research-result-heading"><span className="research-step">02</span><div><p className="label">{answerResult.external_sources?.length ? "External sources" : "From your paper"}</p><h2>Answer</h2></div></div>
+            <h2>Answer</h2>
             <p className="research-answer"><CitedAnswer text={evidenceText(answerResult.status, answerResult.answer)} sources={answerResult.sources} externalSources={answerResult.external_sources} sourcePrefix="fallback-source" detailsId="fallback-sources" /></p>
             {answerResult.sources.length > 0 && <details className="answer-sources" id="fallback-sources">
               <summary><span className="sources-closed-label">Show</span><span className="sources-open-label">Hide</span> supporting {answerResult.sources.length === 1 ? "passage" : "passages"}</summary>
               <p className="research-source-help">Highlighted text supports the answer. Open the original PDF to check its context.</p>
               {answerResult.sources.map((source, index) => <article className="paper-chunk" key={source.id} id={`fallback-source-${index}`}>
-                <h3>Page {source.page_number}</h3>
+                <h3>[{index + 1}] Page {source.page_number}</h3>
                 <p>{highlightedSource(source.text, source.highlight_text)}</p>
                 <a href={`${paperFileUrl(answerResult.paper_id)}#page=${source.page_number}`} target="_blank" rel="noreferrer">Open page {source.page_number} in original PDF ↗</a>
               </article>)}
             </details>}
-            {!!answerResult.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{answerResult.external_sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{source.id}] {source.title} ↗</a>{source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
+            {!!answerResult.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{answerResult.external_sources.map((source, index) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{answerResult.sources.length + index + 1}] {source.title} ↗</a>{source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
           </section>}
           {visiblePassages && <section className="research-results research-passages" aria-live="polite">
-            <div className="research-result-heading"><span className="research-step">02</span><div><p className="label">Search results</p><h2>Relevant passages</h2></div></div>
+            <h2>Relevant passages</h2>
             <p>{waitingForProvider ? "These PDF passages were retrieved for your question. No answer was generated."
               : "Most relevant passages first. Open the original page to verify the context."}</p>
             {visiblePassages.passages.length === 0 ? <p>No saved passages were found for this paper.</p> : visiblePassages.passages.map((passage, index) => <article className={`paper-chunk${index === 0 ? " research-top-passage" : ""}`} key={passage.chunk_index}>
@@ -598,11 +613,9 @@ export default function ResearchPage() {
               <a href={`${paperFileUrl(visiblePassages.paperId)}#page=${passage.page_number}`} target="_blank" rel="noreferrer">Open page {passage.page_number} in original PDF ↗</a>
             </article>)}
           </section>}
-          </div>
           {paperId && !busy && !failedQuestion && suggestionView !== "hidden" && <section className="question-recommendations" aria-live="polite">
             <div><h2>{demoMode ? "Suggested research questions" : recommendationLabel}</h2>{recommendationsLoading && <span>Finding useful questions…</span>}</div>
-            {privateDevice && <label><input type="checkbox" checked={automaticAiSuggestions}
-              onChange={(event) => setAutomaticAiSuggestions(event.target.checked)} /> Automatically suggest questions using excerpts from the selected PDF</label>}
+
             {demoMode && !demoSample && recommendations.length > 0 &&
               <small>Choose a question to find supporting passages in this PDF.</small>}
             {suggestionView === "empty" && <small role="status">There isn’t enough usable PDF evidence for a grounded suggestion. You can still enter a question.</small>}
@@ -623,40 +636,47 @@ export default function ResearchPage() {
             }}><WorkspaceIcon name="refresh" size={16} /></button>}
             {recommendations.length > 0 && <RecommendationRenderBoundary key={suggestionRun?.requestId}
               requestId={suggestionRun?.requestId} operationId={suggestionRun?.operationId}>
-              <RecommendationCards items={recommendations} busy={busy}
+              <RecommendationCards items={expandedSuggestions ? recommendations : recommendations.slice(0, 3)} busy={busy}
                 originalPdfUrl={suggestionRun?.evidence_source === "original_pdf" ? paperFileUrl(paperId) : undefined}
                 onSelect={(text) => void submit(submitMode, text)} />
             </RecommendationRenderBoundary>}
+            {recommendations.length > 3 && <button className="research-more-suggestions" type="button"
+              aria-expanded={expandedSuggestions} onClick={() => setExpandedSuggestions(value => !value)}>
+              {expandedSuggestions ? "Show fewer" : "Show more"}
+            </button>}
           </section>}
-          {!demoMode && <ComparePapers papers={papers} currentPaperId={paperId} />}
+          </div>
           <form className="research-form research-composer" aria-label="Ask your paper" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void submit(submitMode); }}>
-            {privateDevice && <label><input type="checkbox" checked={allowExternal} onChange={(event) => setAllowExternal(event.target.checked)} disabled={busy} /> Allow external search. Tavily receives your question.</label>}
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}
-            <div className="research-paper-tools">
-              <select ref={paperSelectRef} aria-label="Select Library PDF" value={paperId} disabled={busy} onChange={(event) => { openedFromRouteRef.current = null; setParams(event.target.value ? { paper: event.target.value } : {}, { replace: true }); selectPaper(event.target.value); }}>
-                <option value="">Select a PDF from Library</option>
-                {papers.map((paper) => <option key={paper.id} value={paper.id}>{paper.filename}</option>)}
-              </select>
-              <button type="button" disabled={busy || !paperId} onClick={() => {
-                invalidateRequest(); openedFromRouteRef.current = null; setParams({ paper: paperId }, { replace: true });
-                setConversationId(null); setMessages([]); setQuestion(""); setAnswerResult(null); setResult(null);
-                setRecommendationAttempt(({ id }) => ({ id: id + 1, remote: false }));
-              }}>New conversation</button>
-            </div>
-            <div className="research-composer-row">
-              <button className="research-attach-button" type="button" title="Choose a Library PDF" aria-label="Choose a Library PDF" disabled={busy} onClick={() => { paperSelectRef.current?.focus(); try { paperSelectRef.current?.showPicker?.(); } catch { /* Keyboard focus remains on the selector. */ } }}><WorkspaceIcon name="plus" size={19} /></button>
               <textarea id="research-question" ref={questionRef} value={question} onChange={(event) => { setQuestion(event.target.value); setResult(null); setAnswerResult(null); }}
                 onKeyDown={(event) => { if (event.key === "ArrowUp" && !question && messages.at(-1)?.question) {
                   event.preventDefault(); setQuestion(messages.at(-1)!.question); return;
                 } if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (paperId && question.trim() && !busy) void submit(submitMode);
-                } }} maxLength={1000} required rows={1} aria-label="Your question" aria-keyshortcuts="Enter ArrowUp" placeholder={paperId ? "Ask a question about this paper…" : "Select a Library PDF to ask a question…"} />
+                } }} maxLength={1000} required rows={2} aria-label="Your question" aria-keyshortcuts="Enter ArrowUp" placeholder={paperId ? "Ask a question about this paper…" : "Select a Library PDF to ask a question…"} />
+            <div className="research-composer-row research-paper-tools">
+              <button className="research-attach-button" type="button" title="Choose a Library PDF" aria-label="Choose a Library PDF" disabled={busy} onClick={() => { paperSelectRef.current?.focus(); try { paperSelectRef.current?.showPicker?.(); } catch { /* Keyboard focus remains on the selector. */ } }}><WorkspaceIcon name="paperclip" size={19} /></button>
+              <select ref={paperSelectRef} aria-label="Select Library PDF" value={paperId} disabled={busy} onChange={(event) => { openedFromRouteRef.current = null; setParams(event.target.value ? { paper: event.target.value } : {}, { replace: true }); selectPaper(event.target.value); }}>
+                <option value="">Select a PDF from Library</option>
+                {papers.map((paper) => <option key={paper.id} value={paper.id}>{paper.filename}</option>)}
+              </select>
+              {!demoMode && <ComparePapers key={paperId} papers={papers} currentPaperId={paperId} />}
+              {privateDevice && <button className="research-web-toggle" type="button" disabled={busy}
+                aria-pressed={allowExternal} aria-label="External web search via Tavily" title="External web search via Tavily" onClick={() => setAllowExternal(value => !value)}>
+                <WorkspaceIcon name="globe" size={17} /> Web
+              </button>}
               <button className="research-send-button" type="submit" title={submitMode === "ask" ? "Send question" : "Find passages"} aria-label={submitMode === "ask" ? "Send question" : "Find passages"} disabled={busy || !paperId || !question.trim()}><WorkspaceIcon name="arrowUp" size={19} /></button>
             </div>
           </form>
-        </div>
+          {privateDevice && <details className="research-privacy">
+            <summary>AI privacy and settings</summary>
+            <p>CiteWise sends your question and relevant PDF excerpts to a connected private device for AI processing.
+              Web search is off by default. Turning it on lets CiteWise send your question to Tavily.</p>
+            <label><input type="checkbox" checked={automaticAiSuggestions} disabled={busy}
+              onChange={(event) => setAutomaticAiSuggestions(event.target.checked)} /> Automatically suggest questions from the selected PDF</label>
+          </details>}
       </div>
     </main>
   </>;

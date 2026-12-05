@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { comparePapers, type CompareResult } from "../services/researchApi";
 import { paperFileUrl, type Paper } from "../services/papersApi";
 
@@ -14,6 +14,7 @@ const REASON: Record<string, string> = {
 
 /** Ask one question across two to four Library papers. Each statement names its study and links to its page. */
 export default function ComparePapers({ papers, currentPaperId }: { papers: Paper[]; currentPaperId: string }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<string[]>(currentPaperId ? [currentPaperId] : []);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,11 +24,11 @@ export default function ComparePapers({ papers, currentPaperId }: { papers: Pape
   if (ready.length < 2) return null;
   const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(item => item !== id)
     : current.length < 4 ? [...current, id] : current);
-  const paperFor = (sourceId: string) => result?.papers[Number(sourceId.slice(1).split("-")[0]) - 1];
-  // Citation markers become readable study and page labels.
-  const readable = (text: string) => text.replace(/\s*\[(c\d+-\d+)\]/g, (_, id: string) => {
-    const source = result?.sources.find(row => row.id === id);
-    return source ? ` (${paperFor(id)?.label ?? "Study"}, p. ${source.page_number})` : "";
+  const readable = (text: string) => text.split(/(\[c\d+-\d+\])/g).map((piece, position) => {
+    if (!/^\[c\d+-\d+\]$/.test(piece)) return piece;
+    const id = piece.slice(1, -1);
+    const index = result?.sources.findIndex(row => row.id === id) ?? -1;
+    return index < 0 ? null : <a className="answer-citation" href={`#compare-source-${index}`} key={position}>[{index + 1}]</a>;
   });
   async function ask() {
     setBusy(true); setError(""); setResult(undefined);
@@ -35,8 +36,12 @@ export default function ComparePapers({ papers, currentPaperId }: { papers: Pape
     catch (failure) { setError(failure instanceof Error ? failure.message : "The papers could not be compared."); }
     finally { setBusy(false); }
   }
-  return <details className="research-compare">
-    <summary>Ask across papers</summary>
+  return <>
+    <button type="button" className="research-compare-trigger" aria-haspopup="dialog"
+      onClick={() => dialogRef.current?.showModal()}>Compare papers</button>
+    <dialog className="research-compare-dialog" ref={dialogRef} aria-labelledby="research-compare-title">
+      <header><h2 id="research-compare-title">Ask across papers</h2>
+        <button type="button" onClick={() => dialogRef.current?.close()}>Close</button></header>
     <fieldset disabled={busy}>
       <legend>Choose two to four papers</legend>
       {ready.map(paper => <label key={paper.id}><input type="checkbox" checked={selected.includes(paper.id)}
@@ -54,8 +59,8 @@ export default function ComparePapers({ papers, currentPaperId }: { papers: Pape
       <ul className="research-compare-papers">{result.papers.map((paper, index) => <li key={paper.paper_id}>
         <strong>{paper.label}</strong> <span>{paper.document_name}</span>
         <small>{paper.addressed ? "Used in this answer" : paper.passages ? "Retrieved passages do not address the question" : "No related passages found"}</small>
-        {result.sources.filter(row => row.id.startsWith(`c${index + 1}-`)).map(row => <blockquote key={row.id}>
-          “{row.highlight_text}” <a href={`${paperFileUrl(paper.paper_id)}#page=${row.page_number}`} target="_blank" rel="noopener noreferrer">Page {row.page_number}</a>
+        {result.sources.map((row, sourceIndex) => row.id.startsWith(`c${index + 1}-`) && <blockquote key={row.id} id={`compare-source-${sourceIndex}`}>
+          [{sourceIndex + 1}] “{row.highlight_text}” <a href={`${paperFileUrl(paper.paper_id)}#page=${row.page_number}`} target="_blank" rel="noopener noreferrer">Page {row.page_number}</a>
         </blockquote>)}
       </li>)}</ul>
       {result.claims.some(claim => claim.status !== "supported") && <details><summary>Statements not included</summary>
@@ -63,5 +68,6 @@ export default function ComparePapers({ papers, currentPaperId }: { papers: Pape
           <li key={index}>{claim.text} <small>{REASON[claim.reason_code ?? ""] ?? "Not supported by the cited passage"}</small></li>)}</ul>
       </details>}
     </article>}
-  </details>;
+    </dialog>
+  </>;
 }

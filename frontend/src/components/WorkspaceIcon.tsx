@@ -1,4 +1,4 @@
-type IconName = "home" | "library" | "search" | "compare" | "shield" | "upload" | "arrow" | "arrowUp" | "plus" | "thumbUp" | "thumbDown" | "chevron" | "panel" | "file" | "clock" | "check" | "warning" | "logout" | "user" | "menu" | "close" | "more" | "edit" | "pin" | "trash" | "sun" | "moon" | "refresh";
+type IconName = "home" | "library" | "search" | "compare" | "shield" | "upload" | "arrow" | "arrowUp" | "plus" | "paperclip" | "globe" | "thumbUp" | "thumbDown" | "chevron" | "panel" | "file" | "clock" | "check" | "warning" | "logout" | "user" | "menu" | "close" | "more" | "edit" | "pin" | "trash" | "sun" | "moon" | "refresh";
 
 export default function WorkspaceIcon({ name, size = 22 }: { name: IconName; size?: number }) {
   const shared = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
@@ -12,6 +12,8 @@ export default function WorkspaceIcon({ name, size = 22 }: { name: IconName; siz
     upload: <><path d="M7 17.5a4.5 4.5 0 0 1-1-8.9A6.5 6.5 0 0 1 18.4 11 3.5 3.5 0 0 1 18 18h-2" /><path d="M12 22V12m-4 4 4-4 4 4" /></>,
     arrow: <><path d="M4 12h16m-6-6 6 6-6 6" /></>,
     arrowUp: <><path d="M12 19V5m-6 6 6-6 6 6" /></>,
+    paperclip: <path d="M20 11.5 11 20.4a5 5 0 0 1-7.1-7.1l9-8.9a3.5 3.5 0 1 1 5 5l-8.4 8.3a2 2 0 1 1-2.8-2.8l7.8-7.8" />,
+    globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18Z" /></>,
     plus: <><path d="M12 5v14M5 12h14" /></>,
     thumbUp: <><path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 4-7a2 2 0 0 1 3 2l-1 4h6a3 3 0 0 1 3 3l-1 7a2 2 0 0 1-2 2H7" /></>,
     thumbDown: <><path d="M7 14V3H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3Zm0 0 4 7a2 2 0 0 0 3-2l-1-4h6a3 3 0 0 0 3-3l-1-7a2 2 0 0 0-2-2H7" /></>,
