@@ -1,32 +1,32 @@
 /* CiteWise editorial system. The cobalt field identifies places to find evidence. */
 :root {
   color-scheme: light;
-  --cw-canvas: #f6f5ef;
-  --cw-canvas-2: #f0eee7;
-  --cw-surface: #fdfcf8;
-  --cw-surface-2: #f1f0e9;
-  --cw-surface-3: #e8e6de;
-  --cw-glass: #fdfcf8f5;
-  --cw-sidebar: #efeee7;
-  --cw-border: #dddbd1;
-  --cw-border-2: #c9c8bb;
-  --cw-ink: #1d221f;
-  --cw-ink-2: #4e5650;
-  --cw-ink-3: #646b64;
-  --cw-brand: #344de0;
-  --cw-brand-ink: #283ab0;
-  --cw-brand-soft: #e9ebfb;
-  --cw-brand-soft-2: #dee2ff;
+  --cw-canvas: #f6f8fa;
+  --cw-canvas-2: #edf1f5;
+  --cw-surface: #fff;
+  --cw-surface-2: #f2f5f7;
+  --cw-surface-3: #e8edf2;
+  --cw-glass: #fffffff5;
+  --cw-sidebar: #eef2f6;
+  --cw-border: #d8e0e8;
+  --cw-border-2: #a8b6c4;
+  --cw-ink: #192638;
+  --cw-ink-2: #394c61;
+  --cw-ink-3: #4e6175;
+  --cw-brand: #15635a;
+  --cw-brand-ink: #10544b;
+  --cw-brand-soft: #e3f1ee;
+  --cw-brand-soft-2: #d1e8e1;
   --cw-cyan: #3f7965;
   --cw-cyan-ink: #316752;
   --cw-cyan-soft: #e0eee3;
-  --cw-brand-grad: #344de0;
-  --cw-brand-grad-soft: linear-gradient(125deg, #eceefa, #f4f2ec);
-  --cw-ring: 0 0 0 3px #4560f04f;
+  --cw-brand-grad: var(--cw-brand);
+  --cw-brand-grad-soft: var(--cw-brand-soft);
+  --cw-ring: 0 0 0 3px #15635a4d;
   --edition-blue: #334be3;
   --edition-cream: #f9f6e8;
   --edition-hero-rule: #ffffff38;
-  --edition-shadow: 0 24px 60px #131d511d;
+  --edition-shadow: 0 14px 42px #19263814;
   --edition-gutter: clamp(22px, 5.2vw, 100px);
 }
 :root[data-theme="dark"] {
@@ -584,3 +584,10 @@ body::before { content: none; }
 .workspace-page .research-compare-papers li { display: grid; gap: 4px; padding-block-start: var(--workspace-space-sm); border-top: 1px solid var(--cw-border); }
 .workspace-page .research-compare-papers small { color: var(--cw-ink-2); }
 .workspace-page .research-compare-papers blockquote { margin: 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--cw-border); font-size: .88rem; }
+
+/* Keep theme-specific accents separate from shared layout. */
+:root:where(:not([data-theme="dark"])) :is(.primary-button, .home-upload-button, .research-send-button, .brand-mark, .workspace-avatar) {
+  background: var(--cw-brand);
+  color: var(--cw-surface);
+}
+:root:where(:not([data-theme="dark"])) .auth-page .auth-intro { background: #193b46; }
