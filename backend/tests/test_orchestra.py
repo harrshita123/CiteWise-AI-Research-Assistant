@@ -391,6 +391,15 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         transport.generate_content.assert_not_called()
 
     async def test_dispatched_ollama_timeout_pauses_at_current_checkpoint(self):
+        await self.check_ollama_checkpoint("ollama_timeout", dispatched=True)
+
+    async def test_unreachable_ollama_tunnel_defers_current_checkpoint(self):
+        await self.check_ollama_checkpoint("ollama_unreachable", dispatched=False)
+
+    async def test_ollama_disconnect_after_dispatch_preserves_checkpoint_for_author_retry(self):
+        await self.check_ollama_checkpoint("ollama_unreachable", dispatched=True)
+
+    async def check_ollama_checkpoint(self, reason, *, dispatched):
         from app.providers.ollama_studio import MODEL, OllamaStudioError
 
         record = {"version": 1, "project": PROJECT}
@@ -401,7 +410,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         transport = Mock()
         transport.name = "Ollama"
         transport.model = MODEL
-        transport.generate_content.side_effect = OllamaStudioError("ollama_timeout", dispatched=True)
+        transport.generate_content.side_effect = OllamaStudioError(reason, dispatched=dispatched)
         state = SimpleNamespace(orchestra_runs=store, orchestra_transport=transport, ingestion_service=None,
                                 studio_repository=SimpleNamespace(find=AsyncMock(return_value=record)),
                                 paper_repository=SimpleNamespace(find=AsyncMock(return_value=PAPER)))
@@ -410,8 +419,13 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         }), patch("app.services.orchestra_runs.rank_indexed_windows", return_value=[EVIDENCE]):
             await execute_step(SimpleNamespace(state=state), job)
         transport.generate_content.assert_called_once()
-        store.fail.assert_awaited_once_with(job, "ollama_timeout")
-        store.defer.assert_not_awaited()
+        if dispatched:
+            store.fail.assert_awaited_once_with(job, reason)
+            store.defer.assert_not_awaited()
+        else:
+            store.fail.assert_not_awaited()
+            store.defer.assert_awaited_once()
+            self.assertEqual(store.defer.await_args.args[:2], (job, reason))
         store.finish_step.assert_not_awaited()
         self.assertEqual(job["cursor"], 0)
 

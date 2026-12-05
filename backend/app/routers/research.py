@@ -28,6 +28,7 @@ from ..providers.answers import (AnswerProvider, AnswerRateLimitError, Evidence,
                                  EvidenceStatus, ExternalEvidence)
 from ..providers.hosted_deepseek import DeepSeekError, hosted_failure_message
 from ..providers.hosted_routes import hosted_task
+from ..providers.ollama_admission import OllamaPilotDenied
 from ..providers.openrouter_answers import (
     NoEligibleEndpointError, OpenRouterAnswerProvider, ResearchDispatchBudget, model_log_fields, model_runs,
     openrouter_cache_scope, openrouter_request_id, openrouter_trace, research_dispatch_budget,
@@ -38,7 +39,7 @@ from ..repositories.papers import PaperRepository
 from ..repositories.conversations import ConversationRepository
 from ..repositories.vectors import VectorRepository
 from ..services.ingestion import IngestionService
-from ..services.direct_counts import count_pattern, direct_counts
+from ..services.direct_counts import count_pattern, direct_counts, numerical_question as _numerical_question
 from ..services.evidence_coverage import CoveragePassage, coverage_report, missing_coverage, requested_coverage
 from ..services.demo_research import (
     CASES, EXTERNAL_QUESTIONS, EXTERNAL_SOURCES, REPLY_RANGE, REPLY_THRESHOLD,
@@ -1286,14 +1287,6 @@ def _assessment_gap_in_selected_chunks(assessment: EvidenceReview | None,
                                 coverage_report(assessment.missing_information, passages)))
 
 
-def _numerical_question(question: str) -> bool:
-    """A question asking for a number (count, amount, rate or statistic); selects the hosted "numerical" route."""
-    return bool(count_pattern(question) or re.search(
-        r"\b(?:how (?:many|much|long|large|often)|what (?:percentage|proportion|share|number|rate|value|amount)|"
-        r"percent\w*|mean|median|average|standard deviation|p[ -]?value|confidence interval|odds ratio|hazard ratio|"
-        r"effect size|sample size|correlation)\b", question, re.I))
-
-
 def _asks_for_paper_specific_fact(question: str) -> bool:
     """Outside papers cannot supply a statistic missing from this particular PDF."""
     return bool(re.search(r"\b(p[ -]?value|sample size|number of participants|cohort size|"
@@ -1903,6 +1896,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         return with_retrieved_passages(429, headers=headers, **detail)
 
     def provider_failed(stage: str, exc: Exception) -> HTTPException:
+        if isinstance(exc, OllamaPilotDenied):
+            return with_retrieved_passages(403, "ollama_pilot_admin_only",
+                "Model-assisted answers are limited to pilot administrators.")
         call = runs[-1] if runs else {}
         attribution = model_log_fields(call) if call else {"task": stage}
         event("research_provider_failure", **attribution, status=502, failed_stage=stage,
@@ -1926,7 +1922,16 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         )
     logging.getLogger(__name__).info("research_retrieval request_id=%s source_ids=%s",
                                      payload.request_id or "none", list(sources))
-    evidence = [Evidence(id=source.id, text=_evidence_context(question_for_retrieval, source.text))
+    identity = paper_record.get("publication_identity") or {}
+    provenance = {"origin": "pdf"}
+    if identity.get("status") in {"verified_published", "verified_preprint", "verified_fulltext", "corroborated_metadata"}:
+        if title := identity.get("title"):
+            provenance["title"] = str(title)[:300]
+        if authors := identity.get("authors"):
+            provenance["authors"] = ", ".join(str(author)[:120] for author in authors[:12])
+        if year := identity.get("year"):
+            provenance["year"] = str(year)
+    evidence = [Evidence(id=source.id, text=_evidence_context(question_for_retrieval, source.text), provenance=provenance)
                 for source in sources.values()]
     _log_evidence_handoff(payload.request_id, "retrieved", list(sources), sources)
     _log_evidence_handoff(payload.request_id, "assessment_input", [item.id for item in evidence],

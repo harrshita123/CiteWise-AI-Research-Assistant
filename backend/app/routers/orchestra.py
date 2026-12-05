@@ -179,6 +179,9 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
         job = new_job(user.id, project, record, body, papers, provider if isinstance(provider, str) else None)
     except WritingProviderError as exc:
         raise HTTPException(422, exc.category) from None
+    if (job["requires_model"] and getattr(getattr(app, "ollama_admission", None), "admin_only", False) is True
+            and user.role != "admin"):
+        raise HTTPException(403, "Model-assisted writing is limited to pilot administrators.")
     hosted = hosted_studio(app)
     if job["requires_model"] and hosted and transport is None and (missing := required_hosted_routes(job) - set(hosted[1])):
         # Hosted-only Studio: a task whose model stages have no configured route is refused before any dispatch.

@@ -10,6 +10,13 @@ _ENTITY_NOUNS = {"result": r"(?:results?|findings?)", "results": r"(?:results?|f
                  "finding": r"(?:results?|findings?)", "findings": r"(?:results?|findings?)"}
 
 
+def numerical_question(question: str) -> bool:
+    return bool(count_pattern(question) or re.search(
+        r"\b(?:how (?:many|much|long|large|often)|what (?:percentage|proportion|share|number|rate|value|amount)|"
+        r"percent\w*|mean|median|average|standard deviation|p[ -]?value|confidence interval|odds ratio|hazard ratio|"
+        r"effect size|sample size|correlation)\b", question, re.I))
+
+
 def count_pattern(question: str) -> re.Pattern | None:
     match = _QUESTION.fullmatch(question.strip())
     if not match:
