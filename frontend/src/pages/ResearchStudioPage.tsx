@@ -6,6 +6,7 @@ import WorkspaceIcon from "../components/WorkspaceIcon";
 import StudioWizard, { StudioResearch } from "../studio/StudioWizard";
 import StudioProjectList, { projectTitle } from "../studio/StudioProjectList";
 import StudioReview from "../studio/StudioReview";
+import { sameSource } from "../studio/academicDiscovery";
 import { useProjectSync } from "../studio/useProjectSync";
 import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
 import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
@@ -33,6 +34,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const [saveAttempt, setSaveAttempt] = useState(0);
   const pendingReference = query.get("reference") ?? "";
   const addPaperId = query.get("add");
+  const reviewSourceId = query.get("reviewSource") ?? undefined;
   const [targetId, setTargetId] = useState("");
   const hasReference = useRef("");
   const project = projects.find(item => item.id === query.get("project"));
@@ -45,11 +47,11 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const lastStage = useRef<StudioStage>(undefined);
   useEffect(() => {
     if (stage && project?.id) {
-      if (stage !== lastStage.current) heading.current?.focus({ preventScroll: true });
+      if (stage !== lastStage.current && !(stage === "Research" && reviewSourceId)) heading.current?.focus({ preventScroll: true });
       studioLog("FRONTEND RENDER", stage, project.id, crypto.randomUUID());
     }
     lastStage.current = stage;
-  }, [project?.id, stage]);
+  }, [project?.id, stage, reviewSourceId]);
 
   useEffect(() => {
     studioLog("studio initialization", initial.error ? "context unavailable" : "success", operation, operation, { projects: initial.projects.length });
@@ -149,7 +151,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         pendingReference={pendingReference} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Research" && <StudioResearch key={project.id} project={project} update={update} papers={library.papers} onWrite={openWriting} refreshLibrary={library.refresh}
-        accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
+        reviewSourceId={reviewSourceId} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
         onGenerationChange={setGeneratingProject}
@@ -166,11 +168,18 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
             const target = projects.find(item => item.id === targetId);
             if (!target) return;
             const source = librarySource(paperToAdd);
-            if (!target.candidates.some(item => item.id === source.id || item.paperId === paperToAdd.id)) {
-              updateProject(target.id, { candidates: [...target.candidates, source],
-                pendingReferenceSources: [...(target.pendingReferenceSources ?? []), source.id] });
-            }
-            setQuery({ project: target.id });
+            const existing = target.candidates.find(item => sameSource(item, source) || item.paperId === paperToAdd.id);
+            const referenceId = existing?.id ?? source.id;
+            const canReview = Boolean(target.topic.trim() && (stageOf(target) !== "Understand" || target.objectives || target.step > 0));
+            updateProject(target.id, {
+              ...(canReview && { stage: "Research", editor: false }),
+              ...(!existing && { candidates: [...target.candidates, source] }),
+              ...(!target.approved.includes(referenceId) && {
+                pendingReferenceSources: [...new Set([...(target.pendingReferenceSources ?? []), referenceId])],
+                rejectedSources: target.rejectedSources?.filter(id => id !== referenceId),
+              }),
+            });
+            setQuery(canReview ? { project: target.id, reviewSource: referenceId } : { project: target.id }, { replace: true });
           }}>
             <p>{paperToAdd.publication_identity?.title || paperToAdd.filename}</p>
             {ordered.length ? <><label>Project<select required value={targetId} onChange={event => setTargetId(event.target.value)}>
