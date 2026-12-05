@@ -99,7 +99,7 @@ async function researchRequest<T>(path: string, options?: RequestInit, requestId
   if (!response.ok) {
     const body = payload?.detail;
     const hasProviderPassages = (response.status === 429 && ["upstream_capacity", "rate_limited"].includes(body?.code))
-      || (response.status === 502 && body?.code === "provider_unavailable");
+      || ([502, 503].includes(response.status) && body?.code === "provider_unavailable");
     const detail = typeof body === "string" ? body
       : (hasProviderPassages || response.status === 429) && typeof body?.message === "string"
         ? body.message : "Research could not finish.";
