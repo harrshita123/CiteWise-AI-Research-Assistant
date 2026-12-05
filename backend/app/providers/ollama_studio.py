@@ -1,17 +1,37 @@
 """Loopback-only Ollama transport for the existing Studio structured calls."""
 import json
 import re
+from contextlib import nullcontext
+from ipaddress import ip_address
 from threading import Lock
 from time import monotonic
+from urllib.parse import urlparse
 
 import requests
+from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from .gemini_transport import MAX_REPLY_BYTES, structured_schema
 from .groq_studio import compact
+from .ollama_admission import OllamaBusy, OllamaPilotDenied
 
 MODEL = "deepseek-r1:8b"
 ROOT = "http://127.0.0.1:11434"
 _CACHE_VERSION = "ollama-studio-v5"
+
+
+def ollama_url(value):
+    parsed = urlparse(value)
+    host = parsed.hostname
+    try:
+        local = host == "localhost" or bool(host and ip_address(host).is_loopback)
+        port = parsed.port
+    except ValueError:
+        local = False
+        port = None
+    if (not local or parsed.scheme != "http" or not port or parsed.username or parsed.password
+            or parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
+        raise ValueError("Ollama requires a loopback HTTP origin with an explicit port.")
+    return value.rstrip("/")
 # Measured on indexed academic passages with deepseek-r1:8b (Qwen3 tokenizer): 3.8-4.8 UTF-8 bytes
 # per token for prose and ~3.9 for JSON passage payloads. Three bytes per token over-estimates
 # safely; the actual prompt_eval_count is still recorded for every call.
@@ -37,8 +57,11 @@ class OllamaRESTTransport:
     name = "Ollama"
     compact_context = True
 
-    def __init__(self, context_tokens=8192, output_tokens=1100, timeout_seconds=150, *, think=False):
-        self.model = MODEL
+    def __init__(self, context_tokens=8192, output_tokens=1100, timeout_seconds=150, *, think=False,
+                 base_url=None, model=MODEL, admission=None):
+        self.model = model
+        self.base_url = ollama_url(base_url or ROOT)
+        self.admission = admission
         self.context_tokens = context_tokens
         self.request_capacity = context_tokens
         self.output_tokens = output_tokens
@@ -54,7 +77,7 @@ class OllamaRESTTransport:
         try:
             with requests.Session() as session:
                 session.trust_env = False
-                with session.request(method, f"{ROOT}/{path}", json=body, stream=True, allow_redirects=False,
+                with session.request(method, f"{self.base_url}/{path}", json=body, stream=True, allow_redirects=False,
                                      timeout=(3, max(0.1, deadline - monotonic()))) as response:
                     if response.status_code != 200:
                         raise OllamaStudioError("ollama_http_error", response.status_code, dispatched=dispatched)
@@ -69,9 +92,14 @@ class OllamaRESTTransport:
                     if not isinstance(reply, dict):
                         raise ValueError()
                     return reply
+        except requests.ConnectTimeout:
+            raise OllamaStudioError("ollama_unreachable") from None
         except requests.Timeout:
             raise OllamaStudioError("ollama_timeout", dispatched=dispatched) from None
         except requests.ConnectionError as exc:
+            cause = exc.args[0] if exc.args else None
+            if isinstance(cause, MaxRetryError) and isinstance(cause.reason, NewConnectionError):
+                raise OllamaStudioError("ollama_unreachable") from None
             category = "ollama_timeout" if "timed out" in str(exc).casefold() else "ollama_unreachable"
             raise OllamaStudioError(category, dispatched=dispatched) from None
         except (requests.RequestException, ValueError):
@@ -155,7 +183,12 @@ class OllamaRESTTransport:
         try:
             if monotonic() >= deadline:
                 raise OllamaStudioError("ollama_queue_timeout")
-            reply = self._request("POST", "api/generate" if body.get("raw") else "api/chat", body=body, deadline=deadline)
+            with self.admission.dispatch() if self.admission else nullcontext():
+                reply = self._request("POST", "api/generate" if body.get("raw") else "api/chat", body=body, deadline=deadline)
+        except OllamaBusy:
+            raise OllamaStudioError("ollama_capacity") from None
+        except OllamaPilotDenied:
+            raise OllamaStudioError("ollama_pilot_admin_only") from None
         finally:
             self._generation.release()
         try:

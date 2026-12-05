@@ -248,7 +248,20 @@ def _legal_scope_supported(claim: str, support: list[ClaimQuote]) -> bool:
         r"\b(?:not|never)\s+(?:\w+\s+){0,2}(?:requir\w*|mandat\w*|permitt\w*|allow\w*)\b"
         r"|\bno\s+(?:\w+\s+){0,2}(?:requirement|obligation)\b", re.I)
     if obligation.search(claim) and not obligation.search(quoted):
-        return False
+        # A positive capability can be phrased as "allows X" or "can do X".
+        # Preserve the exact object and keep the statutory and duty checks strict.
+        legal = re.search(
+            r"\b(?:law|legal|statut\w*|regulat\w*|court\w*|consent|rights?|complian\w*|"
+            r"authori[sz]\w*|government\w*|polic(?:y|ies)|permission\w*|prohibit\w*)\b", f"{claim} {quoted}", re.I)
+        capability = re.search(r"\ballow(?:s|ed|ing)?\s+(?:for\s+)?([^.,;:?!]+)", claim, re.I)
+        if (instruments or universal or legal or not capability or negated_obligation.search(claim)
+                or len(obligation.findall(claim)) != 1):
+            return False
+        words = capability.group(1).split()
+        if len(words) < 3 or not re.search(
+                r"\bcan\s+(?!(?:not|never|only)\b)(?:(?!not\b|never\b|only\b)\w+\s+){0,2}"
+                + r"\s+".join(re.escape(word) for word in words) + r"(?!\w)", quoted, re.I):
+            return False
     if obligation.search(claim):
         if bool(negated_obligation.search(claim)) != bool(negated_obligation.search(quoted)):
             return False

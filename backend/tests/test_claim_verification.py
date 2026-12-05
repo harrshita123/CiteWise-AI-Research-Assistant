@@ -6,6 +6,25 @@ from app.services.claim_verification import Claim, ReviewedClaim, _numbers_suppo
 
 
 class ClaimVerificationTests(unittest.TestCase):
+    def test_capability_paraphrase_preserves_the_object_polarity_and_legal_scope(self):
+        from app.services.claim_verification import _legal_scope_supported
+
+        quote = "The instrument can record simultaneous readings across channels."
+        self.assertTrue(_legal_scope_supported("The instrument allows simultaneous readings across channels.",
+                                               [ClaimQuote("c1", quote)]))
+        for claim, source in (
+            ("The instrument allows simultaneous readings across channels.",
+             "The instrument can only record simultaneous readings across channels."),
+            ("The instrument allows simultaneous readings across channels.",
+             "The instrument can not record simultaneous readings across channels."),
+            ("The instrument allows continuous readings across channels.", quote),
+            ("The rule allows simultaneous readings across channels.",
+             "Under the policy, the instrument can record simultaneous readings across channels."),
+            ("The instrument requires simultaneous readings across channels.", quote),
+        ):
+            with self.subTest(claim=claim, source=source):
+                self.assertFalse(_legal_scope_supported(claim, [ClaimQuote("c1", source)]))
+
     def test_scientific_notation_does_not_match_flattened_digits(self):
         self.sources = [Evidence("c1", "The density reached 2 × 10³ particles per cubic meter.")]
         supported = self.check("The density reached 2 × 10³ particles per cubic meter [c1].", "supported",

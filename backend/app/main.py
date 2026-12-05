@@ -31,6 +31,7 @@ from .repositories.orchestra_cache import OrchestraCache
 from .repositories.gemini_budget import BudgetLimits, GeminiBudget
 from .providers.gemini_transport import GeminiRESTTransport
 from .providers.groq_studio import GroqRESTTransport, GroqStudioError
+from .providers.ollama_admission import OllamaAdmission
 from .providers.ollama_studio import OllamaRESTTransport, OllamaStudioError
 from .services.studio_model_runtime import StudioModelRuntime
 from .services.orchestra_runs import run_worker as run_orchestra_worker
@@ -55,10 +56,37 @@ except Exception as exc:
 configure_logging(settings.log_format, settings.log_level, settings.log_color)
 
 
+async def _connect_ollama_studio(app, transport):
+    try:
+        await asyncio.to_thread(transport.preflight)
+    except OllamaStudioError as exc:
+        app.state.studio_model_problem = exc.category
+        event("studio_provider_preflight", provider="Ollama", outcome="failed", reason=exc.category,
+              http_status=exc.status_code)
+        return False
+    app.state.studio_model_problem = None
+    app.state.orchestra_transport = transport
+    app.state.studio_model_runtime = StudioModelRuntime(transport, None)
+    event("studio_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
+    return True
+
+
+async def _reconnect_ollama_studio(app, transport):
+    while True:
+        await asyncio.sleep(30)
+        if await _connect_ollama_studio(app, transport):
+            return
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     event("application_start", mode="demo" if settings.citewise_demo_mode else "live")
     event("configuration_validation", outcome="ok")
+    app.state.ollama_admission = (
+        OllamaAdmission(settings.ollama_shared_minute_requests, admin_only=settings.ollama_pilot_admin_only)
+        if settings.ollama_shared_minute_requests else None
+    )
+    disconnected_studio = None
     async with AsyncExitStack() as resources:
         with stage("database_startup", announce=True):
             client = AsyncMongoClient(
@@ -120,18 +148,13 @@ async def _lifespan(app: FastAPI):
                         event("studio_provider_preflight", provider="Groq", model=transport.model, outcome="ready")
                 if settings.studio_ollama_enabled:
                     transport = OllamaRESTTransport(settings.studio_ollama_context_tokens, settings.studio_ollama_output_tokens,
-                                                   settings.studio_ollama_timeout_seconds, think=settings.studio_ollama_think)
-                    try:
-                        await asyncio.to_thread(transport.preflight)
-                    except OllamaStudioError as exc:
-                        app.state.studio_model_problem = exc.category
-                        event("studio_provider_preflight", provider="Ollama", outcome="failed", reason=exc.category, http_status=exc.status_code)
-                    else:
-                        app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
-                        await app.state.orchestra_cache.ensure_indexes()
-                        app.state.orchestra_transport = transport
-                        app.state.studio_model_runtime = StudioModelRuntime(transport, None)
-                        event("studio_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
+                                                   settings.studio_ollama_timeout_seconds, think=settings.studio_ollama_think,
+                                                   base_url=settings.studio_ollama_url, model=settings.studio_ollama_model,
+                                                   admission=app.state.ollama_admission)
+                    app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
+                    await app.state.orchestra_cache.ensure_indexes()
+                    if not await _connect_ollama_studio(app, transport):
+                        disconnected_studio = transport
 
         with stage("research_services", announce=True):
             _configure_services(app, resources)
@@ -140,11 +163,17 @@ async def _lifespan(app: FastAPI):
             app.state.orchestra_cache = OrchestraCache(database["studio_writing_cache"])
             await app.state.orchestra_cache.ensure_indexes()
         orchestra_worker = asyncio.create_task(run_orchestra_worker(app)) if not settings.citewise_demo_mode else None
+        reconnect = (asyncio.create_task(_reconnect_ollama_studio(app, disconnected_studio))
+                     if disconnected_studio else None)
         reconciler = asyncio.create_task(_reconcile_hosted(app)) if getattr(app.state, "hosted_chat", None) else None
         event("api_ready")
         try:
             yield
         finally:
+            if reconnect:
+                reconnect.cancel()
+                with suppress(asyncio.CancelledError):
+                    await reconnect
             if reconciler:
                 reconciler.cancel()
                 with suppress(asyncio.CancelledError):
@@ -257,7 +286,8 @@ def _configure_services(app: FastAPI, resources: AsyncExitStack):
         # Local testing only: Research Q&A on a loopback Ollama model, independent of the Studio model.
         app.state.answer_provider = OllamaAnswerProvider(settings.research_qa_ollama_url, settings.research_qa_ollama_model,
                                                          timeout=settings.research_qa_ollama_timeout_seconds,
-                                                         context_tokens=settings.research_qa_ollama_context_tokens)
+                                                         context_tokens=settings.research_qa_ollama_context_tokens,
+                                                         admission=getattr(app.state, "ollama_admission", None))
     else:
         options = dict(budget=budget, require_zdr=settings.openrouter_require_zdr,
                        rerank_enabled=settings.openrouter_rerank_enabled, vision_enabled=settings.openrouter_vision_enabled,
@@ -300,6 +330,8 @@ app.add_middleware(
 
 app.add_middleware(SessionRefresh)  # renewed sliding-session cookie (see security.py)
 app.add_middleware(RequestTelemetry)
+
+
 
 app.include_router(auth_router)
 app.include_router(admin_router)

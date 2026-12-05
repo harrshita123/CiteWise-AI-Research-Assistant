@@ -48,9 +48,9 @@ Use Python 3.13, Node.js 22.12 or newer with npm, MongoDB, a Cloudinary account 
    ```
 
 4. Open the URL Vite prints, normally `http://localhost:5173`. If it selects a different port, update `ALLOWED_ORIGINS` in the backend environment and restart FastAPI.
-5. For local inference, start Ollama with your installed models. Set `RESEARCH_QA_PROVIDER=ollama` and `RESEARCH_QA_OLLAMA_MODEL` for Research. Enable Studio separately with `STUDIO_OLLAMA_ENABLED=true`. On this branch, Studio's local adapter expects `deepseek-r1:8b` on port 11434. Set `TAVILY_API_KEY` only if you want external retrieval.
+5. For local inference, start Ollama with your installed models. Set `RESEARCH_QA_PROVIDER=ollama` and `RESEARCH_QA_OLLAMA_MODEL` for Research. Set `STUDIO_OLLAMA_ENABLED=true` and `STUDIO_OLLAMA_MODEL` for Studio. Both adapters default to the standard Ollama loopback port, 11434. Set `TAVILY_API_KEY` only if you want external retrieval.
 
-See the [backend configuration](backend/README.md), [frontend guide](frontend/README.md) and [deployment guide](deploy/README.md) for details. The public repository and the production pilot may run different revisions.
+See the [backend configuration](backend/README.md), [frontend guide](frontend/README.md), [deployment guide](deploy/README.md) and [Ollama pilot guide](deploy/OLLAMA_TUNNEL.md) for details.
 
 ## Checks
 

@@ -15,6 +15,7 @@ from ..providers.hosted_routes import studio_profile, studio_route_role, studio_
 from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATION
 from ..repositories.orchestra_runs import now
 from ..telemetry import event, request_id
+from ..providers.ollama_admission import OllamaAdmission, ollama_pilot_admin
 from .claim_verification import Claim, certainty_overstated, has_proposition_overlap, overgeneralized, quote_matches_pdf_page, quoted_terms_supported, review_claims
 from .section_evidence import ledger, section_findings, sentence_target_for, writing_plan
 from .assertion_checks import assertion_issues, assertion_parts, capped_status, merged_status, strip_author_year
@@ -420,7 +421,15 @@ async def execute_step(app, job):
     progressive = job["request"]["task"] in {"manuscript", "verify_manuscript", "section_action"}
     action = step.get("action")
     correlation = request_id.set(job.get("request_id"))
+    pilot = None
     try:
+        admission = getattr(agents.transport, "admission", None)
+        if isinstance(admission, OllamaAdmission) and admission.admin_only and job.get("requires_model"):
+            owner = await app.state.user_repository.find_by_id(job["owner"])
+            if not owner or owner.get("role") != "admin":
+                await store.defer(job, "ollama_pilot_admin_only", now() + timedelta(minutes=5))
+                return
+            pilot = ollama_pilot_admin.set(True)
         event("orchestra_stage", component="RESEARCH ORCHESTRATOR", operation_id=operation, project_id=job["project"],
               run_id=operation, agent=role, outcome="started", retry_count=job["retry_count"])
         saved = await app.state.studio_repository.find(job["owner"], job["project"])
@@ -782,6 +791,10 @@ async def execute_step(app, job):
             "ollama_queue_timeout", "ollama_empty_output",
         }:
             await store.defer(job, exc.category, now() + timedelta(seconds=2), provider_retry=True)
+        elif (getattr(agents.transport, "admission", None) is not None
+              and exc.category in {"ollama_capacity", "ollama_unreachable"}
+              and agents.usage.get("dispatch_count") == 0):
+            await store.defer(job, exc.category, now() + timedelta(seconds=60))
         elif exc.category != "run_cancelled":
             await store.fail(job, exc.category)
         event("orchestra_stage", component="RESEARCH ORCHESTRATOR", operation_id=operation,
@@ -793,6 +806,8 @@ async def execute_step(app, job):
               project_id=job["project"], agent=role, outcome="failed", reason="stage_unavailable",
               duration_ms=round((monotonic() - began) * 1000, 2))
     finally:
+        if pilot is not None:
+            ollama_pilot_admin.reset(pilot)
         request_id.reset(correlation)
 
 

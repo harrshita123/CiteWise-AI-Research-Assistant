@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # (Colima and Docker Desktop on macOS share only $HOME by default, not the system temp folder).
     orchestra_latex_workdir: str = ""
     studio_ollama_enabled: bool = False
+    studio_ollama_url: str = "http://127.0.0.1:11434"
+    studio_ollama_model: str = "deepseek-r1:8b"
+    ollama_shared_minute_requests: int = Field(default=0, ge=0, le=60)
+    ollama_pilot_admin_only: bool = False
     studio_ollama_context_tokens: int = Field(default=8192, ge=4096, le=8192)
     studio_ollama_output_tokens: int = Field(default=1100, ge=256, le=1800)
     studio_ollama_timeout_seconds: int = Field(default=150, ge=10, le=200)
@@ -109,6 +113,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_pdf_storage(self) -> "Settings":
+        if self.ollama_pilot_admin_only and not self.ollama_shared_minute_requests:
+            raise ValueError("The Ollama pilot requires a shared request limit.")
         if self.studio_ollama_enabled and (self.citewise_demo_mode or self.studio_gemini_enabled or self.studio_groq_enabled):
             raise ValueError("Local Ollama requires regular Studio with Gemini and Groq disabled.")
         if self.studio_groq_enabled and (self.citewise_demo_mode or self.studio_gemini_enabled or not all((
