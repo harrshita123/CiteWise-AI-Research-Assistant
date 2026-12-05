@@ -1,5 +1,6 @@
 """Authenticated PaperOrchestra jobs, progress polling, review and export."""
 from hashlib import sha256
+from contextlib import asynccontextmanager
 import asyncio
 import base64
 from typing import Literal
@@ -118,6 +119,23 @@ async def lookup(state, owner, project, run):
     return job
 
 
+@asynccontextmanager
+async def studio_queue(app, user, job):
+    admission = getattr(app, "ollama_admission", None)
+    if not (admission and admission.owner_requests and job.get("requires_model")):
+        yield
+        return
+    repository = app.orchestra_runs
+    async with repository.admission_lock:
+        existing = await repository.find(user.id, job["project"], job["_id"])
+        if not existing or existing["status"] not in ("pending", "running"):
+            if await repository.has_active_model_run(user.id):
+                raise HTTPException(429, "You already have a writing job in progress.", headers={"Retry-After": "60"})
+            if await repository.has_active_model_run():
+                raise HTTPException(429, "The writing queue is full. Try again shortly.", headers={"Retry-After": "60"})
+        yield
+
+
 def public(job, details=False):
     result = {key: job[key] for key in ("status", "project_version", "cursor", "dispatches", "retry_count",
         "expected_dispatches", "request_limit", "token_limit", "reserved_tokens", "created", "updated")}
@@ -208,7 +226,8 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
     if job["expected_dispatches"] > body.request_limit or job["expected_dispatches"] * max_tokens > body.token_limit:
         raise HTTPException(422, "The requested job exceeds its request or token budget.")
     job["request_id"] = request_id.get()
-    job = await app.orchestra_runs.create(job)
+    async with studio_queue(app, user, job):
+        job = await app.orchestra_runs.create(job)
     event("orchestra_job_start", component="JOB START", project_id=project, run_id=job["_id"],
           task=body.task, source_count=len(papers), expected_dispatches=job["expected_dispatches"])
     return public(job, True)
@@ -235,8 +254,9 @@ async def retry(project_id: UUID, run: str, request: Request, user: UserResponse
     app, project = state(request), str(project_id)
     job = await lookup(app, user.id, project, run)
     await current(app, user.id, project, job["project_version"])
-    if not await app.orchestra_runs.retry(user.id, project, run):
-        raise HTTPException(409, "This run is not eligible to resume yet.")
+    async with studio_queue(app, user, job):
+        if not await app.orchestra_runs.retry(user.id, project, run):
+            raise HTTPException(409, "This run is not eligible to resume yet.")
     return public(await lookup(app, user.id, project, run), True)
 
 

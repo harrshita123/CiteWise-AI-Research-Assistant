@@ -128,11 +128,11 @@ export async function searchPaper(paperId: string, question: string): Promise<Re
 }
 
 export function askPaper(paperId: string, question: string, conversationId?: string,
-  requestId?: string, replyToMessageId?: string): Promise<AskResult> {
+  requestId?: string, replyToMessageId?: string, allowExternal?: boolean): Promise<AskResult> {
   return researchRequest<AskResult>("/ask", {
     ...questionOptions(paperId, question),
     body: JSON.stringify({ paper_id: paperId, question, conversation_id: conversationId,
-      request_id: requestId, reply_to_message_id: replyToMessageId }),
+      request_id: requestId, reply_to_message_id: replyToMessageId, allow_external: allowExternal }),
   }, requestId);
 }
 
@@ -239,7 +239,8 @@ export function retryVerification(conversationId: string, messageId: string): Pr
   return researchRequest<SavedMessage>(`/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/verify`, { method: "POST" });
 }
 
-export async function answerGenerationAvailable(): Promise<{ available: boolean; retryAfterSeconds: number }> {
-  const result = await researchRequest<{ answer_generation: boolean; retry_after_seconds: number }>("/capabilities");
-  return { available: result.answer_generation, retryAfterSeconds: result.retry_after_seconds };
+export async function answerGenerationAvailable(): Promise<{ available: boolean; retryAfterSeconds: number; privateDevice?: boolean }> {
+  const result = await researchRequest<{ answer_generation: boolean; retry_after_seconds: number; private_device_inference?: boolean }>("/capabilities");
+  return { available: result.answer_generation, retryAfterSeconds: result.retry_after_seconds,
+    privateDevice: result.private_device_inference };
 }

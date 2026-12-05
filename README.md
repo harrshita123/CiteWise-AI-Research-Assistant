@@ -10,7 +10,7 @@ CiteWise is an evidence-backed research workspace for reading academic PDFs, che
 - Start a Research Studio project from a topic or use a reference paper as a structural guide. Review sources, compare the literature, draft or refine sections, and inspect the evidence before exporting.
 - Export manuscripts as Word, LaTeX, BibTeX, Markdown, or a source archive. PDF export requires the configured LaTeX compiler. Final export availability depends on the existing review and verification checks.
 
-The production workspace currently restricts model-assisted Research and Research Studio to administrators. The hosted pilot uses Ollama with `qwen3:4b-instruct` for Research and `deepseek-r1:8b` for Studio. Local installs configure those workflows independently.
+The deployment controls who can use model-assisted Research and Research Studio. The Ollama configuration uses `qwen3:4b-instruct` for Research and `deepseek-r1:8b` for Studio. Each workflow has its own model setting. When authenticated access is enabled, the two workflows share one inference slot, with bounded waiting and per-account limits.
 
 ## Architecture
 

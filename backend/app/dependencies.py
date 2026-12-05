@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, Request, status
 
 from .config import get_settings
 from .models import UserResponse
-from .providers.ollama_admission import ollama_pilot_admin
+from .providers.ollama_admission import ollama_owner, ollama_pilot_admin
 from .repositories.users import UserRepository
 from .security import ACTIVITY_HEADER, read_session, refreshed_session_token, session_cookie_header
 from .telemetry import recommendation_active, stage
@@ -50,9 +50,11 @@ async def get_current_user(
 
     current_user = to_user_response(user)
     token = ollama_pilot_admin.set(settings.ollama_pilot_admin_only and current_user.role == "admin")
+    owner_token = ollama_owner.set(current_user.id)
     try:
         yield current_user
     finally:
+        ollama_owner.reset(owner_token)
         ollama_pilot_admin.reset(token)
 
 

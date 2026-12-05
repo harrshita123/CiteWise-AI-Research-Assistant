@@ -178,7 +178,8 @@ class OllamaRESTTransport:
         if not self.ready:
             raise OllamaStudioError("ollama_preflight_required")
         deadline = monotonic() + self.timeout
-        if not self._generation.acquire(timeout=self.timeout):
+        legacy_lock = not (self.admission and self.admission.owner_requests)
+        if legacy_lock and not self._generation.acquire(timeout=self.timeout):
             raise OllamaStudioError("ollama_queue_timeout")
         try:
             if monotonic() >= deadline:
@@ -190,7 +191,8 @@ class OllamaRESTTransport:
         except OllamaPilotDenied:
             raise OllamaStudioError("ollama_pilot_admin_only") from None
         finally:
-            self._generation.release()
+            if legacy_lock:
+                self._generation.release()
         try:
             if reply["model"] != self.model or reply["done"] is not True:
                 raise ValueError()

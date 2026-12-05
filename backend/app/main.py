@@ -83,7 +83,8 @@ async def _lifespan(app: FastAPI):
     event("application_start", mode="demo" if settings.citewise_demo_mode else "live")
     event("configuration_validation", outcome="ok")
     app.state.ollama_admission = (
-        OllamaAdmission(settings.ollama_shared_minute_requests, admin_only=settings.ollama_pilot_admin_only)
+        OllamaAdmission(settings.ollama_shared_minute_requests, admin_only=settings.ollama_pilot_admin_only,
+                        owner_requests=settings.ollama_owner_minute_requests)
         if settings.ollama_shared_minute_requests else None
     )
     disconnected_studio = None

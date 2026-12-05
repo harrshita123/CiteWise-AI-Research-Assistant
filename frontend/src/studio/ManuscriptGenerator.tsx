@@ -14,7 +14,8 @@ const DRAFTING = new Set(["section", "literature", "keywords", "search_methods",
 const RETRYABLE_STOP = new Set(["budget_exhausted", "provider_request_exceeds_budget", "provider_accounting_unavailable", "research_context_changed"]);
 
 export const friendlyReasons: Record<string, string> = {
-  ollama_unreachable: "CiteWise could not reach the local AI model. Start Ollama, then resume.",
+  ollama_capacity: "Waiting for the shared AI device or your account's request limit. Your completed work is saved.",
+  ollama_unreachable: "The private AI device is temporarily disconnected. Your completed work is saved.",
   ollama_timeout: "The local AI model took too long on one section. Resume to continue from that section.",
   ollama_queue_timeout: "The local AI model was busy. Resume to continue.",
   ollama_model_not_installed: "The local AI model is not installed.",
@@ -39,6 +40,7 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
   if (run.status === "completed") return "Ready for review";
   if (run.status === "failed") return "Generation paused";
   if (run.status === "cancelled") return "Generation cancelled";
+  if (run.status === "pending" && run.reason === "ollama_capacity") return "Waiting for the AI device";
   const role = run.stages[run.cursor];
   if (run.task === "section_action") {
     const section = project.sections.find(item => item.id === run.section_id);
@@ -225,7 +227,7 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
         <label>Writing style or focus<input maxLength={300} value={style} placeholder="For example, formal and accessible to clinicians"
           onChange={event => setStyle(event.target.value)} /></label>
       </div>
-      {capabilities?.model_provider && <small>Writing model: {capabilities.model_provider === "Ollama" ? "Local AI on this computer" : capabilities.model_provider}</small>}
+      {capabilities?.model_provider && <small>Writing model: {capabilities.model_provider === "Ollama" ? "Ollama on a private device" : capabilities.model_provider}</small>}
     </details>
   </section>;
 }

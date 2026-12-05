@@ -14,7 +14,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 from urllib.parse import urlparse
-from requests.exceptions import HTTPError, Timeout as RequestTimeout
+from requests.exceptions import ConnectionError as RequestConnectionError, HTTPError, Timeout as RequestTimeout
 from pydantic import BaseModel, Field
 import pymupdf
 from pymongo.errors import PyMongoError
@@ -104,6 +104,7 @@ _RATE_LIMIT_MESSAGES = {
     "research_dispatch_cap": "This question reached its model request limit. Try a narrower question.",
     "hosted_deepseek": "The AI provider is busy. Please try again later.",
     "hosted_budget_exhausted": hosted_failure_message("provider_budget_exhausted"),
+    "ollama_capacity": "The private AI device is busy or your account reached its request limit. Try again shortly.",
 }
 
 
@@ -431,6 +432,10 @@ def _check_pilot_access(provider):
             provider.admission.check_access()
         except OllamaPilotDenied:
             raise HTTPException(403, "Model-assisted research is limited to pilot administrators.") from None
+
+
+def _shared_ollama(provider) -> bool:
+    return isinstance(provider, OllamaAnswerProvider) and bool(provider.admission and provider.admission.owner_requests)
 
 
 def _recommendation_service(request: Request, *, local_only: bool = False) -> QuestionRecommendationService:
@@ -1464,6 +1469,7 @@ async def research_capabilities(
         return {"answer_generation": False, "retry_after_seconds": 0}
     available = getattr(provider, "available", None)
     return {"answer_generation": await run_in_threadpool(available) if available else True,
+            **({"private_device_inference": True} if _shared_ollama(provider) else {}),
             "retry_after_seconds": _cooldown_seconds(request, provider)
             if isinstance(provider, OpenRouterAnswerProvider) else 0}
 
@@ -1688,6 +1694,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
     demo_mode = getattr(request.app.state, "demo_mode", False)
     provider: AnswerProvider | None = getattr(request.app.state, "answer_provider", None)
     _check_pilot_access(provider)
+    if _shared_ollama(provider) and "allow_external" not in payload.model_fields_set:
+        payload = payload.model_copy(update={"allow_external": False})
     begin_research(simulated=demo_mode)
     quality = None if demo_mode or request.scope.get("citewise_evaluation") else AnswerQuality()
     conversations: ConversationRepository = request.app.state.conversation_repository
@@ -1918,6 +1926,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         if isinstance(exc, OllamaPilotDenied):
             return with_retrieved_passages(403, "ollama_pilot_admin_only",
                 "Model-assisted answers are limited to pilot administrators.")
+        if _shared_ollama(provider) and isinstance(exc, (RequestConnectionError, RequestTimeout)):
+            return with_retrieved_passages(503, "provider_unavailable",
+                "The private AI device could not respond. Try again shortly or use the retrieved passages below.")
         call = runs[-1] if runs else {}
         attribution = model_log_fields(call) if call else {"task": stage}
         event("research_provider_failure", **attribution, status=502, failed_stage=stage,
@@ -2081,6 +2092,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             return await save_result(no_web_answer(explanation))
         query = (_external_query(question_for_retrieval, assessment.missing_information)
                  if assessment.level == "partial" else question_for_retrieval)
+        if _shared_ollama(provider):
+            # Send only the typed question to external search, not retrieved PDF text or prior claims.
+            query = payload.question.strip()
         async def search_once(search_query: str) -> list[ExternalEvidence]:
             search_trace.duplicate_requests += int(search_query in search_trace.queries)
             search_trace.queries.append(search_query)
@@ -2135,7 +2149,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     search_failure_reason = "External search is rate limited or its quota is exhausted. Try again later."
                 elif status_code >= 500:
                     search_failure_reason = "External search provider is unavailable. Try again later."
-        if not external and not search_failed and isinstance(external_search, TavilyExternalSearch):
+        if not external and not search_failed and isinstance(external_search, TavilyExternalSearch) and not _shared_ollama(provider):
             fallback = _fallback_query(question_for_retrieval, assessment.missing_information, query)
             if fallback and fallback not in search_trace.queries:
                 search_trace.fallback_searches += 1
@@ -2208,7 +2222,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     quality=quality, pdf_provenance={key: provenance for key in pdf_ids})
                 verification["claim_count"] = len(claim_reviews)
         except Exception as exc:
-            if _ollama_pilot(provider):
+            if _ollama_pilot(provider) or _shared_ollama(provider):
                 return await save_result(no_web_answer(
                     "External claims could not be verified. No unverified external claims are shown."))
             if isinstance(exc, AnswerRateLimitError):
@@ -2317,7 +2331,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 pdf_provenance={key: provenance for key in cited})
             verification["claim_count"] = len(claim_reviews)
     except AnswerRateLimitError as exc:
-        if _ollama_pilot(provider):
+        if _ollama_pilot(provider) or _shared_ollama(provider):
             raise rate_limited(exc, "The answer could not be verified within the current model limit.") from None
         headers = _rate_limit_headers(exc, provider) or {}
         if "Set-Cookie" in headers:
@@ -2326,7 +2340,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             answer=answer.strip(), sources=[sources[item] for item in cited], assessment=assessment,
             verification_status="unavailable", retry_after_seconds=int(exc.retry_after or 0)))
     except Exception:
-        if _ollama_pilot(provider):
+        if _ollama_pilot(provider) or _shared_ollama(provider):
             return await save_result(AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
                 answer="The retrieved passages could not be verified as answering this question.",
                 sources=[sources[item] for item in cited], assessment=assessment))

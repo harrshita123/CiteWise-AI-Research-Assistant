@@ -75,6 +75,9 @@ export default function ResearchPage() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SavedMessage[]>([]);
   const [canAnswer, setCanAnswer] = useState(false);
+  const [privateDevice, setPrivateDevice] = useState(false);
+  const [automaticAiSuggestions, setAutomaticAiSuggestions] = useState(false);
+  const [allowExternal, setAllowExternal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
@@ -136,6 +139,7 @@ export default function ResearchPage() {
       void answerGenerationAvailable().then((capability) => {
         if (!active || version !== capabilityVersionRef.current) return;
         setCanAnswer(capability.available);
+        setPrivateDevice(Boolean(capability.privateDevice));
         const deadline = deadlineFromRetry(capability.retryAfterSeconds);
         setRetryUntil(deadline);
         setRetryRemaining(remainingSeconds(deadline));
@@ -227,7 +231,8 @@ export default function ResearchPage() {
     }
     let active = true;
     const version = ++recommendationVersionRef.current;
-    const remote = recommendationAttempt.remote && remoteSuggestionScope.current === suggestionScope && !demoMode;
+    const remote = !demoMode && (privateDevice && automaticAiSuggestions && !requestedConversation
+      || recommendationAttempt.remote && remoteSuggestionScope.current === suggestionScope);
     setRecommendations([]);
     setSuggestionRun(null);
     setRecommendationError(false);
@@ -270,7 +275,8 @@ export default function ResearchPage() {
     });
     return () => { active = false; suggestionRetryRef.current = false; };
   }, [loading, paperId, conversationId, suggestionScope, requestedConversation, suggestionMessageId,
-    suggestionQuestion, suggestionUnavailable, suggestionSupported, recommendationAttempt, demoMode]);
+    suggestionQuestion, suggestionUnavailable, suggestionSupported, recommendationAttempt, demoMode, privateDevice,
+    automaticAiSuggestions]);
 
   useEffect(() => {
     if (suggestionRun && !busy) {
@@ -339,7 +345,7 @@ export default function ResearchPage() {
     try {
       if (mode === "ask") {
         const answer = await askPaper(selectedPaperId, askedQuestion, selectedConversationId ?? undefined,
-          requestId, replyToMessageId);
+          requestId, replyToMessageId, privateDevice ? allowExternal : undefined);
         if (activeRequestRef.current !== requestId || contextVersionRef.current !== contextVersion) return;
         if (!matchesAnswerRequest(answer, { requestId, paperId: selectedPaperId,
           question: askedQuestion, conversationId: selectedConversationId, contextVersion },
@@ -493,6 +499,7 @@ export default function ResearchPage() {
           <p className="research-intro">{demoMode
             ? "Try a sample question on the PLOS ONE paper, or find passages in a PDF you upload."
             : "Get a concise answer, then open its supporting passage when you need to verify it."}</p></div>
+        {privateDevice && <p className="research-intro">AI processes your questions and relevant PDF excerpts on a connected private device operated by CiteWise.</p>}
       </header>
       <div className="research-grid">
         <div className="research-content">
@@ -554,7 +561,9 @@ export default function ResearchPage() {
           </section>}
           {pendingQuestion && <div className="research-pending" role="status">
             <div className="research-message-question"><span>You</span><p>{pendingQuestion}</p></div>
-            <p className="research-pending-status">Checking your paper and, if needed, external sources…</p>
+            <p className="research-pending-status">{privateDevice
+              ? "Checking evidence. Your answer may wait for the shared AI device."
+              : "Checking your paper and, if needed, external sources…"}</p>
           </div>}
           {failedQuestion && !pendingQuestion && <div className="research-pending">
             <div className="research-message-question"><span>You</span><p>{failedQuestion.text}</p></div>
@@ -592,6 +601,8 @@ export default function ResearchPage() {
           </div>
           {paperId && !busy && !failedQuestion && suggestionView !== "hidden" && <section className="question-recommendations" aria-live="polite">
             <div><h2>{demoMode ? "Suggested research questions" : recommendationLabel}</h2>{recommendationsLoading && <span>Finding useful questions…</span>}</div>
+            {privateDevice && <label><input type="checkbox" checked={automaticAiSuggestions}
+              onChange={(event) => setAutomaticAiSuggestions(event.target.checked)} /> Automatically suggest questions using excerpts from the selected PDF</label>}
             {demoMode && !demoSample && recommendations.length > 0 &&
               <small>Choose a question to find supporting passages in this PDF.</small>}
             {suggestionView === "empty" && <small role="status">There isn’t enough usable PDF evidence for a grounded suggestion. You can still enter a question.</small>}
@@ -619,6 +630,7 @@ export default function ResearchPage() {
           </section>}
           {!demoMode && <ComparePapers papers={papers} currentPaperId={paperId} />}
           <form className="research-form research-composer" aria-label="Ask your paper" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void submit(submitMode); }}>
+            {privateDevice && <label><input type="checkbox" checked={allowExternal} onChange={(event) => setAllowExternal(event.target.checked)} disabled={busy} /> Allow external search. Tavily receives your question.</label>}
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}
             <div className="research-paper-tools">

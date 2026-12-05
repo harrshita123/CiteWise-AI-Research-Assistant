@@ -8,6 +8,7 @@ import StudioProjectList, { projectTitle } from "../studio/StudioProjectList";
 import StudioReview from "../studio/StudioReview";
 import { sameSource } from "../studio/academicDiscovery";
 import { useProjectSync } from "../studio/useProjectSync";
+import { answerGenerationAvailable } from "../services/researchApi";
 import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
 import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
   suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
@@ -20,6 +21,14 @@ export default function ResearchStudioPage() {
 }
 
 function StudioWorkspace({ ownerId }: { ownerId: string }) {
+  const [privateDevice, setPrivateDevice] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void answerGenerationAvailable().then((capability) => {
+      if (active) setPrivateDevice(Boolean(capability.privateDevice));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [query, setQuery] = useSearchParams();
   const [operation] = useState(() => crypto.randomUUID());
   const key = storageKey(ownerId);
@@ -127,6 +136,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       {project && <Link to="/studio">← Research Studio</Link>}
       <h1 ref={heading} tabIndex={-1}>{project ? project.title || (stage !== "Understand" ? projectTitle(project) : project.mode === "new" ? "Start New Research" : "Build on Existing Research") : "Research Studio"}</h1>
       {!project && <p>Bring an idea or a reference paper. Find sources and build your manuscript in one place.</p>}
+      {privateDevice && <p>AI writing and verification process relevant project text and source excerpts on a connected private device operated by CiteWise.</p>}
     </header>
     {initial.error && <p role="alert" className="studio-note">{initial.error}</p>}
     {saveError && <div role="alert" className="studio-note">{saveError} <button className="studio-button secondary" type="button" onClick={() => setSaveAttempt(value => value + 1)}>Retry save</button></div>}

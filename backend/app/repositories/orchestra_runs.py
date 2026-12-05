@@ -1,5 +1,6 @@
 """Owner-scoped, fenced manuscript job storage."""
 from datetime import datetime, timedelta, timezone
+from asyncio import Lock
 
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
@@ -17,6 +18,15 @@ def now():
 class OrchestraRunRepository:
     def __init__(self, collection):
         self.collection = collection
+        self.admission_lock = Lock()
+
+    async def has_active_model_run(self, owner=None):
+        query = {"status": {"$in": ACTIVE}, "requires_model": True}
+        if owner is not None:
+            query["owner"] = owner
+        if owner:
+            return bool(await self.collection.find_one(query, {"_id": 1}))
+        return await self.collection.count_documents(query, limit=12) >= 12
 
     async def ensure_indexes(self):
         await self.collection.create_index([("owner", 1), ("project", 1), ("created", -1)])
@@ -39,7 +49,7 @@ class OrchestraRunRepository:
     def fence(job):
         return {"_id": job["_id"], "status": "running", "lease": job["lease"], "cursor": job["cursor"]}
 
-    async def claim(self, lease, model_available):
+    async def claim(self, lease, model_available, *, fair=False):
         expired = now()
         await self.collection.update_many({"status": "running", "lease_until": {"$lt": expired}},
             {"$set": {"status": "failed", "reason": "worker_interrupted", "updated": expired},
@@ -47,8 +57,9 @@ class OrchestraRunRepository:
         query = {"status": "pending", "$or": [{"ready_at": {"$exists": False}}, {"ready_at": {"$lte": expired}}]}
         if not model_available:
             query["requires_model"] = False
+        order = [("updated", 1), ("created", 1)] if fair else [("created", 1)]
         return await self.collection.find_one_and_update(query, {"$set": {"status": "running", "lease": lease,
-            "lease_until": expired + LEASE, "updated": expired}}, sort=[("created", 1)], return_document=ReturnDocument.AFTER)
+            "lease_until": expired + LEASE, "updated": expired}}, sort=order, return_document=ReturnDocument.AFTER)
 
     async def reserve(self, job, token_reservation):
         query = self.fence(job)
@@ -59,6 +70,11 @@ class OrchestraRunRepository:
             "$set": {"updated": now()},
         })
         return bool(result.matched_count)
+
+    async def release_undispatched(self, job, token_reservation):
+        await self.collection.update_one(self.fence(job), {
+            "$inc": {"dispatches": -1, "reserved_tokens": -token_reservation},
+        })
 
     async def finish_step(self, job, artifact, final_status="awaiting_review"):
         complete = job["cursor"] + 1 == len(job["stages"])

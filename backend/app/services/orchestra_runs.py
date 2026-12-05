@@ -15,7 +15,7 @@ from ..providers.hosted_routes import studio_profile, studio_route_role, studio_
 from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATION
 from ..repositories.orchestra_runs import now
 from ..telemetry import event, request_id
-from ..providers.ollama_admission import OllamaAdmission, ollama_pilot_admin
+from ..providers.ollama_admission import OllamaAdmission, ollama_owner, ollama_pilot_admin
 from .claim_verification import Claim, certainty_overstated, has_proposition_overlap, overgeneralized, quote_matches_pdf_page, quoted_terms_supported, review_claims
 from .section_evidence import ledger, section_findings, sentence_target_for, writing_plan
 from .assertion_checks import assertion_issues, assertion_parts, capped_status, merged_status, strip_author_year
@@ -422,14 +422,19 @@ async def execute_step(app, job):
     action = step.get("action")
     correlation = request_id.set(job.get("request_id"))
     pilot = None
+    owner_token = None
     try:
         admission = getattr(agents.transport, "admission", None)
-        if isinstance(admission, OllamaAdmission) and admission.admin_only and job.get("requires_model"):
+        if isinstance(admission, OllamaAdmission) and (admission.admin_only or admission.owner_requests) and job.get("requires_model"):
             owner = await app.state.user_repository.find_by_id(job["owner"])
-            if not owner or owner.get("role") != "admin":
+            if not owner:
+                await store.fail(job, "research_context_changed")
+                return
+            if admission.admin_only and owner.get("role") != "admin":
                 await store.defer(job, "ollama_pilot_admin_only", now() + timedelta(minutes=5))
                 return
-            pilot = ollama_pilot_admin.set(True)
+            pilot = ollama_pilot_admin.set(owner.get("role") == "admin")
+            owner_token = ollama_owner.set(job["owner"])
         event("orchestra_stage", component="RESEARCH ORCHESTRATOR", operation_id=operation, project_id=job["project"],
               run_id=operation, agent=role, outcome="started", retry_count=job["retry_count"])
         saved = await app.state.studio_repository.find(job["owner"], job["project"])
@@ -806,6 +811,8 @@ async def execute_step(app, job):
               project_id=job["project"], agent=role, outcome="failed", reason="stage_unavailable",
               duration_ms=round((monotonic() - began) * 1000, 2))
     finally:
+        if owner_token is not None:
+            ollama_owner.reset(owner_token)
         if pilot is not None:
             ollama_pilot_admin.reset(pilot)
         request_id.reset(correlation)
@@ -1506,9 +1513,10 @@ async def _dispatch(store, job, agents, role, payload):
             return found
 
     attempt = None
+    reserved = 0
 
     async def admit(model, wire_payload):
-        nonlocal attempt
+        nonlocal attempt, reserved
         output_tokens = OUTPUT_RESERVATION
         input_tokens = len(json.dumps(wire_payload, ensure_ascii=False).encode()) + 64
         if isinstance(getattr(agents.transport, "budget_version", None), str):
@@ -1520,6 +1528,7 @@ async def _dispatch(store, job, agents, role, payload):
         if not await store.reserve(job, input_tokens + output_tokens):
             active = await store.find(job["owner"], job["project"], job["_id"])
             raise WritingProviderError("budget_exhausted" if active and active["status"] == "running" else "run_cancelled")
+        reserved = input_tokens + output_tokens
         event("orchestra_admission", operation_id=job["_id"], agent=role, model=model, outcome="reserved",
               reserved_tokens=input_tokens + output_tokens)
 
@@ -1531,6 +1540,10 @@ async def _dispatch(store, job, agents, role, payload):
             agents.cache_write = (key, result)
         return result
     except WritingProviderError as exc:
+        admission = getattr(agents.transport, "admission", None)
+        if (reserved and isinstance(admission, OllamaAdmission) and admission.owner_requests
+                and agents.usage.get("dispatch_count") == 0):
+            await store.release_undispatched(job, reserved)
         if exc.category in RETRY_LATER:
             retry = provider_retry_at(agents, job)
         elif exc.category in {"provider_credentials", "provider_model_unavailable"}:
@@ -1547,7 +1560,9 @@ async def _dispatch(store, job, agents, role, payload):
 async def run_worker(app):
     while True:
         try:
-            job = await app.state.orchestra_runs.claim(uuid4().hex, studio_model_available(app.state))
+            admission = getattr(app.state, "ollama_admission", None)
+            job = await app.state.orchestra_runs.claim(uuid4().hex, studio_model_available(app.state),
+                fair=bool(admission and admission.owner_requests))
             if job:
                 await execute_step(app, job)
                 await asyncio.sleep(0)
