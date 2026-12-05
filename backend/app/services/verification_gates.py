@@ -142,3 +142,10 @@ def answer_report(*, status, answer, claims, sources, external, question, unavai
     else:
         state = "INSUFFICIENT_EVIDENCE"
     return state, report.dump()
+
+
+def answer_claims_verified(checks) -> bool:
+    """Verify the stated claims independently from the missing parts of the requested answer."""
+    report = VerificationReport("answer", checks)
+    numbers = report.checks.get("AH5", {}).get("status")
+    return report.passes("AH1", "AH3", "AH4", "AH6", "AH7") and numbers in {"PASS", "NOT_APPLICABLE"}

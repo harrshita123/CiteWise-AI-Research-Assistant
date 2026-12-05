@@ -191,6 +191,76 @@ class Conversations:
 
 
 class ResearchTests(unittest.TestCase):
+    def test_restricted_qa_denies_non_admin_and_hides_failed_verification_draft(self):
+        from app.providers.ollama_admission import OllamaAdmission, ollama_pilot_admin
+        from app.providers.ollama_answers import OllamaAnswerProvider
+
+        provider = OllamaAnswerProvider("http://127.0.0.1:11435", "qwen3:4b-instruct",
+                                         admission=OllamaAdmission(6, admin_only=True))
+        self.client.app.state.answer_provider = provider
+        body = {"paper_id": "paper-1", "question": "What is the Alpha result?", "limit": 1,
+                "allow_external": False}
+        with patch.object(provider, "_post_local") as send:
+            self.assertEqual(self.client.post("/api/v1/research/ask", json=body).status_code, 403)
+            self.assertEqual(self.client.get("/api/v1/research/papers/paper-1/recommendations").status_code, 403)
+            send.assert_not_called()
+        source = self.client.post("/api/v1/research/search", json=body).json()["passages"][0]
+        source_id = f"c{source['chunk_index']}-{source['content_hash'][:12]}"
+
+        async def pilot_admin():
+            token = ollama_pilot_admin.set(True)
+            try:
+                yield UserResponse(id="alice", email="alice@example.com", role="admin")
+            finally:
+                ollama_pilot_admin.reset(token)
+
+        self.client.app.dependency_overrides[get_current_user] = pilot_admin
+        from app.routers.research import EvidenceReview
+        with patch.object(provider, "assess", return_value=EvidenceAssessment(
+                "sufficient", [source_id], "", [EvidenceQuote(source_id, source["text"])])), patch.object(
+                provider, "generate", return_value=GeneratedAnswer("An unsupported draft with 900 results.", [source_id])), patch.object(
+                provider, "verify_claims", side_effect=RuntimeError("tunnel unavailable")) as verify, patch(
+                "app.routers.research._validate_assessment",
+                return_value=EvidenceReview(level="sufficient", chunk_ids=[source_id])):
+            response = self.client.post("/api/v1/research/ask", json=body)
+        verify.assert_called_once()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "insufficient_evidence")
+        self.assertEqual(response.json()["verification_status"], "not_verified")
+        self.assertNotIn("900", response.json()["answer"])
+
+    def test_complete_support_for_partial_answer_does_not_make_question_complete(self):
+        from types import SimpleNamespace
+        from app.routers.research import ClaimQuoteResponse, ClaimReviewResponse
+        from app.services.verification_gates import answer_claims_verified, answer_report
+        source = SimpleNamespace(id="c1-2")
+        claim = ClaimReviewResponse(text="The study enrolled 15 adults.", section="pdf", status="supported",
+                                    supporting=[ClaimQuoteResponse(source_id=source.id, quote="enrolled 15 adults")],
+                                    opposing=[])
+        kwargs = dict(status="partially_supported", answer=claim.text, sources=[source], external=[],
+                      question="How many adults enrolled and how long did the study last?", unavailable=False)
+        state, checks = answer_report(claims=[claim], **kwargs)
+        self.assertEqual(state, "PARTIALLY_SUPPORTED")
+        self.assertTrue(answer_claims_verified(checks))
+        unsupported = claim.model_copy(update={"status": "unsupported", "supporting": []})
+        _, checks = answer_report(claims=[claim, unsupported], **kwargs)
+        self.assertFalse(answer_claims_verified(checks))
+
+    def test_each_one_follow_up_keeps_verified_details_only(self):
+        from app.routers.research import _question_with_context
+
+        previous = {"question": "What training methods did the authors use?", "claims": [
+            {"text": "The paper describes two training methods.", "section": "pdf",
+             "status": "supported", "supporting": [{"source_id": "c1-2"}]},
+            {"text": "The methods had identical performance.", "section": "pdf",
+             "status": "contradicted", "supporting": [{"source_id": "c1-3"}]},
+        ]}
+        context = _question_with_context("What did each one use?", {"messages": [previous]})
+        self.assertIn(previous["question"], context)
+        self.assertIn(previous["claims"][0]["text"], context)
+        self.assertNotIn(previous["claims"][1]["text"], context)
+        self.assertTrue(context.endswith("Follow-up question: What did each one use?"))
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -3023,6 +3093,21 @@ class ResearchTests(unittest.TestCase):
 
 
 class MultiPaperQuestionTests(unittest.TestCase):
+    def test_named_comparison_focuses_retrieval_per_paper(self):
+        from app.routers.research import _study_compare_parts
+
+        question = "Contrast what Lewis and colleagues compared with what Vaswani and colleagues reported on translation."
+        names = ["Lewis", "Vaswani"]
+        first, parts = _study_compare_parts(question, names, 0)
+        second, _ = _study_compare_parts(question, names, 1)
+        self.assertIn("Lewis", first)
+        self.assertNotIn("translation", first)
+        self.assertIn("Vaswani", second)
+        self.assertNotIn("Lewis", second)
+        self.assertEqual(parts, [])
+        self.assertEqual(_study_compare_parts("How did both studies differ?", names, 0),
+                         ("How did both studies differ?", []))
+
     """Contract tests for one question across several papers (mocked provider, no model calls)."""
 
     class TwoPapers:

@@ -29,6 +29,7 @@ from ..providers.answers import (AnswerProvider, AnswerRateLimitError, Evidence,
 from ..providers.hosted_deepseek import DeepSeekError, hosted_failure_message
 from ..providers.hosted_routes import hosted_task
 from ..providers.ollama_admission import OllamaPilotDenied
+from ..providers.ollama_answers import OllamaAnswerProvider
 from ..providers.openrouter_answers import (
     NoEligibleEndpointError, OpenRouterAnswerProvider, ResearchDispatchBudget, model_log_fields, model_runs,
     openrouter_cache_scope, openrouter_request_id, openrouter_trace, research_dispatch_budget,
@@ -47,7 +48,7 @@ from ..services.demo_research import (
 )
 from ..services.research_subjects import requested_subjects, subject_spans
 from ..services.claim_verification import split_claims, review_claims, present_claims
-from ..services.verification_gates import answer_report, ready_for_research
+from ..services.verification_gates import answer_claims_verified, answer_report, ready_for_research
 from ..telemetry import begin_research, event, request_id, stage
 from ..services.answer_quality import AnswerQuality
 from ..services.question_recommendations import QuestionRecommendationService, RecommendationIndexMissing, RecommendedQuestion
@@ -420,10 +421,24 @@ def _recommendation_response(paper_id: str, items: list[RecommendedQuestion]) ->
     ])
 
 
+def _ollama_pilot(provider) -> bool:
+    return isinstance(provider, OllamaAnswerProvider) and provider.restricted_pilot
+
+
+def _check_pilot_access(provider):
+    if _ollama_pilot(provider):
+        try:
+            provider.admission.check_access()
+        except OllamaPilotDenied:
+            raise HTTPException(403, "Model-assisted research is limited to pilot administrators.") from None
+
+
 def _recommendation_service(request: Request, *, local_only: bool = False) -> QuestionRecommendationService:
     ingestion: IngestionService = request.app.state.ingestion_service
-    return QuestionRecommendationService(ingestion.vectors, ingestion.embeddings.embed,
-                                         getattr(request.app.state, "answer_provider", None), local_only=local_only,
+    provider = getattr(request.app.state, "answer_provider", None)
+    if not local_only:
+        _check_pilot_access(provider)
+    return QuestionRecommendationService(ingestion.vectors, ingestion.embeddings.embed, provider, local_only=local_only,
                                          load_original=getattr(ingestion, "recommendation_pages", None))
 
 
@@ -582,7 +597,8 @@ async def _verified_sections(provider: AnswerProvider, question: str, pdf_text: 
                              pdf_sources: dict[str, AnswerSource],
                              external_sources: dict[str, ExternalEvidence],
                              request_id: str | None = None,
-                             raise_unavailable: bool = False, quality: AnswerQuality | None = None
+                             raise_unavailable: bool = False, quality: AnswerQuality | None = None,
+                             pdf_provenance: dict[str, dict[str, str]] | None = None,
                              ) -> tuple[str, str, list[ClaimReviewResponse]]:
     claims = split_claims(pdf_text, external_text)
     if quality is not None:
@@ -602,7 +618,8 @@ async def _verified_sections(provider: AnswerProvider, question: str, pdf_text: 
                 for cited in item.cited_ids))
             if not item.cited_ids:
                 item.cited_ids.extend(ids)
-    evidence = ([Evidence(item.id, item.text, {"origin": "pdf"}) for item in pdf_sources.values()] +
+    evidence = ([Evidence(item.id, item.text, {"origin": "pdf", **(pdf_provenance or {}).get(item.id, {})})
+                 for item in pdf_sources.values()] +
                 [Evidence(item.id, item.content, item.provenance()) for item in external_sources.values()])
     verifier = getattr(provider, "verify_claims", None)
     if verifier is None:
@@ -949,7 +966,7 @@ async def retry_message_verification(conversation_id: str, message_id: str, requ
             external=[item for key, item in external.items() if key in used],
             question=message.get("resolved_question") or message["question"], unavailable=False)
         fields.update(answer_state=state, verification_checks=checks,
-                      verification_status="verified" if state == "VERIFIED" else "not_verified")
+                      verification_status="verified" if answer_claims_verified(checks) else "not_verified")
         previous_evaluations = message.get("quality_evaluations") or []
         fields["quality_evaluations"] = [*previous_evaluations, quality.evaluate(
             message.get("resolved_question") or message["question"], fields,
@@ -1387,7 +1404,8 @@ def _question_with_context(question: str, conversation: dict | None,
     vague_why_use = bool(re.match(r"^why\s+(?:(?:do|did)\s+)?(?:we|you)\s+(?:use|need)\s*\??$",
                                   question.strip(), re.I))
     refers_back = bool(vague_why_use
-                       or re.search(r"\b(it|its|they|them|their|this|that|those)\b", question, re.I)
+                       or re.search(r"\b(?:it|its|they|them|their|this|that|those|former|latter|"
+                                    r"each one|which one|the first|the second)\b", question, re.I)
                        or re.match(r"^(and|what about|how about)\b", question, re.I))
     if (not vague_why_use and not re.match(r"^(and|what about|how about)\b", question, re.I)
             and (requested_subjects(question)
@@ -1411,11 +1429,10 @@ def _question_with_context(question: str, conversation: dict | None,
     # A short follow-up can refer to a subject introduced in the verified
     # answer, even when that subject was absent from the earlier question.
     prior_claims = previous_message.get("claims") or []
-    prior_pdf_claim = next((item.get("text", "") for item in prior_claims
-                            if item.get("section") == "pdf"
-                            and item.get("status") in ("supported", "contradicted")
-                            and item.get("supporting") and isinstance(item.get("text"), str)), "")
-    answer_context = f"\nPrevious verified PDF claim: {prior_pdf_claim[:160]}" if prior_pdf_claim else ""
+    prior_pdf_text = list(dict.fromkeys(item["text"] for item in prior_claims
+                          if item.get("section") == "pdf" and item.get("status") == "supported"
+                          and item.get("supporting") and isinstance(item.get("text"), str)))
+    answer_context = "".join(f"\nPrevious verified PDF claim: {text[:160]}" for text in prior_pdf_text[:2])
     return f"Previous question: {previous[:100]}{answer_context}\nFollow-up question: {question}"
 
 
@@ -1669,6 +1686,8 @@ async def ask_paper(
 async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                      user: UserResponse, resources: AsyncExitStack):
     demo_mode = getattr(request.app.state, "demo_mode", False)
+    provider: AnswerProvider | None = getattr(request.app.state, "answer_provider", None)
+    _check_pilot_access(provider)
     begin_research(simulated=demo_mode)
     quality = None if demo_mode or request.scope.get("citewise_evaluation") else AnswerQuality()
     conversations: ConversationRepository = request.app.state.conversation_repository
@@ -1713,7 +1732,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             if state != "VERIFIED":
                 citation_check["outcome"] = "inconclusive"
         result.answer_state = state
-        result.verification_status = "unavailable" if retryable_draft else "verified" if state == "VERIFIED" and not demo_mode else "not_verified"
+        claims_verified = not demo_mode and answer_claims_verified(checks)
+        result.verification_status = "unavailable" if retryable_draft else "verified" if claims_verified else "not_verified"
         message = SavedMessage(
             id=uuid4().hex, question=payload.question.strip(), resolved_question=question_for_retrieval,
             status=result.status,
@@ -1736,7 +1756,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                                                           paper_record.get("filename") if paper_record else None)
                 result.conversation_id = conversation["_id"]
         result.message_id = message["id"]
-        if (answer_cache_key is not None and result.verification_status == "verified"
+        if (answer_cache_key is not None and state == "VERIFIED" and result.verification_status == "verified"
                 and result.status == "answered" and result.sources and not result.external_sources
                 and not search_trace.tavily_calls and not search_trace.tavily_cache_hits
                 and not search_trace.answer_cache_hit):
@@ -1811,7 +1831,6 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             raise HTTPException(404, "Paper not found.")
         if not ready_for_research(paper_record):
             raise HTTPException(409, "Wait until this paper is ready.")
-    provider: AnswerProvider | None = getattr(request.app.state, "answer_provider", None)
     if isinstance(provider, OpenRouterAnswerProvider):
         research_dispatch_budget.set(ResearchDispatchBudget(provider.research_dispatch_limit))
     version = (paper_record.get("file_hash"), paper_record.get("updated_at"),
@@ -2186,9 +2205,12 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     provider, question_for_retrieval, pdf_text if assessment.level == "partial" else "",
                     external_text, pdf_ids, external_ids, sources, external_by_id,
                     request_id=payload.request_id, raise_unavailable=True,
-                    quality=quality)
+                    quality=quality, pdf_provenance={key: provenance for key in pdf_ids})
                 verification["claim_count"] = len(claim_reviews)
         except Exception as exc:
+            if _ollama_pilot(provider):
+                return await save_result(no_web_answer(
+                    "External claims could not be verified. No unverified external claims are shown."))
             if isinstance(exc, AnswerRateLimitError):
                 headers = _rate_limit_headers(exc, provider) or {}
                 if "Set-Cookie" in headers:
@@ -2291,9 +2313,12 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             checked_pdf, _, claim_reviews = await _verified_sections(
                 provider, question_for_retrieval, answer.strip(), "", cited, [],
                 sources if local_assessment else {item: sources[item] for item in cited},
-                {}, request_id=payload.request_id, raise_unavailable=True, quality=quality)
+                {}, request_id=payload.request_id, raise_unavailable=True, quality=quality,
+                pdf_provenance={key: provenance for key in cited})
             verification["claim_count"] = len(claim_reviews)
     except AnswerRateLimitError as exc:
+        if _ollama_pilot(provider):
+            raise rate_limited(exc, "The answer could not be verified within the current model limit.") from None
         headers = _rate_limit_headers(exc, provider) or {}
         if "Set-Cookie" in headers:
             response.headers.append("Set-Cookie", headers["Set-Cookie"])
@@ -2301,6 +2326,10 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             answer=answer.strip(), sources=[sources[item] for item in cited], assessment=assessment,
             verification_status="unavailable", retry_after_seconds=int(exc.retry_after or 0)))
     except Exception:
+        if _ollama_pilot(provider):
+            return await save_result(AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
+                answer="The retrieved passages could not be verified as answering this question.",
+                sources=[sources[item] for item in cited], assessment=assessment))
         return await save_result(AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
             answer=answer.strip(), sources=[sources[item] for item in cited], assessment=assessment,
             verification_status="unavailable"))
@@ -2422,8 +2451,11 @@ def _compare_instruction(question: str, labels: list[str]) -> str:
     return (f"{question.strip()}\n\nAnswer across these studies: {'; '.join(labels)}. Each passage begins with the study it "
             "comes from; attribute a fact only to the study named at the start of its passage. Name the study in every "
             "statement and cite only that study's passages. Report each study's own methods, population and numbers; do not add, average "
-            "or combine results across studies into a pooled estimate. When studies agree or differ, write one sentence that "
-            "names both and cites a passage from each. Do not write about what a study does not report; leave it out. "
+            "or combine results across studies into a pooled estimate. Do not assume the studies used the same task, "
+            "population, methods or outcomes. When the question asks what each study reported, provide independent "
+            "study-specific sentences. Contrast a common measure only if both studies report it and both citations are "
+            "available. Do not write about what a study does not report; leave it out. "
+            "Preserve the source's modal wording, such as can, may or must. Omit unrelated outcomes and setup details. "
             "Use at most two short sentences per study.")
 
 
@@ -2455,6 +2487,8 @@ async def _compare_passages(request, user, paper, paper_id, question, parts):
     question, within the same per-paper limit. Each passage keeps the text it was retrieved for as its focus."""
     chosen, seen = [], set()
     for focus in [*parts, question]:
+        if len(chosen) >= COMPARE_PASSAGES_PER_PAPER:
+            break
         wanted = 1 if focus is not question else COMPARE_PASSAGES_PER_PAPER
         found = await _retrieve(SearchRequest(paper_id=paper_id, question=focus, limit=COMPARE_PASSAGES_PER_PAPER),
                                 request, user, paper=paper)
@@ -2464,6 +2498,19 @@ async def _compare_passages(request, user, paper, paper_id, question, parts):
             chosen.append((chunk, focus))
             seen.add(chunk.chunk_index)
     return chosen
+
+
+def _study_compare_parts(question: str, names: list[str | None], index: int) -> tuple[str, list[str]]:
+    """In a named comparison, retrieve each paper's requested clause before considering the rest."""
+    clauses = [part.strip(" ,?") for part in re.split(
+        r"\s+(?:with|whereas|while|versus|vs\.?)\s+(?=(?:what|how|which|whether|when|where)\b)", question, flags=re.I)]
+    matches = [
+        [part for part in clauses if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", part, re.I)]
+        for name in names
+    ]
+    if len(clauses) > 1 and all(len(rows) == 1 for rows in matches) and len({rows[0] for rows in matches}) == len(names):
+        return matches[index][0], []
+    return question, _question_parts(question)
 
 
 def _without_absence_statements(text: str) -> tuple[str, int]:
@@ -2538,6 +2585,7 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
     if len(paper_ids) < 2:
         raise HTTPException(422, "Choose at least two different papers.")
     provider = getattr(request.app.state, "answer_provider", None)
+    _check_pilot_access(provider)
     if provider is None or not getattr(provider, "available", lambda: True)():
         raise HTTPException(503, "Research answers are unavailable right now.")
     repository: PaperRepository = request.app.state.paper_repository
@@ -2550,18 +2598,21 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
             raise HTTPException(409, "Wait until every selected paper is ready.")
         papers.append(paper)
     question = payload.question.strip()
-    parts = _question_parts(question)
     sources: dict[str, AnswerSource] = {}
     compact: dict[str, AnswerSource] = {}
     labels: dict[str, str] = {}
     rows = []
+    author_lists = [(paper.get("publication_identity") or {}).get("authors") or [] for paper in papers]
+    names = [authors[0].split()[-1] if authors and authors[0].strip() else None for authors in author_lists]
     for index, paper in enumerate(papers):
         identity = paper.get("publication_identity") or {}
         name = identity.get("title") or paper.get("filename") or "Untitled paper"
-        authors = identity.get("authors") or []
-        label = (f"{authors[0].split()[-1]} et al." if len(authors) > 1 else authors[0].split()[-1] if authors else name[:60])
+        authors = author_lists[index]
+        surname = names[index]
+        label = (f"{surname} et al." if surname and len(authors) > 1 else surname or name[:60])
         label += f" ({identity['year']})" if identity.get("year") else ""
-        chunks = await _compare_passages(request, user, paper, paper_ids[index], question, parts)
+        focus, parts = _study_compare_parts(question, names, index)
+        chunks = await _compare_passages(request, user, paper, paper_ids[index], focus, parts)
         for chunk, focus in chunks:
             source_id = f"c{index + 1}-{chunk.chunk_index}"  # PDF evidence IDs start with "c" (claim review rule)
             source = AnswerSource(id=source_id, highlight_text=_evidence_excerpt(focus, chunk.text),
@@ -2570,7 +2621,7 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
             compact[source_id] = source.model_copy(update={"text": _evidence_context(focus, chunk.text)})
             labels[source_id] = label
         rows.append({"paper_id": paper_ids[index], "label": label, "document_name": name, "passages": len(chunks),
-                     "name": authors[0].split()[-1] if authors else None})
+                     "name": surname})
     if not sources:
         return CompareResponse(question=question, status="insufficient_evidence", sources=[],
                                answer="No passages in the selected papers relate to this question.",
@@ -2597,7 +2648,9 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
             with stage("multi_paper_verification", announce=True):
                 _, _, claims = await _verified_sections(provider, question, drafted, "",
                                                         list(generated.evidence_ids or []), [], compact, {},
-                                                        payload.request_id, raise_unavailable=True)
+                                                        payload.request_id, raise_unavailable=True,
+                                                        pdf_provenance={key: {"study": label}
+                                                                        for key, label in labels.items()})
                 calls += 1
     except AnswerRateLimitError as exc:
         raise HTTPException(429, _rate_limit_detail(exc, "Research answers are temporarily rate limited."),

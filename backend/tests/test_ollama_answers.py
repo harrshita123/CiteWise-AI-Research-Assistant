@@ -3,10 +3,11 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from app.providers.answers import AnswerRateLimitError, Evidence
+from app.providers.answers import AnswerRateLimitError, Evidence, ExternalEvidence
 from app.providers.ollama_admission import OllamaAdmission
 from app.providers.ollama_answers import OllamaAnswerProvider
 from app.providers.ollama_studio import OllamaRESTTransport, OllamaStudioError
+from app.providers.openrouter_answers import OpenRouterAnswerProvider
 
 
 def ollama_reply(content, prompt=120, output=30, reason="stop"):
@@ -17,6 +18,36 @@ def ollama_reply(content, prompt=120, output=30, reason="stop"):
 
 
 class OllamaAnswerProviderTests(unittest.TestCase):
+    def test_numerical_verifier_distinguishes_attributed_methods_from_independent_confirmation(self):
+        provider = OllamaAnswerProvider("http://127.0.0.1:11435", "qwen3:4b-instruct")
+        evidence = [Evidence("c1", "The methods record 12 samples in each group.")]
+        with patch.object(OpenRouterAnswerProvider, "_complete", return_value={"claims": [], "requirements": []}) as send:
+            provider.verify_claims("How many samples did the authors record?", [], evidence)
+        prompt = send.call_args.args[2]
+        self.assertIn("primary methods or results passage", prompt)
+        self.assertIn("preserves the reported group, quantity and unit", prompt)
+        self.assertIn("independently confirmed or causal conclusion", prompt)
+
+    def test_external_generation_keeps_complete_individually_cited_claims(self):
+        from app.services.claim_verification import split_claims
+
+        provider = OllamaAnswerProvider("http://127.0.0.1:11435", "qwen3:4b-instruct")
+        result = {"pdf_claims": [], "external_claims": [
+            {"sentence": "The trial reported 66 minutes/week of additional activity.", "source_ids": ["ext1"]},
+            {"sentence": "The other measure was (95% CI", "source_ids": ["ext2"]},
+        ]}
+        sources = [ExternalEvidence("ext1", "Trial", "https://example.org/trial", "Trial excerpt"),
+                   ExternalEvidence("ext2", "Other", "https://example.org/other", "Other excerpt")]
+        with patch.object(provider, "_complete", return_value=result) as dispatch:
+            answer = provider.generate_with_external("How much activity?", [], sources, "No measurement in the PDF.")
+        self.assertEqual(answer.external_ids, ["ext1"])
+        self.assertEqual(len(claims := split_claims(answer.pdf_text, answer.external_text)), 1)
+        self.assertEqual(claims[0].cited_ids, ["ext1"])
+        self.assertIn("66 minutes/week", claims[0].text)
+        fields = dispatch.call_args.args[1]["properties"]
+        self.assertEqual(fields["pdf_claims"]["maxItems"], 0)
+        self.assertEqual(fields["external_claims"]["items"]["properties"]["source_ids"]["items"]["enum"], ["ext1", "ext2"])
+
     def test_only_a_loopback_server_is_accepted(self):
         with self.assertRaises(ValueError):
             OllamaAnswerProvider("http://10.0.0.5:11434", "local-qa")
