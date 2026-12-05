@@ -425,7 +425,7 @@ The token reduction appears in both current-engine runs. A writing-quality impro
 ### Verifier accuracy (false acceptance and false rejection)
 
 Every verifier decision in the v10 manuscript (52 accepted, 5 removed) was compared with the full cited passage.
-The reviewer was Claude, not a domain expert. Labels are in the session record.
+The reviewer was an AI system, with no domain-expert validation.
 
 | Verifier status | Reviewer: Supported | Reviewer: Partial | Reviewer: Unsupported |
 | --- | ---: | ---: | ---: |

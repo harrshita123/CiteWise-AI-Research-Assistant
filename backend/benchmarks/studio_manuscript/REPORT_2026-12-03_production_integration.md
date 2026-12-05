@@ -1,28 +1,28 @@
 # Production integration report, 3 December 2026
 
-Branch `integration/citewise-production` (worktree `/private/tmp/citewise-integration`), local only: nothing pushed,
+The integration branch was local during this report: nothing pushed,
 merged into `main`, or deployed. No paid provider was enabled and no billable call was made. Production data, the Vercel
-demo and Codex's checkout were not touched.
+demo were untouched.
 
 ## Checkpoints and commits
 
 | Ref | Commit | Content |
 | --- | --- | --- |
-| `checkpoint/claude-2026-12-03` | `db5bb9e` | Snapshot of Claude's uncommitted product work on `main` (130 files; no credentials, PDFs, databases or benchmark artifacts). `main`'s checkout and index are unchanged. |
-| `checkpoint/codex-2026-12-03` | `392411b` | Codex's `audit/product-readiness` (its checkout was clean) |
-| `integration/citewise-production` | `7d4d8a3` | Merge of Codex's branch onto Claude's checkpoint, conflicts and semantic fixes |
+| `local stabilization checkpoint` | `db5bb9e` | Snapshot of the stabilization branch's uncommitted product work on `main` (130 files; no credentials, PDFs, databases or benchmark artifacts). `main`'s checkout and index are unchanged. |
+| `local product-readiness checkpoint` | `392411b` | The integration branch's `audit/product-readiness` (its checkout was clean) |
+| `integration/citewise-production` | `7d4d8a3` | Merge of the integration branch onto the stabilization branch's checkpoint, conflicts and semantic fixes |
 | | `4240f09` | Hosted DeepSeek integration, trial runner, staging preflight, documentation, tests |
 | | (this report) | |
 
 ## Conflicts and semantic fixes
 
-- Textual (3): `providers/openrouter_answers.py` (kept Codex's `developer` field with Claude's provider label),
-  `pages/PapersPage.tsx` and `pages/ResearchPage.tsx` (union of imports; Codex's shared ready-paper loader feeds
-  Claude's multi-paper panel).
-- Semantic: Codex's sign-in throttle runs before Claude's revocable session is created (test added: a throttled
-  sign-in creates no session); Codex's auth audit now uses a session store and checks that sign-out revokes a copied
-  cookie; choosing a publication edition now notifies other views (Codex's ready-paper cache); `/compare` had no usage
-  scope, so every hosted multi-paper call would have been refused by Codex's adapter (fixed).
+- Textual (3): `providers/openrouter_answers.py` (kept the integration branch's `developer` field with the stabilization branch's provider label),
+  `pages/PapersPage.tsx` and `pages/ResearchPage.tsx` (union of imports; the integration branch's shared ready-paper loader feeds
+  the stabilization branch's multi-paper panel).
+- Semantic: the integration branch's sign-in throttle runs before the stabilization branch's revocable session is created (test added: a throttled
+  sign-in creates no session); the integration branch's auth audit now uses a session store and checks that sign-out revokes a copied
+  cookie; choosing a publication edition now notifies other views (the integration branch's ready-paper cache); `/compare` had no usage
+  scope, so every hosted multi-paper call would have been refused by the integration branch's adapter (fixed).
 
 ## Hosted DeepSeek integration (disabled by default)
 
@@ -45,7 +45,7 @@ demo and Codex's checkout were not touched.
 - Models confirmed on DeepSeek's official docs (3 Dec 2026): `deepseek-flash`, `deepseek-v4-pro`; peak prices match
   the configured example.
 
-Spending controls are Codex's, unchanged: transactional reservations, daily, monthly and per-lane budgets, per-minute
+Spending controls are the integration branch's, unchanged: transactional reservations, daily, monthly and per-lane budgets, per-minute
 request and token limits, concurrency, cooldowns, duplicate and operation guards, per-user (hashed) attempt records.
 
 ## Tests
@@ -53,8 +53,8 @@ request and token limits, concurrency, cooldowns, duplicate and operation guards
 | Suite | Result |
 | --- | --- |
 | Backend, full, scratch MongoDB | 841 tests OK (11 skipped: explicit live-model, Groq and real-Nature-PDF trials) |
-| Codex hosted adapter and ledger, replica-set MongoDB (`audit/run-phase4.sh`) | 16 OK + 172 regression OK |
-| Codex auth audit and hosted contract (`audit/test_auth.py`, `test_hosted_deepseek_contract.py`) | 13 OK |
+| Hosted adapter and ledger, replica-set MongoDB (`audit/run-phase4.sh`) | 16 OK + 172 regression OK |
+| Authentication audit and hosted contract (`audit/test_auth.py`, `test_hosted_deepseek_contract.py`) | 13 OK |
 | New `tests/test_hosted_integration.py` | 16 OK (part of the 841) |
 | Frontend | 85 pass; TypeScript clean; production build passes |
 | Live reopen check on the integration branch (4 written projects, refresh, Library, Research; restart; repeat) | 0 discovery, model, PDF, matrix, verification or suggestion work in both passes |

@@ -1,4 +1,4 @@
-{"note": "Expected answers were read from each paper by the reviewer (Claude) before the run. Judge citations against the cited page text.",
+{"note": "Expected answers were read from each paper by an AI reviewer before the run. Judge citations against the cited page text.",
  "papers": {"plos": "plos.pdf", "hta": "A pedometer-based walking intervention in 45- to 75-year-olds", "cochrane": "Workplace pedometer interventions",
             "steps": "The association between daily steps and health"},
  "questions": [

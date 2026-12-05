@@ -1,7 +1,7 @@
 {
  "set": "unseen_supported_2026-12-03",
- "role": "test: Supported statements from the sleep and urban manuscripts never sampled before; labelled by Claude (AI reviewer) before any 2026-12-03 rule was applied",
- "reviewer": "Claude (AI), not human-validated",
+ "role": "test: Supported statements from the sleep and urban manuscripts never sampled before; labelled by an AI reviewer before any 2026-12-03 rule was applied",
+ "reviewer": "AI reviewer, not human-validated",
  "items": [
   {
    "set": "sleep",

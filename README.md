@@ -1,78 +1,67 @@
 # CiteWise
 
-CiteWise is an academic PDF research assistant in development. The current repository includes authentication, an owner-scoped paper library, PDF processing, and locally stored embeddings. Its goal is to answer questions with verifiable links to the supporting PDF pages.
+CiteWise is an evidence-backed research workspace for reading academic PDFs, checking answers against source passages, and drafting manuscripts from approved references.
 
-## Repository layout
+## What you can do
 
-```text
-backend/
-  app/{providers,repositories,routers,services}/  API and processing code
-  scripts/                                Maintenance and evaluation tools
-  tests/                                  Backend tests
-frontend/
-  src/{components,pages,services}/       React UI and API clients
-  src/styles/                             Shared and page-specific CSS
-  public/                                 Static assets
-```
+- Manage an owner-scoped PDF library. Upload text-based PDFs, open originals, inspect extracted passages, and review publication records.
+- Ask questions about one PDF or compare selected papers. Open the cited passages, inspect claim-level evidence, and continue or reopen saved conversations.
+- Request question suggestions. When external research is allowed and Tavily is configured, CiteWise shows external results separately from evidence in the selected PDF.
+- Start a Research Studio project from a topic or use a reference paper as a structural guide. Review sources, compare the literature, draft or refine sections, and inspect the evidence before exporting.
+- Export manuscripts as Word, LaTeX, BibTeX, Markdown, or a source archive. PDF export requires the configured LaTeX compiler. Final export availability depends on the existing review and verification checks.
 
-`frontend/src/styles/index.css` defines the CSS load order. Local `work/` documents, virtual environments, build output, and storage data are ignored by Git.
+The production workspace currently restricts model-assisted Research and Research Studio to administrators. The hosted pilot uses Ollama with `qwen3:4b-instruct` for Research and `deepseek-r1:8b` for Studio. Local installs configure those workflows independently.
 
-## Current features
+## Architecture
 
-- Email/password and Google sign-in with an HttpOnly CiteWise session cookie
-- Owner-scoped paper library, PDF upload, preview, view, and deletion
-- Page-aware text extraction with PyMuPDF, overlapping chunks, and local MiniLM embeddings
-- Single-paper question answering with page sources and saved conversations
-- Answer checks with source passages and per-answer feedback; admin retrieval evaluation with saved Hit@5 runs
+| Component | Role |
+| --- | --- |
+| React, TypeScript and Vite | Library, Research, Studio and account screens |
+| FastAPI | Authentication, owner-scoped APIs, PDF processing, retrieval, verification and export |
+| MongoDB | Accounts, revocable sessions, paper metadata, conversations, projects and writing checkpoints |
+| PyMuPDF, MiniLM and ChromaDB | Page-aware extraction, local embeddings and passage retrieval |
+| Cloudinary | Authenticated original PDF storage in regular deployments |
+| Ollama and Tavily | Configurable inference and optional external literature retrieval |
 
-The original PDFs are stored as authenticated Cloudinary assets. MongoDB stores users and paper metadata; ChromaDB stores searchable chunks and vectors. The backend checks paper ownership before searching, answering, or opening an original PDF.
-
-## Processing flow
-
-```text
-PDF upload → validate and check ownership → extract text by page → chunk
-           → embed with MiniLM → store chunks and vectors in ChromaDB
-           → store original PDF in Cloudinary
-```
-
-The app can preview extracted chunks, open owned PDFs, answer questions from retrieved passages, and measure whether labeled source pages appear among retrieved results.
+Research retrieves source passages before drafting. CiteWise checks generated claims against their cited sources and can return partial support or insufficient evidence. Studio saves work as writing advances so completed sections can be reopened.
 
 ## Run locally
 
-You need Python 3.13, Node.js with npm, MongoDB, a Cloudinary account with PDF upload access, and a Google OAuth web client ID.
+Use Python 3.13, Node.js 22.12 or newer with npm, MongoDB, a Cloudinary account with PDF upload access, and a Google OAuth web client ID.
 
-1. Copy `backend/.env.example` to `backend/.env` and fill in the MongoDB, Google, JWT, Cloudinary, and allowed-origin settings. Copy `frontend/.env.example` to `frontend/.env` and set the same Google web client ID. Keep secrets in `backend/.env` only.
-2. Start the API from `backend/`:
+1. Copy [backend/.env.example](backend/.env.example) to `backend/.env`. Set the MongoDB URI, JWT secret, Cloudinary settings, Google client ID and allowed web origin. Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env` and set the matching public Google client ID. Keep credentials in the backend environment.
+2. Start the backend.
 
    ```bash
+   cd backend
    python3.13 -m venv .venv313
    .venv313/bin/pip install -r requirements.txt
    .venv313/bin/uvicorn app.main:app --reload
    ```
 
-3. Start the website from `frontend/` in another terminal:
+3. Start the frontend in a separate terminal.
 
    ```bash
-   npm install
+   cd frontend
+   npm ci
    npm run dev
    ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`. If Vite selects another port, add that exact origin to `ALLOWED_ORIGINS` in `backend/.env` and restart the API.
+4. Open the URL Vite prints, normally `http://localhost:5173`. If it selects a different port, update `ALLOWED_ORIGINS` in the backend environment and restart FastAPI.
+5. For local inference, start Ollama with your installed models. Set `RESEARCH_QA_PROVIDER=ollama` and `RESEARCH_QA_OLLAMA_MODEL` for Research. Enable Studio separately with `STUDIO_OLLAMA_ENABLED=true`. On this branch, Studio's local adapter expects `deepseek-r1:8b` on port 11434. Set `TAVILY_API_KEY` only if you want external retrieval.
 
-For detailed configuration and troubleshooting, see [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md).
+See the [backend configuration](backend/README.md), [frontend guide](frontend/README.md) and [deployment guide](deploy/README.md) for details. The public repository and the production pilot may run different revisions.
 
-## Check the project
+## Checks
 
-```bash
-cd backend
-.venv313/bin/python -m unittest discover -s tests -v
-```
-
-```bash
-cd frontend
-npm run build
-```
+From `backend/`, run `.venv313/bin/python -m unittest discover -s tests -v`. From `frontend/`, run `npm test` and `npm run build`.
 
 ## Current limits
 
-Upload processing runs within the request and uses an in-process lock; it is not a durable job queue. Scanned-only PDF. Multi-paper comparison, labeled answer-quality evaluation, and deployment are still in progress. Retrieval Hit@5 does not measure whether generated answers are correct.
+- PDF processing requires selectable text. Scanned-only documents need OCR before upload.
+- The upload endpoint processes files within the request. Manuscript writing uses a separate checkpointed worker.
+- Q&A quality varies by evidence and model. Exact citations help readers check an answer, and verification can reject a correct paraphrase or leave part of a question unanswered. External snippets do not establish what a selected PDF says.
+- Retrieval metrics such as Hit@5 measure whether relevant pages were found. Assess answer correctness and claim support separately.
+- Manuscripts and publication checks need human review before submission.
+
+PaperOrchestra adaptations include their [license](backend/app/vendor/paper_orchestra/LICENSE) and [attribution notice](backend/app/vendor/paper_orchestra/NOTICE).

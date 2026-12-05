@@ -1,8 +1,8 @@
 # Final stabilization and integration preparation, 3 December 2026
 
 Follows `REPORT_2026-12-03_final_stabilization.md`. All work is uncommitted on `main`; nothing was pushed, merged or
-deployed. The demo deployment, production data and Codex's checkout were not touched. No paid provider was called or
-enabled. Local model: Ollama deepseek-r1:8b, one job at a time. Claim labels are by Claude (AI reviewer), not humans.
+deployed. The demo deployment and production data were untouched. No paid provider was called or
+enabled. Local model: Ollama deepseek-r1:8b, one job at a time. Claim labels are by an AI reviewer, not humans.
 Raw outputs: `backend/storage/e2e/benchmarks/2026-12-02_v12/` (Git-ignored).
 
 ## 1. Authentication (approved: sliding sessions, 12-hour cap, revocation)
@@ -108,27 +108,25 @@ Fresh browser session, 4 written projects (every Studio stage, page refresh, sec
   0 recommendation generation (suggestions from the saved copy). Remaining: each stage switch saves the project (about
   6 ms, records the current stage; nothing is recomputed).
 
-## 6. Integration with Codex (`audit/product-readiness`, read-only)
+## 6. Product-readiness integration (`audit/product-readiness`, read-only)
 
 A merge was previewed in memory (`git merge-tree` against a snapshot object of this working tree; no branch, index or
 checkout changed): 3 textual conflicts, all trivial: one logging line in `providers/openrouter_answers.py` (take
-Codex's `developer` line) and import lines in `pages/PapersPage.tsx` and `pages/ResearchPage.tsx` (keep both sides'
+the provider metadata line) and import lines in `pages/PapersPage.tsx` and `pages/ResearchPage.tsx` (keep both sides'
 imports). `routers/auth.py`, `routers/papers.py`, `routers/research.py`, `tests/test_papers.py`, `WorkspaceLayout.tsx`,
-`HomePage.tsx` and `papersApi.ts` merge automatically; the merged `auth.py` and `research.py` parse. Preview log:
-`storage/e2e/benchmarks/2026-12-02_v12/codex-merge-preview-2026-12-03.txt`.
-
+`HomePage.tsx` and `papersApi.ts` merge automatically; the merged `auth.py` and `research.py` parse.
 Integration notes:
 - Provider configuration stays independent: Research Q&A by `RESEARCH_QA_PROVIDER` (ollama or openrouter), Studio by
   the `STUDIO_*_ENABLED` flags; hosted DeepSeek stays disabled (`CITEWISE_HOSTED_DEEPSEEK_ENABLED=false`).
 - Cache identity: the saved-answer and saved-suggestion keys now include the provider class and an optional
-  `route_fingerprint`. Codex's `RoutedResearchProvider` should expose `route_fingerprint` (hash of its route profile)
+  `route_fingerprint`. The integration branch's `RoutedResearchProvider` should expose `route_fingerprint` (hash of its route profile)
   when wired, as its plan requires.
 - `POST /research/compare` returns a generic 502 on provider failure; after the merge it should use
-  `hosted_failure_message` for `DeepSeekError`, like `/ask` does on Codex's branch.
-- Sessions and Codex's auth throttling are compatible (throttling runs before sign-in; sessions are created after).
-- Codex's "coordinated Markdown fix" is already done here: Markdown goes through the server export with the same
+  `hosted_failure_message` for `DeepSeekError`, like `/ask` does on the integration branch.
+- Sessions and the sign-in throttling are compatible (throttling runs before sign-in; sessions are created after).
+- The coordinated Markdown fix is already done here: Markdown goes through the server export with the same
   citation and publication-identity checks (`manuscript_markdown`, `MarkdownExportTests`).
-- Remaining gates from Codex's plan: startup wiring of the hosted ledger, Studio dispatch mapping, Atlas transaction
+- Remaining gates from the integration plan: startup wiring of the hosted ledger, Studio dispatch mapping, Atlas transaction
   checks, VPS capacity, provider privacy approval and a capped live trial, all needing your approval.
 
 ## Tests (one consolidated run)
@@ -146,7 +144,7 @@ during the first reopen pass (the discovery problem found above). Re-checks of t
 1. Manuscript "Supported" precision is about 79% on the unseen AI-labelled set (88% on the design set): better, not
    sufficient for unattended use; human validation is still needed.
 2. The local 8B model rarely produces a useful multi-paper or external answer; verification keeps results honest
-   (abstentions) rather than useful. A stronger model (for example Codex's hosted adapter) needs your approval.
+   (abstentions) rather than useful. A stronger model (for example the hosted adapter) needs your approval.
 3. Local Q&A latency: about 1.5 to 3 minutes for these runs, up to 12 minutes on earlier questions.
 4. Compound multi-paper questions retrieve 3 passages per paper and can miss one part (sample size of the second paper).
 5. Cookies issued before this change cannot be revoked server-side (they expire within 60 minutes).

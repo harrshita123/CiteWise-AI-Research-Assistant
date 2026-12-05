@@ -2,6 +2,8 @@ work/
 *.zip
 .env
 .env.local
+.env.*
+!.env.example
 .venv/
 .venv313/
 node_modules/
@@ -14,6 +16,25 @@ __pycache__/
 *.ses
 /package-lock.json
 /backend/package-lock.json
+
+# Local development instructions and session files
+/.agents/
+/.claude/
+/.codex/
+/.cursor/
+/.windsurf/
+/[Aa][Gg][Ee][Nn][Tt][Ss].md
+/[Cc][Ll][Aa][Uu][Dd][Ee].md
+/CLAUDE.local.md
+/GEMINI.md
+/.aider*
+/.github/copilot-instructions.md
+
+# Private notes and generated reports
+/private-notes/
+/tmp/
+*.log
+/backend/benchmarks/studio_manuscript/plans/2026-12-02.txt
 
 # Research PDFs and binary fixtures are fetched, not committed
 backend/app/fixtures/*.pdf

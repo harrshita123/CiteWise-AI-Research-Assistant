@@ -1,7 +1,7 @@
 {
  "set": "urban_v10",
  "role": "development (rules designed on it)",
- "reviewer": "Claude (AI reviewer), reading each claim against its full cited passage; not a domain expert",
+ "reviewer": "an AI reviewer, reading each claim against its full cited passage; not a domain expert",
  "labels": [
   "Supported",
   "Partially supported",

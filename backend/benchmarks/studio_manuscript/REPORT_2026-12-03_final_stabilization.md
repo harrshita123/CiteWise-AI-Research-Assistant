@@ -2,7 +2,7 @@
 
 Scope: the 13-section "Final Stabilization and Research Quality Improvements" request. All work is uncommitted on
 `main`; nothing was pushed, merged or deployed, no production data was touched and no paid provider was called. Local
-model: Ollama deepseek-r1:8b, one heavy job at a time. Claim labels are by Claude (AI reviewer); there are no
+model: Ollama deepseek-r1:8b, one heavy job at a time. Claim labels are by an AI reviewer; there are no
 human-validated results yet. Raw outputs: `backend/storage/e2e/benchmarks/2026-12-02_v12/` (Git-ignored).
 
 Labels: **implemented** (code + tests), **mocked** (contract tests with a fake provider), **live** (run against the
@@ -105,7 +105,7 @@ Current: a signed session token with a fixed 60-minute lifetime and no refresh (
 `set_session_cookie`). Long jobs run server-side and survive expiry; the browser must sign in again to see progress.
 Proposal: keep the 60-minute idle timeout but make it sliding (reissue the cookie on an authenticated request once half
 the lifetime has passed), add an absolute maximum (for example 12 hours) via an `auth_time` claim, and optionally a
-server-side session id so sign-out and password changes revoke sessions. No unlimited sessions. Codex's
+server-side session id so sign-out and password changes revoke sessions. No unlimited sessions. the integration branch's
 `audit/product-readiness` branch has related auth throttling work; it was not merged.
 
 ## Open issues and production blockers

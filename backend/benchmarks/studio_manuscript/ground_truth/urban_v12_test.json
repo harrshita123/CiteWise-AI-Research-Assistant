@@ -1,7 +1,7 @@
 {
  "set": "urban_v12_test",
  "role": "fresh test sample (stratified: 20 Supported, 15 Partially supported, 15 removed); labelled before the v12 fixes, then used to shape them",
- "reviewer": "Claude (AI reviewer), reading each claim against its full cited passage; not a domain expert",
+ "reviewer": "an AI reviewer, reading each claim against its full cited passage; not a domain expert",
  "items": [
   {
    "claim": "A blunderbuss approach to green space development may not effectively translate into improved health outcomes, suggesting the necessity for more targeted research.",

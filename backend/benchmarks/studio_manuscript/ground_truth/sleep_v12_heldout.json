@@ -1,7 +1,7 @@
 {
  "set": "sleep_v12_heldout",
  "role": "fresh held-out test: produced after all verification fixes, not used to design any rule; stratified 15 Supported, 2 Partial (all), 13 removed",
- "reviewer": "Claude (AI reviewer), reading each claim against its full cited passage; not a domain expert; no human validation yet",
+ "reviewer": "an AI reviewer, reading each claim against its full cited passage; not a domain expert; no human validation yet",
  "items": [
   {
    "claim": "The aim of the present study was to investigate the effect of 1 night of sleep deprivation on emotional working memory.",

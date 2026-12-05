@@ -5,7 +5,7 @@ claim, judged against the claim's full cited passage (Supported, Partially suppo
 are not stored here (they are third-party text); the full review files with passages are in the Git-ignored
 `backend/storage/e2e/benchmarks/*/claim_review/`.
 
-The reviewer was Claude, not a domain expert. The labels are a working reference for internal benchmarking, not
+The reviewer was an AI system, with no domain-expert validation. The labels are a working reference for internal benchmarking, not
 a substitute for expert review. Correct a label in the full file and re-run `harness/verifier_eval.py` to recompute.
 
 | Set | Decisions | Role |
