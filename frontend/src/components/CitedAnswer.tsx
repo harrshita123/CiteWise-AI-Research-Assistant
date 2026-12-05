@@ -16,15 +16,16 @@ export default function CitedAnswer({ text, sources, externalSources = [], sourc
   const pieces = displayText.split(/(\[[^\]\n]+\])/g);
   return <>{pieces.map((piece, position) => {
     const id = piece.startsWith("[") && piece.endsWith("]") ? piece.slice(1, -1) : "";
-    const external = externalSources.find((source) => source.id === id);
+    const externalIndex = externalSources.findIndex((source) => source.id === id);
+    const external = externalSources[externalIndex];
     if (external) return <a className="answer-citation" href={external.url} target="_blank" rel="noreferrer"
-      key={position} aria-label={`Open external source ${external.title}`}>{piece}</a>;
+      key={position} aria-label={`Open external source ${external.title}`}>[{sources.length + externalIndex + 1}]</a>;
     const pdfIndex = sources.findIndex((source) => source.id === id);
     if (pdfIndex >= 0) return <a className="answer-citation" href={`#${sourcePrefix}-${pdfIndex}`} key={position}
       aria-label={`Show PDF source on page ${sources[pdfIndex].page_number}`} onClick={() => {
         const details = document.getElementById(detailsId);
         if (details instanceof HTMLDetailsElement) details.open = true;
-      }}>{piece}</a>;
-    return piece;
+      }}>[{pdfIndex + 1}]</a>;
+    return /^(?:c\d+-[a-z0-9-]+|ext[\w-]+)$/i.test(id) ? null : piece;
   })}</>;
 }
