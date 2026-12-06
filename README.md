@@ -12,7 +12,7 @@
   </p>
   <p><a href="https://citewise-research.65-20-71-5.sslip.io/"><strong>Open CiteWise</strong></a> · <a href="https://citewise-research-demo.vercel.app/"><strong>Try the interactive demo</strong></a></p>
   <p>The demo uses prepared research data and recorded outputs.</p>
-  <p><a href="#product">Product</a> · <a href="#features">Features</a> · <a href="#product-showcase">Screenshots</a> · <a href="#system-design">System design</a> · <a href="#evaluation">Evaluation</a> · <a href="#local-development">Setup</a> · <a href="#api-reference">API</a></p>
+  <p><a href="#product">Product</a> · <a href="#features">Features</a> · <a href="#product-showcase">Screenshots</a> · <a href="#system-design">System design</a> · <a href="#engineering-validation">Validation</a> · <a href="#local-development">Setup</a> · <a href="#api-reference">API</a></p>
 </div>
 
 ## Product
@@ -181,19 +181,13 @@ These examples identify the source of each output. Saved fixtures illustrate beh
 
 The [prepared demo gallery](#product-showcase) shows a manuscript project about [retrieval-augmented generation](https://proceedings.neurips.cc/paper/2020/hash/6b493230205f780e1bc26945df7481e5-Abstract.html) and a literature project drawing on a [scoping review of social media and adolescent mental health](https://pmc.ncbi.nlm.nih.gov/articles/PMC12108867/). The [publication-identity benchmarks](backend/benchmarks/identity_generalization/REPORT.md) include an edition regression for [Attention Is All You Need](https://proceedings.neurips.cc/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html).
 
-## Evaluation
+## Engineering Validation
 
-![Retrieval Recall at 5 of 95 percent on the development baseline and 61.7 percent on a separate holdout baseline](docs/images/retrieval-evaluation.svg)
+- **Automated testing and retrieval.** Backend and frontend regression suites exercise the application. Retrieval CI uses labeled passages to check whether ranking finds the expected evidence.
+- **Citations and caching.** Verification tests check that cited quotes resolve to source passages and that numerical values and study attribution are preserved. Cache regressions check verified-answer reuse and invalidation after re-indexing.
+- **Manuscript workflow.** Studio checks cover restoring saved work without regenerating completed sections, reviewing cited evidence, and exporting draft and final formats.
 
-| Evidence | Measured result | Interpretation |
-| --- | --- | --- |
-| Checked-in retrieval CI baselines | **95.0%** macro Recall@5 on development; **61.7%** on the holdout. **10 scored questions** per set. | Page-mapped excerpt fixtures with independently labeled chunks. Results describe retrieval, not answers. [Fixtures and metrics](backend/benchmarks/retrieval_ci/README.md) |
-| Historical local backend and frontend regression | **787 backend tests**, with **10 skips**; **82 frontend tests passed** and a production frontend build succeeded. | One archived local run with scratch MongoDB. Includes component and mocked checks. [Run report](backend/benchmarks/studio_manuscript/REPORT_2026-12-03_final_stabilization.md) |
-| Historical local numerical and unsupported Q&A | The report records corrected outputs on cases `q2`, `q3`, and `q9`, a remaining false rejection on `q1`, and **0/3** fabricated answers in the unsupported subset. | Small local evaluation with different model context from production. [Questions](backend/benchmarks/research_qa/questions_2026-12.json) · [Results](backend/benchmarks/studio_manuscript/REPORT_2026-12-03_final_stabilization.md) |
-| Held-out manuscript verification | **7/15** supported labels judged correct by an AI reviewer on a 30-decision sample. | Historical reviewer-assisted check. This precision estimate and the in-product coverage score measure different things. [Evaluation notes](backend/benchmarks/studio_manuscript/REPORT_2026-12-03_final_stabilization.md) |
-| Verified-answer cache | **0 model calls** on a persistent cache hit after clearing in-memory state. Re-indexing invalidated the entry. | Mocked cache regression. [Recorded check](backend/benchmarks/studio_manuscript/REPORT_2026-12-03_final_stabilization.md) |
-| Saved manuscript and exports | **0 model calls** on reopening a completed project. **Six** final and **six** draft formats validated on separate local projects. | Local Studio and export checks. Final export depends on current review state. [Recorded check](backend/benchmarks/studio_manuscript/REPORT_2026-12-03_final_stabilization.md) |
-| Production rollout smoke checks | An authenticated request returned cited passages in about **19 s**. A separate assessment, drafting, and verification request took **96 s**. Anonymous Research capability access returned **401**. Both Ollama models were reachable by the service account over loopback at rollout. | Individual production observations, not latency percentiles or a broad quality benchmark. |
+Retrieval recall and evidence coverage measure different parts of the workflow. Neither represents overall AI accuracy. See the [detailed evaluation report](docs/EVALUATION.md) for benchmark values, archived model results, and production smoke checks.
 
 ## Engineering and privacy
 
