@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 290" role="img" aria-labelledby="title desc">
+  <title id="title">Fabricated references in a 2023 literature-review experiment</title>
+  <desc id="desc">Of citations generated with GPT-3.5, 55 percent were fabricated. For GPT-4, 18 percent. The study assessed 636 citations across 84 short reviews.</desc>
+  <rect width="960" height="290" rx="24" fill="#171b32"/>
+  <g font-family="system-ui,sans-serif">
+    <text x="40" y="54" font-size="28" font-weight="700" fill="#f3f4ff">Fabricated references in one literature-review experiment</text>
+    <text x="40" y="84" font-size="17" fill="#bec7ee">84 short reviews on 42 topics · 636 citations checked · Walters and Wilder, 2023</text>
+    <g font-size="19" font-weight="600" fill="#f3f4ff">
+      <text x="40" y="144">GPT-3.5</text>
+      <text x="40" y="198">GPT-4</text>
+    </g>
+    <rect x="196" y="121" width="633" height="30" rx="7" fill="#2f3452"/>
+    <rect x="196" y="175" width="633" height="30" rx="7" fill="#2f3452"/>
+    <rect x="196" y="121" width="348.15" height="30" rx="7" fill="#9ca9ff"/>
+    <rect x="196" y="175" width="113.94" height="30" rx="7" fill="#8ed9c4"/>
+    <g font-size="19" font-weight="600" fill="#f3f4ff"><text x="560" y="144">55%</text><text x="326" y="198">18%</text></g>
+    <g fill="#bec7ee" font-size="15">
+      <text x="196" y="234">0%</text><text x="498" y="234">50%</text><text x="791" y="234">100%</text>
+      <text x="40" y="265">Percentages describe the tested citations and model versions.</text>
+    </g>
+  </g>
+</svg>

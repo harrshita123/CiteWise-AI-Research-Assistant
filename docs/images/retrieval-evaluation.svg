@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" role="img" aria-labelledby="title desc">
+  <title id="title">Macro Recall at 5 in the checked-in retrieval baselines</title>
+  <desc id="desc">The development baseline achieved 95.0 percent across ten queries. The holdout baseline achieved 61.7 percent across ten scored queries. The datasets are different.</desc>
+  <rect width="960" height="260" rx="24" fill="#171b32"/>
+  <g font-family="system-ui,sans-serif">
+    <text x="40" y="54" font-size="29" font-weight="700" fill="#f3f4ff">Retrieval baseline · Recall@5</text>
+    <text x="40" y="84" font-size="17" fill="#bec7ee">10 scored queries per fixture · independent sets of research excerpts</text>
+    <rect x="196" y="120" width="600" height="30" rx="7" fill="#2f3452"/>
+    <rect x="196" y="175" width="600" height="30" rx="7" fill="#2f3452"/>
+    <rect x="196" y="120" width="570" height="30" rx="7" fill="#9ca9ff"/>
+    <rect x="196" y="175" width="370" height="30" rx="7" fill="#8ed9c4"/>
+    <g font-size="19" font-weight="600" fill="#f3f4ff">
+      <text x="40" y="142">Development</text><text x="820" y="142">95.0%</text>
+      <text x="40" y="197">Holdout</text><text x="820" y="197">61.7%</text>
+    </g>
+    <text x="40" y="236" font-size="15" fill="#bec7ee">The measure counts relevant chunks recovered in the first five results.</text>
+  </g>
+</svg>
