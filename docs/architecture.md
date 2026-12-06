@@ -1,6 +1,40 @@
-# CiteWise architecture
+# CiteWise system design
 
 [Return to the project README](../README.md)
+
+## Goals and operating constraints
+
+CiteWise takes a research question from an uploaded paper to an answer with traceable evidence. It also lets authors build and export a manuscript from approved sources. The design keeps research records private to each account, retains completed work as a manuscript grows, and uses a single inference slot on a connected Ollama device.
+
+| Requirement | Design decision |
+| --- | --- |
+| A citation can be checked in its original context | Store page locations with PDF chunks. Resolve generated source IDs to retrieved passages and verify quotes against the text. |
+| Research data is private to the account that owns it | Authenticate API requests and include the owner in record lookup, retrieval, conversation access, and job operations. |
+| A manuscript survives interruptions | Keep project versions and job checkpoints in MongoDB. Persist completed steps and resume at an unfinished one. |
+| Inference demand stays within device capacity | Share a bounded admission queue and rolling request limits across Research and Studio. |
+| Saved work remains useful without inference | Read persisted conversations and projects independently of the model. Reuse verified PDF answers when the cache key still matches. |
+
+## Component boundaries
+
+Caddy serves the React build and forwards API traffic to FastAPI. FastAPI is the authorization boundary and coordinates retrieval, verification, writing, and export. MongoDB holds the workspace state. Cloudinary holds original PDFs, while ChromaDB holds the searchable passage index on persistent storage. The Ollama device receives selected text for inference over a loopback-bound SSH tunnel. Academic registries provide publication metadata. Tavily receives the submitted question when external retrieval is enabled for that question.
+
+## Main request paths
+
+1. **Upload a paper.** The API validates the upload and checks for duplicates within the account. PyMuPDF extracts page text, MiniLM embeds the chunks, and ChromaDB indexes them under the owner and paper. The application keeps PDF and publication metadata so a passage can link back to its original page.
+2. **Ask a question.** After checking session and paper ownership, the API looks for an eligible verified answer. On a miss, it retrieves relevant passages and either extracts a supported fact or uses Qwen to draft from the passages. Verification checks citations, quotes, quantities, and attribution. A question without enough support can return a partial answer or abstention. If external retrieval is enabled, any external findings are attributed separately.
+3. **Write a manuscript.** A Studio request creates a project-scoped job against a saved version. The worker reads approved sources, runs the required drafting or review stages, and saves checkpoints as work advances. DeepSeek handles model-assisted writing and refinement. Final export checks the manuscript and references, then produces the requested document format.
+
+## Failure handling and design trade-offs
+
+| Condition | Behavior |
+| --- | --- |
+| Inference slot is busy | Requests can wait in the bounded queue. At capacity or after a wait timeout, the caller receives a retry response. Studio tracks manuscript jobs separately. |
+| Ollama or its tunnel disconnects | Model-assisted work can pause or fail with a retry path. The user can still open saved research, and completed Studio sections remain available. |
+| Verification is incomplete | CiteWise can show the supporting passages and identifies gaps. In Studio, draft and final exports apply different checks. |
+| A paper is re-indexed or changes | The verified-answer cache keys include the paper version, which prevents silent reuse of a result for the old index. |
+| A project changes during writing | Version checks protect concurrent edits. Checkpoints preserve completed work and let authors resume from the current state. |
+
+Keeping the vector index separate from MongoDB allows passage search and workspace reads to use different access patterns. The deployment must preserve both stores. The Ollama concurrency controls are in-process and shared by the two adapters, which is why production runs one API worker. Expanding to multiple API workers would require shared admission coordination across processes.
 
 ## System overview
 

@@ -145,7 +145,7 @@ The Research interface below was captured with a clean test account and public-p
 
 PDF ingestion preserves page locations so the evidence chain ends in a readable source. MiniLM vector search first finds candidates within the selected owner and paper. Question-aware ranking and passage selection filter the candidate set. During answer review, source IDs are resolved to actual passages and a verified quote must appear in its cited source. The application can abstain or show supported fragments when it cannot establish the full answer.
 
-The [architecture guide](docs/architecture.md) contains the Q&A sequence, multi-paper retrieval design, PaperOrchestra job and checkpoint flow, both Studio journeys, deployment topology, and MongoDB relationships.
+Read the [full CiteWise system design](docs/architecture.md) for the component boundaries, end-to-end request paths, data model, and failure handling. It also includes the Q&A sequence, PaperOrchestra job flow, and deployment topology.
 
 ## AI models and providers
 
