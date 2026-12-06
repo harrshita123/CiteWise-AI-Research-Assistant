@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="602" viewBox="0 0 760 602" role="img" aria-labelledby="title desc">
+<title id="title">CiteWise retrieval and verification flow</title>
+<desc id="desc">Validate and chunk the PDF, embed and index passages, retrieve evidence for the question, draft or extract a supported answer, verify claims, then return page-linked citations or flag missing evidence.</desc>
+<rect width="760" height="602" rx="18" fill="#151a2c"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#a0b1e7"/></marker></defs>
+<g font-family="system-ui, -apple-system, sans-serif">
+<rect x="30" y="23" width="700" height="83" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="56" font-size="24" font-weight="650" fill="#f4f6ff">1. Prepare the PDF</text>
+<text x="49" y="84" font-size="20" font-weight="400" fill="#d0d8ef">Validate the upload, extract page text, and create page-linked chunks.</text>
+<path d="M380 106 V130" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="132" width="700" height="83" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="165" font-size="24" font-weight="650" fill="#f4f6ff">2. Build the index</text>
+<text x="49" y="193" font-size="20" font-weight="400" fill="#d0d8ef">Embed the chunks with MiniLM and store them in ChromaDB.</text>
+<path d="M380 215 V239" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="241" width="700" height="83" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="274" font-size="24" font-weight="650" fill="#f4f6ff">3. Retrieve relevant passages</text>
+<text x="49" y="302" font-size="20" font-weight="400" fill="#d0d8ef">Search within the selected paper and account, then rank the results.</text>
+<path d="M380 324 V348" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="350" width="700" height="109" rx="12" fill="#27254b" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="383" font-size="24" font-weight="650" fill="#f4f6ff">4. Answer and verify</text>
+<text x="49" y="411" font-size="20" font-weight="400" fill="#d0d8ef">Extract a supported fact or draft from retrieved passages.</text>
+<text x="49" y="436" font-size="20" font-weight="400" fill="#d0d8ef">Check claims, quotes, numbers, and study attribution.</text>
+<path d="M380 459 V483" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="485" width="700" height="109" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="518" font-size="24" font-weight="650" fill="#f4f6ff">5. Return the result with citations</text>
+<text x="49" y="546" font-size="20" font-weight="400" fill="#d0d8ef">Link supported statements to their source pages.</text>
+<text x="49" y="571" font-size="20" font-weight="400" fill="#d0d8ef">If evidence is missing, abstain or use enabled external search.</text>
+</g>
+</svg>

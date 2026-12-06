@@ -137,47 +137,11 @@ The Research interface below was captured with a clean test account and public-p
 
 ## System design
 
-```mermaid
-flowchart LR
-    U["Researcher"] --> W["React + TypeScript browser"]
-    W --> C["Caddy · HTTPS"]
-    subgraph V["Vultr application host"]
-      C --> F["Vite static build"]
-      C --> A["FastAPI · authentication and owner checks"]
-      A --> P["PyMuPDF · PDF ingestion"]
-      P --> E["MiniLM embeddings"]
-      E --> I["ChromaDB · persistent vector index"]
-      A --> R["Research Q&A · retrieval and claim verification"]
-      R --> I
-      A --> S["Research Studio · PaperOrchestra and exports"]
-      R --> G["Provider adapters · shared admission"]
-      S --> G
-    end
-    A --> M["MongoDB Atlas · workspace records"]
-    P --> D["Cloudinary · private original PDFs"]
-    A --> B["Academic discovery and publication registries"]
-    R --> T["Tavily · opt-in external retrieval"]
-    G --> O["Ollama · private device via SSH"]
-    O --> Q["Qwen3 4B Instruct"]
-    O --> DS["DeepSeek R1 8B"]
-```
+[![CiteWise architecture. A browser connects over HTTPS to Caddy and FastAPI on Vultr. FastAPI uses workspace data and academic sources, and reaches Qwen and DeepSeek on a private Ollama device.](docs/images/system-architecture.svg)](docs/images/system-architecture.svg)
 
 ### Retrieval-augmented generation
 
-```mermaid
-flowchart LR
-    U["Upload"] --> V["Validate file and ownership"] --> P["Extract page text"] --> C["Chunk with page locations"]
-    C --> E["Embed locally"] --> I["Index per owner and paper"]
-    Q["Question + relevant thread context"] --> R["Retrieve and rank passages"]
-    I --> R
-    R --> X{"Can the evidence answer?"}
-    X -->|Exact extract supported| M["Map citations to pages"]
-    X -->|Synthesis needed| G["Generate from identified passages"]
-    G --> K["Verify claims and quotes"] --> M
-    X -->|Evidence gap| A["Abstain or try opted-in external search"]
-    A --> K
-    M --> S["Respond and save eligible results"]
-```
+[![CiteWise retrieval pipeline. Prepare and index PDF passages, retrieve relevant evidence, verify claims, and return the answer with page citations or report insufficient evidence.](docs/images/rag-pipeline.svg)](docs/images/rag-pipeline.svg)
 
 PDF ingestion preserves page locations so the evidence chain ends in a readable source. MiniLM vector search first finds candidates within the selected owner and paper. Question-aware ranking and passage selection filter the candidate set. During answer review, source IDs are resolved to actual passages and a verified quote must appear in its cited source. The application can abstain or show supported fragments when it cannot establish the full answer.
 

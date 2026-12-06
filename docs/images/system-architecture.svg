@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="606" viewBox="0 0 760 606" role="img" aria-labelledby="title desc">
+<title id="title">CiteWise system architecture</title>
+<desc id="desc">A researcher connects by HTTPS to Caddy on Vultr. Caddy serves the frontend and routes requests to FastAPI. FastAPI handles application workflows and connects to the data services and a private Ollama device.</desc>
+<rect width="760" height="606" rx="18" fill="#151a2c"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#a0b1e7"/></marker></defs>
+<g font-family="system-ui, -apple-system, sans-serif">
+<rect x="30" y="24" width="700" height="83" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="57" font-size="24" font-weight="650" fill="#f4f6ff">Researcher</text>
+<text x="49" y="85" font-size="20" font-weight="400" fill="#d0d8ef">CiteWise in a React and TypeScript browser</text>
+<path d="M380 107 V133" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="135" width="700" height="83" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="168" font-size="24" font-weight="650" fill="#f4f6ff">Caddy on Vultr</text>
+<text x="49" y="196" font-size="20" font-weight="400" fill="#d0d8ef">Serves the frontend over HTTPS and forwards API requests</text>
+<path d="M380 218 V244" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="246" width="700" height="111" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="279" font-size="24" font-weight="650" fill="#f4f6ff">FastAPI</text>
+<text x="49" y="307" font-size="20" font-weight="400" fill="#d0d8ef">Checks sessions and ownership, then runs PDF ingestion,</text>
+<text x="49" y="332" font-size="20" font-weight="400" fill="#d0d8ef">Research Q&amp;A, Studio writing, verification, and exports</text>
+<path d="M380 357 V373 H200 V392" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M380 357 V373 H560 V392" fill="none" stroke="#a0b1e7" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="30" y="394" width="340" height="187" rx="12" fill="#222c49" stroke="#53678f" stroke-width="1.5"/>
+<text x="49" y="427" font-size="24" font-weight="650" fill="#f4f6ff">Data and sources</text>
+<text x="49" y="455" font-size="20" font-weight="400" fill="#d0d8ef">MongoDB Atlas · workspace data</text>
+<text x="49" y="480" font-size="20" font-weight="400" fill="#d0d8ef">Cloudinary · original PDFs</text>
+<text x="49" y="505" font-size="20" font-weight="400" fill="#d0d8ef">MiniLM and ChromaDB · index</text>
+<text x="49" y="530" font-size="20" font-weight="400" fill="#d0d8ef">Academic registries and Tavily</text>
+<text x="49" y="555" font-size="20" font-weight="400" fill="#d0d8ef">for discovery and external search</text>
+<rect x="390" y="394" width="340" height="187" rx="12" fill="#27254b" stroke="#53678f" stroke-width="1.5"/>
+<text x="409" y="427" font-size="24" font-weight="650" fill="#f4f6ff">Private Ollama device</text>
+<text x="409" y="455" font-size="20" font-weight="400" fill="#d0d8ef">Reached through an SSH tunnel</text>
+<text x="409" y="480" font-size="20" font-weight="400" fill="#d0d8ef">One shared inference slot</text>
+<text x="409" y="505" font-size="20" font-weight="400" fill="#d0d8ef">Qwen3 4B · Research Q&amp;A</text>
+<text x="409" y="530" font-size="20" font-weight="400" fill="#d0d8ef">DeepSeek R1 8B · Studio</text>
+</g>
+</svg>

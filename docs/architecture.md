@@ -2,6 +2,50 @@
 
 [Return to the project README](../README.md)
 
+## System overview
+
+```mermaid
+flowchart TB
+    U["Researcher"] --> W["React + TypeScript browser"]
+    W --> C["Caddy · HTTPS"]
+    subgraph V["Vultr application host"]
+      C --> F["Vite static build"]
+      C --> A["FastAPI · authentication and owner checks"]
+      A --> P["PyMuPDF · PDF ingestion"]
+      P --> E["MiniLM embeddings"]
+      E --> I["ChromaDB · persistent vector index"]
+      A --> R["Research Q&A · retrieval and claim verification"]
+      R --> I
+      A --> S["Research Studio · PaperOrchestra and exports"]
+      R --> G["Provider adapters · shared admission"]
+      S --> G
+    end
+    A --> M["MongoDB Atlas · workspace records"]
+    P --> D["Cloudinary · private original PDFs"]
+    A --> B["Academic discovery and publication registries"]
+    R --> T["Tavily · opt-in external retrieval"]
+    G --> O["Ollama · private device via SSH"]
+    O --> Q["Qwen3 4B Instruct"]
+    O --> DS["DeepSeek R1 8B"]
+```
+
+## Retrieval and verification
+
+```mermaid
+flowchart TB
+    U["Upload"] --> V["Validate file and ownership"] --> P["Extract page text"] --> C["Chunk with page locations"]
+    C --> E["Embed locally"] --> I["Index per owner and paper"]
+    Q["Question + relevant thread context"] --> R["Retrieve and rank passages"]
+    I --> R
+    R --> X{"Can the evidence answer?"}
+    X -->|Exact extract supported| M["Map citations to pages"]
+    X -->|Synthesis needed| G["Generate from identified passages"]
+    G --> K["Verify claims and quotes"] --> M
+    X -->|Evidence gap| A["Abstain or try opted-in external search"]
+    A --> K
+    M --> S["Respond and save eligible results"]
+```
+
 ## Research Q&A sequence
 
 ```mermaid
