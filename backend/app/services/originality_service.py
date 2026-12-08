@@ -67,7 +67,7 @@ def cache_key(manuscript_print: str, corpus_print: str, policy: dict) -> str:
 
 
 async def run_check(state, owner: str, project_id: str, record: dict, *, policy_overrides=None, trigger="manual",
-                    attempt=0, run_id=None, force=False) -> dict:
+                    attempt=0, run_id=None, force=False, save_report=True) -> dict:
     """Check the saved manuscript. An unchanged manuscript, corpus and policy reuse the stored report."""
     began = monotonic()
     project = record["project"]
@@ -96,6 +96,8 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
     decisions = await repository.decisions(owner, project_id)
     result = await run_in_threadpool(evaluate, sections, docs, project.get("claims") or [], policy, coverage,
                                      _embedder(state.ingestion_service), decisions)
+    if not save_report:
+        return {**result, "corpus_fingerprint": coverage["fingerprint"]}
     metrics = result.get("metrics") or {}
     stats = result.get("stats") or {}
     event("EXACT_MATCH_CHECK_COMPLETED", project_id=project_id, run_id=run_id, match_count=stats.get("exact_matches", 0),

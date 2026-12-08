@@ -1,7 +1,7 @@
 """Quality-preserving acceptance gate for originality revisions."""
 import unittest
 
-from app.services.revision_gate import assess, numbers, preserve_list, terms
+from app.services.revision_gate import assess, number_present, numbers, preserve_list, terms
 
 S = "methods"
 BEFORE = ("LoRA reduces trainable parameters by 10,000 times compared with full fine-tuning of GPT-3. "
@@ -81,10 +81,16 @@ class GateTests(unittest.TestCase):
         self.assertTrue(assess(S, BEFORE, CLAIMS, BEFORE, CLAIMS)["accepted"])
 
     def test_number_and_term_extraction(self):
-        self.assertTrue({"10000x", "99.3%", "24", "0.1%"} <= numbers(BEFORE) | {"10000x"})
+        self.assertTrue({"10000x", "99.3%", "24h", "0.1%"} <= numbers(BEFORE))
         self.assertIn("98-99%", numbers("about 98-99% of performance"))
         self.assertIn("qlora", terms(BEFORE))
         self.assertNotIn("long-term", terms("long-term outcomes"))
+
+    def test_numeric_checks_require_the_whole_value_and_matching_unit(self):
+        self.assertTrue(number_present("24h", "The duration was 24 hours."))
+        self.assertFalse(number_present("24h", "The duration was 124 hours."))
+        self.assertFalse(number_present("24h", "The duration was 24 days."))
+        self.assertFalse(number_present("-24mg", "The difference was 24 mg."))
 
     def test_preserve_list_is_bounded_and_puts_supported_first(self):
         rows = preserve_list(BEFORE, list(reversed(CLAIMS)), S, limit=2)

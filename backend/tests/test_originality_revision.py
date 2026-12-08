@@ -1,7 +1,6 @@
 """The orchestrator's bounded originality revision loop, with mocked providers and an in-memory project store."""
 import asyncio
 from copy import deepcopy
-import json
 import os
 from types import SimpleNamespace
 import unittest
@@ -39,8 +38,9 @@ def project(body=COPIED, extra_sections=(), claims=None):
     sections = [{"id": "intro", "title": "Introduction", "body": body}, *extra_sections]
     return {"id": "project", "topic": "Walking", "title": "Walking", "paperType": "Review", "sections": sections,
             "approved": ["src"], "candidates": [{"id": "src", "title": "Walking trial", "paperId": "paper"}],
-            "claims": claims if claims is not None else [{"id": "c1", "sectionId": "intro", "text": body, "sourceId": "other",
-                                                          "status": "Supported", "passageIds": ["paper:0:hash"]}],
+            "claims": claims if claims is not None else [{"id": "c1", "sectionId": "intro", "text": body, "sourceId": "src",
+                                                          "origin": "generated", "status": "Supported",
+                                                          "passageId": "paper:0:hash", "passage": COPIED}],
             "versions": [], "originalityPolicy": None}
 
 
@@ -104,10 +104,10 @@ class RevisionLoopTests(unittest.TestCase):
         artifact, extension = call.args[1], call.kwargs["extend"]
         self.assertEqual(artifact["data"]["status"], "revision_required")
         self.assertEqual([row["role"] for row in extension],
-                         ["originality_literature", "originality_outline", "section", "final_verify", "references", "originality_check"])
+                         ["originality_literature", "originality_outline", "section", "references", "originality_check"])
         self.assertEqual(extension[2]["action"], "originality")
-        self.assertEqual([row["text"] for row in extension[2]["preserve"]], [COPIED])  # supported findings travel with the rewrite
-        self.assertEqual(extension[2]["preserve"][0]["passages"], ["paper:0:hash"])
+        self.assertEqual(extension[2]["passage"]["text"], COPIED)
+        self.assertEqual(extension[2]["passage"]["claim_ids"], ["c1"])
         self.assertEqual(extension[-1]["attempt"], 1)
         self.assertEqual(extension[-1]["before"], artifact["data"]["report_id"])
         state = harness.saved["project"]["originality"]
@@ -128,7 +128,7 @@ class RevisionLoopTests(unittest.TestCase):
         self.assertEqual(call.args[1]["data"]["stopped"], "author_text")
 
     def test_insufficient_model_budget_stops_before_starting_a_revision(self):
-        harness = Harness(project(), request_limit=2)
+        harness = Harness(project(), request_limit=1)
         call = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
         self.assertEqual(call.args[1]["data"]["stopped"], "revision_budget")
 
@@ -150,10 +150,8 @@ class RevisionLoopTests(unittest.TestCase):
         self.assertIn("supported_claims", data["restored"][0]["failed"])
         self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED)  # the previous text came back
         self.assertEqual(data["status"], "revision_required")  # and is measured as it is, not as an empty section
-        # Attempts remain, so the rolled-back section is revised again with its preserved findings.
-        self.assertEqual([row["role"] for row in call.kwargs["extend"]][:3], ["originality_literature", "originality_outline", "section"])
-        self.assertEqual(call.kwargs["extend"][2]["preserve"][0]["text"], COPIED)
-        self.assertTrue(call.kwargs["extend"][2]["rejected"] is not None)
+        # Legacy snapshots without provable generated provenance are sent to the author.
+        self.assertEqual(call.kwargs["extend"], [])
         self.assertEqual(harness.saved["project"]["originality"]["restored"], ["intro"])
 
     def test_literature_step_preserves_a_full_version_and_reassesses_sources(self):
@@ -173,41 +171,48 @@ class RevisionLoopTests(unittest.TestCase):
         self.assertEqual(saved["versions"][0]["title"], "Before originality revision 1")
         self.assertEqual(saved["versions"][0]["sections"][0]["body"], COPIED)
 
-    def test_regeneration_avoids_copied_wording_and_keeps_the_previous_section(self):
+    def test_rejected_passage_is_never_saved_or_rescheduled(self):
+        authored = "The author independently recorded this methodological context."
         harness = Harness(project())
+        harness.saved["project"]["sections"][0]["body"] += "\n\n" + authored
         first = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
         section_stage = first.kwargs["extend"][2]
         job = harness.job([section_stage])
-        job["request"]["task"] = "originality_revision"
-        sent = {}
-
-        def generate(_, data):
-            payload = json.loads(data["contents"][0]["parts"][0]["text"])
-            sent.update(payload)
-            text = ("A pedometer programme for older adults was associated with roughly two thousand additional daily steps "
-                    "in one trial.")
-            return {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(
-                {"segments": [{"text": text, "evidence_ids": [payload["passages"][0]["id"]], "kind": "published_claim"}],
-                 "missing": []})}]}}], "usageMetadata": {"promptTokenCount": 28, "candidatesTokenCount": 16}}
-        transport = Mock()
-        transport.generate_content.side_effect = generate
-        harness.state.orchestra_transport = transport
-        harness.store.reserve = AsyncMock(return_value=True)
-        evidence = {"id": "paper:0:hash", "paper_id": "paper", "text": f"Background. {COPIED} More.", "section": "Results",
-                    "page": 5, "source_format": "pdf", "title": "Walking trial", "alias": "p1", "source_id": "src",
-                    "identity": {}, "version": "v"}
-        context = {"evidence": [evidence], "citation_bank": {}, "cache_hit": True, "failed_sources": 0}
-        with patch("app.services.orchestra_runs.build_context", return_value=context), \
+        response = AsyncMock(return_value={"segments": [], "missing": []})
+        with patch("app.services.orchestra_runs.dispatch", response), \
              patch("app.services.orchestra_runs.check_source_versions", AsyncMock(return_value={"paper": PAPER})):
-            asyncio.run(execute_step(SimpleNamespace(state=harness.state), job))
-        if harness.store.fail.await_count:
-            self.fail(f"step failed: {harness.store.fail.await_args}")
-        self.assertEqual(sent["draft"], "")
-        self.assertTrue(any("two thousand steps in older adults" in text for text in sent["copied_wording"]))
-        self.assertIn("original synthesis", sent["instructions"])
-        saved = harness.saved["project"]
-        self.assertEqual(saved["sectionHistory"]["intro"][-1]["body"], COPIED)  # recoverable previous text
-        self.assertNotEqual(saved["sections"][0]["body"], COPIED)
+            outcome = harness.run(job).args[1]
+        self.assertEqual(response.await_args.args[4]["draft"], COPIED)
+        self.assertEqual(response.await_args.args[4]["following_context"], "\n\n" + authored)
+        self.assertEqual(outcome["data"]["reason"], "incomplete_proposal")
+        self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED + "\n\n" + authored)
+        follow_up = harness.job([{"role": "originality_check", "attempt": 1, "passage_review": True}])
+        follow_up["artifacts"] = [outcome]
+        final = harness.run(follow_up)
+        self.assertEqual(final.kwargs["extend"], [])
+        self.assertEqual(final.args[1]["data"]["stopped"], "no_safe_passages")
+
+    def test_verified_improvement_replaces_only_the_matched_passage(self):
+        authored = "The author independently recorded this methodological context."
+        harness = Harness(project())
+        harness.saved["project"]["sections"][0]["body"] += "\n\n" + authored
+        first = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
+        job = harness.job([first.kwargs["extend"][2]])
+        text = "In older adults, pedometer-guided walking yielded roughly two thousand additional steps per day."
+        responses = AsyncMock(side_effect=[{"segments": [{"text": text, "kind": "published_claim", "evidence_ids": ["e1"]}],
+                                           "missing": []}, {"reviews": []}])
+        def verified(draft, *_args, **_kwargs):
+            return {**draft, "claims": [{**row, "status": "Supported", "support": [{"alias": "e1", "quote": COPIED}]}
+                                        for row in draft["claims"]]}
+        with patch("app.services.orchestra_runs.dispatch", responses), \
+             patch("app.services.orchestra_runs.verified_artifact", side_effect=verified), \
+             patch("app.services.orchestra_runs.check_source_versions", AsyncMock(return_value={"paper": PAPER})):
+            result = harness.run(job).args[1]["data"]
+        self.assertTrue(result["accepted"], result)
+        self.assertLess(result["matched_words_after"], result["matched_words_before"])
+        self.assertEqual(harness.saved["project"]["sections"][0]["body"], text + "\n\n" + authored)
+        self.assertEqual(harness.saved["project"]["claims"][0]["sourceId"], "src")
+        self.assertEqual(harness.saved["project"]["sectionHistory"]["intro"][-1]["body"], COPIED + "\n\n" + authored)
 
 
 @unittest.skipUnless(os.environ.get("CITEWISE_TEST_MONGO_URI"), "set CITEWISE_TEST_MONGO_URI for the MongoDB repository test")

@@ -16,13 +16,19 @@ SUPPORTING = {"Supported", "Partially supported"}
 GATE = {"min_word_share": 0.6, "min_supported_share": 0.8, "min_term_share": 0.75, "min_source_share": 0.75,
         "min_meaning_share": 0.75, "meaning_cosine": 0.6, "min_words_for_length_check": 30, "preserve_limit": 8}
 
-_NUMBER = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)*(?:\s?[-–]\s?\d+(?:[.,]\d+)*)?)\s?(%|percent|x\b|×|times\b|[a-zA-Zµ]{1,4}\b)?")
+_NUMBER = re.compile(r"(?<![\w.])([+\-−]?\d+(?:[.,]\d+)*(?:\s?[-–]\s?\d+(?:[.,]\d+)*)?)\s?(%|percent|x\b|×|times\b|[a-zA-Zµ]{1,12}\b)?")
 _UNITS = {"%", "percent", "x", "×", "times", "ms", "s", "min", "h", "d", "kg", "g", "mg", "ml", "l", "cm", "mm", "m", "km",
           "k", "m", "b", "gb", "mb", "hz", "khz", "mhz", "kcal", "bpm", "y", "yr", "yrs", "wk", "wks", "days", "weeks", "years"}
 _TERM = re.compile(r"\b(?:[A-Z][a-z]*[A-Z][A-Za-z0-9]*|[A-Z]{2,}[a-z0-9]*|[A-Za-z]+(?:-[A-Za-z0-9]+)+|[A-Z][a-z]+\d+)\b")
 _COMMON_HYPHENATED = {"long-term", "short-term", "well-known", "so-called", "high-quality", "low-quality", "large-scale",
                       "small-scale", "real-world", "state-of-the-art", "follow-up", "up-to-date"}
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"“(])")
+
+
+_UNIT_ALIASES = {"percent": "%", "×": "x", "times": "x", "week": "weeks", "wk": "weeks", "wks": "weeks",
+                 "year": "years", "yr": "years", "yrs": "years", "day": "days", "step": "steps", "steps": "steps",
+                 "minute": "min", "minutes": "min", "hour": "h", "hours": "h", "second": "s", "seconds": "s",
+                 "participant": "participants", "participants": "participants"}
 
 
 def words(text: str) -> int:
@@ -33,16 +39,14 @@ def numbers(text: str) -> set[str]:
     """Numeric values with their unit when one follows ("98-99%", "30x", "12 weeks"), normalised."""
     found = set()
     for value, unit in _NUMBER.findall(str(text or "")):
-        number = re.sub(r"\s", "", value).replace("–", "-").replace(",", "")
+        number = re.sub(r"\s", "", value).replace("–", "-").replace("−", "-").replace(",", "")
         unit = (unit or "").casefold()
-        found.add(number + (("%" if unit in {"%", "percent"} else unit) if unit in _UNITS else ""))
+        found.add(number + _UNIT_ALIASES.get(unit, unit if unit in _UNITS else ""))
     return found
 
 
 def number_present(value: str, text: str) -> bool:
-    bare = re.sub(r"[^\d.\-]", "", value.split("%")[0]) or value
-    normalised = re.sub(r"\s", "", str(text or "")).replace("–", "-").replace(",", "")
-    return bare in normalised
+    return value in numbers(text)
 
 
 def terms(text: str) -> set[str]:
