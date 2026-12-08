@@ -25,6 +25,7 @@ class ChunkResponse(BaseModel):
     text: str
     content_hash: str
     section: str | None = None
+    experiment: str | None = None
 
 
 class ExtractedPaperMetadata(BaseModel):

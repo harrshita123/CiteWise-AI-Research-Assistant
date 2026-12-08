@@ -28,6 +28,7 @@ class VectorRepository:
                 "page_number": chunk.page_number, "chunk_index": chunk.chunk_index,
                 "content_hash": chunk.content_hash,
                 **({"section": chunk.section} if chunk.section else {}),
+                **({"experiment": chunk.experiment} if chunk.experiment else {}),
             } for chunk in chunks],
         )
 

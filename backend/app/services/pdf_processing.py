@@ -30,6 +30,14 @@ class TextChunk:
     text: str
     content_hash: str
     section: str | None = None
+    experiment: str | None = None
+
+
+EXPERIMENT_HEADING = re.compile(r"(?i:experiment|study|trial|cohort)\s+(?:[A-Z]\d*|\d+[A-Z]?)")
+_EXPERIMENT_SUBSECTION = re.compile(
+    r"(?:materials and methods|methods|results|participants|"
+    r"(?:experiment|study|trial|cohort) \w+ discussion)", re.I
+)
 
 
 _SCRIPT_DIGITS = "0123456789+-"
@@ -114,7 +122,8 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
                     key = _margin_key(text, line["bbox"][1], line["bbox"][3], page.rect.height)
                     spans = [span for span in line["spans"] if span.get("text", "").strip()]
                     size = max((span.get("size", 0) for span in spans), default=0)
-                    lines.append((text, key, size))
+                    bold = bool(spans) and all(span.get("flags", 0) & pymupdf.TEXT_FONT_BOLD for span in spans)
+                    lines.append((text, key, size, bold))
                     if key:
                         margin_keys.add(key)
                     character_count += len(text)
@@ -127,7 +136,7 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
         repeated_margins = {key for key, count in margin_counts.items() if count >= repeat_threshold}
         sizes = Counter()
         for _, lines in extracted:
-            for text, key, size in lines:
+            for text, key, size, _ in lines:
                 if key not in repeated_margins and size:
                     sizes[round(size, 1)] += len(text)
         body_size = sizes.most_common(1)[0][0] if sizes else 0
@@ -136,14 +145,15 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
             parts = []
             headings = []
             position = 0
-            for line, key, size in lines:
+            for line, key, size, bold in lines:
                 if key in repeated_margins:
                     continue
                 normalized = " ".join(line.split())
                 if parts:
                     position += 1
                 # Font-size is a layout hint, not proof of a semantic section.
-                if (body_size and size >= body_size * 1.2 and 3 <= len(normalized) <= 120
+                if (bold and (EXPERIMENT_HEADING.fullmatch(normalized) or _EXPERIMENT_SUBSECTION.fullmatch(normalized))
+                        or body_size and size >= body_size * 1.2 and 3 <= len(normalized) <= 120
                         and len(normalized.split()) <= 12 and re.search(r"[A-Za-z]", normalized)
                         and not normalized.endswith((".", "?", "!"))):
                     headings.append((position, normalized))
@@ -166,6 +176,7 @@ def create_chunks(
 
     chunks = []
     section = None
+    experiment = None
     for page in pages:
         boundaries = [(0, section)]
         for position, heading in page.headings:
@@ -174,6 +185,11 @@ def create_chunks(
             elif 0 < position < len(page.text):
                 boundaries.append((position, heading))
         for segment_index, (segment_start, section) in enumerate(boundaries):
+            if segment_index or (page.headings and page.headings[0][0] == 0):
+                if EXPERIMENT_HEADING.fullmatch(section):
+                    experiment = section
+                elif not _EXPERIMENT_SUBSECTION.fullmatch(section):
+                    experiment = None
             segment_end = boundaries[segment_index + 1][0] if segment_index + 1 < len(boundaries) else len(page.text)
             segment = page.text[segment_start:segment_end]
             offsets = tokenizer.encode(segment, add_special_tokens=False).offsets
@@ -185,7 +201,7 @@ def create_chunks(
                 if text:
                     chunks.append(TextChunk(
                         chunk_index=len(chunks), page_number=page.page_number, text=text,
-                        content_hash=sha256(text.encode("utf-8")).hexdigest(), section=section,
+                        content_hash=sha256(text.encode("utf-8")).hexdigest(), section=section, experiment=experiment,
                     ))
                 if end == len(offsets):
                     break

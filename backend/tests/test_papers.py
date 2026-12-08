@@ -186,6 +186,27 @@ class PdfProcessingTests(unittest.TestCase):
         self.assertIn("15", chunks[1].text)
         self.assertTrue(all(chunk.page_number == 1 for chunk in chunks))
 
+    def test_experiment_scope_survives_page_break_and_resets_at_new_experiment(self):
+        with pymupdf.open() as document:
+            for heading, body in [
+                ("Experiment 1", "A color-word interference task measured response accuracy."),
+                ("Results", "Mean response accuracy under interference was 94.8%."),
+                ("Experiment 2", "Mean response accuracy for the control task was 96.9%."),
+                ("General discussion", "The experiments used different procedures."),
+            ]:
+                page = document.new_page()
+                page.insert_text((40, 110), heading, fontname="hebo",
+                                 fontsize=16 if heading == "General discussion" else 10)
+                page.insert_text((40, 140), body, fontsize=10)
+            _, pages = extract_pages(document.tobytes(), 300, 10000)
+        chunks = create_chunks(pages, test_tokenizer())
+        self.assertEqual([(chunk.page_number, chunk.section, chunk.experiment) for chunk in chunks], [
+            (1, "Experiment 1", "Experiment 1"), (2, "Results", "Experiment 1"),
+            (3, "Experiment 2", "Experiment 2"), (4, "General discussion", None),
+        ])
+        self.assertNotIn("Experiment 1", chunks[1].text)
+        self.assertIn("94.8%", chunks[1].text)
+
     def test_chunking_without_headings_keeps_fallback_and_section_metadata_is_optional(self):
         _, pages = extract_pages(make_pdf("Simple plain evidence without special typography."), 300, 10000)
         chunks = create_chunks(pages, test_tokenizer())
@@ -197,11 +218,12 @@ class PdfProcessingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             vectors = VectorRepository(Path(directory))
             from app.services.pdf_processing import TextChunk
-            chunks = [TextChunk(0, 1, "Evidence under heading.", "first", "Unfamiliar heading"),
+            chunks = [TextChunk(0, 1, "Evidence under heading.", "first", "Unfamiliar heading", "Experiment 1"),
                       TextChunk(1, 2, "Legacy-style evidence.", "second")]
             vectors.save("alice", "paper", chunks, [[1.0, 0.0], [0.0, 1.0]])
             loaded = vectors.preview("alice", "paper", 0, 2)
             self.assertEqual([item.section for item in loaded], ["Unfamiliar heading", None])
+            self.assertEqual([item.experiment for item in loaded], ["Experiment 1", None])
             self.assertEqual(vectors.preview("bob", "paper", 0, 2), [])
 
     def test_rejects_scanned_encrypted_and_over_limit_documents(self):
