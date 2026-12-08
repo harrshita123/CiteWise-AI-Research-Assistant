@@ -160,13 +160,14 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
                 row, excerpt, gaps = alternative, alternative_text, alternative_gaps
                 result["retrieval"] = "indexed"
         if gaps and len(_anchors(claim["text"])) == 1 and len(assertion_parts(claim["text"])) > 1:
-            linked = [*stored]
+            linked = {row["id"]: row for row in stored}
             # Cover non-adjacent locations without requesting new embeddings.
             for offset in range(0, min(int(papers[paper_id].get("chunk_count") or 0), 64), 16):
-                linked.extend(_chunk_passage(chunk, paper_id, source_id)
-                              for chunk in ingestion.vectors.preview(owner, paper_id, offset=offset, limit=16)
-                              if chunk.page_number > 0 or chunk.section)
-            windows = [(candidate, window) for candidate in linked for window in dict.fromkeys(_windows(candidate["text"]))
+                for chunk in ingestion.vectors.preview(owner, paper_id, offset=offset, limit=16):
+                    if chunk.page_number > 0 or chunk.section:
+                        passage = _chunk_passage(chunk, paper_id, source_id)
+                        linked[passage["id"]] = passage
+            windows = [(candidate, window) for candidate in linked.values() for window in dict.fromkeys(_windows(candidate["text"]))
                        if _anchors(window) == _anchors(claim["text"])]
             bundle, components, conflicts = linked_bundle(claim["text"], windows, profile)
             result.update(components=components, conflicts=conflicts)

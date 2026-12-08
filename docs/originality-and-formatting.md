@@ -316,3 +316,29 @@ For a separate release option, set `ORCHESTRA_AUTOMATIC_ORIGINALITY_REVISION_ENA
 only after approval. This keeps detection, author review, and publication formatting available,
 preserves the final originality check for release-ready PDFs, and skips automatic revision stages
 already queued. The default preserves the current configuration.
+
+### Complementary passages and the adaptation source audit
+
+An indexed evidence bundle can now span pages when separate assertions link to the same explicit
+experiment in one approved paper. Each assertion carries its own passage and location. The
+preflight rejects cross-study combinations, mismatched experiment labels, and detected conflicting
+values. Unlabelled or ambiguous relationships stay in author review. The existing verifier and
+scientific preservation checks still govern acceptance.
+
+The approved adaptation PDF in the replay matched its archived file hash. The extraction and
+index both retained the reference to prefix tuning. The published paper compares several
+techniques, and its conclusion attributes the 98–99% result and under-5% parameter figure to
+LoRA and QLoRA. It does not present those figures as a Prefix-Tuning table-to-text result.
+The original Prefix-Tuning paper evaluates table-to-text and reports a different parameter figure.
+Adding its terminology to the saved numerical excerpt would create a cross-study misattribution.
+The saved adaptation claim requires author review. [Approved source](https://www.journalpro.ru/pdf-article/?id=15921)
+· [Original Prefix-Tuning paper](https://aclanthology.org/2021.acl-long.353/)
+
+| Fixture | Saved similarity | Open issues | New calls | Result |
+| --- | ---: | ---: | ---: | --- |
+| Parameter-efficient adaptation | 13.2% | 35 | 0 | Required attribution and methodology could not be grounded. |
+| Urban heat literature review | 27.6% | 46 | 1 | Qwen3 reported one missing finding and supplied no replacement. The validator stopped before evidence verification. |
+| Independent synthetic acoustics fixture | Not scored | Not scored | 0 | Preflight recovered the method on page 2 and the result on page 9. Separate experiment/source IDs and conflicting results were blocked. |
+
+The urban heat attempt took 12.6 seconds. No revision was accepted in the live replay.
+The saved manuscripts, scientific claims, values, and citations were preserved.

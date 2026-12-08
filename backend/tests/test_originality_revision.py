@@ -144,6 +144,29 @@ class EvidencePreflightTests(unittest.TestCase):
         other_source = ({**pages[1][0], "sourceId": "other"}, result)
         self.assertEqual(linked_bundle(claim, [pages[0], other_source])[0], [])
 
+    def test_preflight_recovers_non_adjacent_method_and_result_locations(self):
+        method = "Experiment 2 used Ridge-Match to classify acoustic signals."
+        result = "Experiment 2 reduced classification error for underwater acoustic signals by 12%."
+        claim = {**project(f"{method[:-1]}; {result}")["claims"][0],
+                 "passageId": "paper:4:method", "passage": method}
+        indexed = [
+            SimpleNamespace(chunk_index=4, page_number=2, content_hash="method", section="Methods", text=method),
+            SimpleNamespace(chunk_index=20, page_number=9, content_hash="result", section="Results", text=result),
+        ]
+
+        def preview(owner, paper, offset, limit):
+            self.assertEqual((owner, paper), ("owner", "paper"))
+            return [chunk for chunk in indexed if offset <= chunk.chunk_index < offset + limit]
+
+        ingestion = SimpleNamespace(vectors=SimpleNamespace(preview=preview))
+        snapshot = {"references": [{"id": "src", "paperId": "paper"}]}
+        with patch("app.services.revision_evidence.build_context", return_value={"evidence": []}):
+            prepared, checks = prepare_revision_evidence(ingestion, "owner", snapshot,
+                                                         {"paper": {**PAPER, "chunk_count": 21}}, [claim], {})
+        self.assertEqual(checks[0]["retrieval"], "indexed_bundle")
+        self.assertEqual(checks[0]["rules"], [])
+        self.assertEqual([row["locator"] for row in prepared[0]["evidencePassages"]], ["2", "9"])
+
     def test_attribution_repair_counts_only_for_the_same_source_and_overlap(self):
         old = {"section_id": "intro", "category": "missing_attribution", "severity": "high", "text": COPIED,
                "source": {"source_id": "src", "page": 3}, "review": "open"}
