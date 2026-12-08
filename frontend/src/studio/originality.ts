@@ -10,6 +10,7 @@ export type SectionMetric = { section_id: string; title: string; eligible: boole
   adjusted_words: number; exact_words: number; raw_similarity: number | null; adjusted_similarity: number | null;
   exact_similarity: number | null; semantic_indicators: number; repeated_content: number };
 export type OriginalityReport = { id?: string; status: string; status_label: string; outdated?: boolean; created?: string;
+  automatic_revision_enabled?: boolean;
   attempt?: number; trigger?: string; run_id?: string | null; policy?: Record<string, unknown> & { label?: string; overall_threshold?: number;
     section_threshold?: number; max_revision_attempts?: number };
   metrics?: { eligible_words: number; matched_words_raw: number; matched_words_adjusted: number; matched_words_exact: number;

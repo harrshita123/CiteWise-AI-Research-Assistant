@@ -118,6 +118,8 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
   const groups = matchesBySection(report);
   const unresolved = openMatches(report);
   const state = project.originality;
+  const reviewOnly = report?.automatic_revision_enabled === false ||
+    (report?.automatic_revision_enabled === undefined && state?.stopped === "automatic_revision_disabled");
   const maxAttempts = Number(report?.policy?.max_revision_attempts ?? 3);
   const timeline = attemptTimeline(run?.artifacts as { role: string; data: Record<string, unknown> }[] | undefined);
   const sections = project.sections.filter(section => groups.has(section.id) || metrics?.sections.some(row => row.section_id === section.id));
@@ -130,7 +132,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
       </div>
       <button type="button" className="studio-button secondary" disabled={!accountReady || active || Boolean(busy)} onClick={() => void check()}>
         {busy === "check" ? "Checking…" : report && report.status !== "not_checked" ? "Check again" : "Check originality"}</button>
-      {report && OPEN_STATES.has(report.status) && !active && state?.stopped !== "automatic_revision_disabled" && <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy)}
+      {report && OPEN_STATES.has(report.status) && !active && !reviewOnly && <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy)}
         onClick={() => void revise()}>{busy === "revise" ? "Starting…" : "Revise automatically"}</button>}
       <button type="button" className="studio-button secondary" disabled={active} onClick={onFormat}>Continue to Format</button>
     </div>
@@ -165,7 +167,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
     </div>}
     {state?.stopped === "revision_limit" && <p className="studio-note" role="status">Automatic revision reached its limit of {maxAttempts} attempts. Review the remaining matches below.</p>}
     {state?.stopped === "no_safe_passages" && <p className="studio-note" role="status">No untried passage qualified for automatic revision. The remaining matches need your review.</p>}
-    {state?.stopped === "automatic_revision_disabled" && <p className="studio-note" role="status">Automatic revision is disabled. Review the remaining matches before final formatting.</p>}
+    {reviewOnly && <p className="studio-note" role="status">Automatic revision is disabled. Review any flagged passages before final formatting.</p>}
     {state?.stopped === "revision_budget" && <p className="studio-note" role="status">Another automatic revision would exceed this project's model budget. Review the remaining matches below.</p>}
 
     <dl className="studio-originality-summary">

@@ -7,6 +7,7 @@ from time import monotonic
 
 from starlette.concurrency import run_in_threadpool
 
+from ..config import get_settings
 from ..telemetry import event
 from .originality import ALGORITHM_VERSION, STATUS_LABELS, evaluate, manuscript_fingerprint, resolve_policy, section_kind
 from .originality import corpus_fingerprint
@@ -119,10 +120,13 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
 
 
 def public_report(report: dict | None, project: dict | None = None) -> dict:
+    automatic_revision_enabled = get_settings().orchestra_automatic_originality_revision_enabled
     if not report:
-        return {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"]}
+        return {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"],
+                "automatic_revision_enabled": automatic_revision_enabled}
     body = {key: value for key, value in report.items() if key not in {"owner", "cache_key", "_id", "decisions"}}
     body["id"] = report["_id"]
+    body["automatic_revision_enabled"] = automatic_revision_enabled
     if project is not None:
         body["outdated"] = manuscript_fingerprint(comparable_sections(project)) != report.get("manuscript_fingerprint")
     return body

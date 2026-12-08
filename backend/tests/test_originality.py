@@ -3,7 +3,7 @@ import asyncio
 import os
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -243,6 +243,17 @@ class CorpusTests(unittest.TestCase):
 
 
 class ServiceAndEndpointTests(unittest.TestCase):
+    def test_review_only_mode_is_visible_before_and_after_a_report(self):
+        app, project_id, _ = self._app()
+        app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+        with patch("app.services.originality_service.get_settings",
+                   return_value=SimpleNamespace(orchestra_automatic_originality_revision_enabled=False)), TestClient(app) as client:
+            url = f"/api/v1/studio/projects/{project_id}/originality"
+            self.assertFalse(client.get(url).json()["automatic_revision_enabled"])
+            report = client.post(url, json={"version": 2}).json()
+            self.assertFalse(report["automatic_revision_enabled"])
+            self.assertEqual((report["status"], report["model_calls"]), ("revision_required", 0))
+
     def _app(self):
         from app.routers.originality import router
         app = FastAPI()
