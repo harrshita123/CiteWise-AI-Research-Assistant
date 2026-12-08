@@ -34,12 +34,18 @@ sudo loginctl enable-linger "$compiler"
 trap 'sudo journalctl -u "user@$uid.service" -n 20 --no-pager' ERR
 sudo systemctl start "user@$uid.service"
 as_compiler systemctl --user show-environment >/dev/null
-as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d"
+as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d" "/home/$compiler/.config/docker"
 # The host network lets the daemon pull the same digest from the existing loopback-only CI registry.
 # Compile containers still use --network=none through the production worker.
 printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=host\n' |
     as_compiler tee "/home/$compiler/.config/systemd/user/docker.service.d/registry.conf" >/dev/null
-as_compiler dockerd-rootless-setuptool.sh install --force
+# This daemon only pulls from the local registry and runs containers with no network.
+printf '{"bridge":"none","iptables":false,"ip6tables":false}\n' |
+    as_compiler tee "/home/$compiler/.config/docker/daemon.json" >/dev/null
+if ! as_compiler dockerd-rootless-setuptool.sh install --force; then
+    sudo journalctl "_UID=$uid" _SYSTEMD_USER_UNIT=docker.service -n 25 --no-pager
+    exit 1
+fi
 as_compiler systemctl --user is-active docker.service
 docker start citewise-ci-registry >/dev/null
 as_compiler docker --host "unix://$runtime/docker.sock" pull "$image"
