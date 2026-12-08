@@ -88,7 +88,7 @@ class OrchestraRunRepository:
         if extend:
             push["stages"] = {"$each": list(extend)}
             increments["expected_dispatches"] = sum(row.get("estimated_batches", 1) for row in extend
-                                                    if row["role"] not in {"originality_check", "originality_literature", "references"})
+                                                    if row["role"] not in {"originality_check", "originality_literature", "originality_outline", "publication_format", "references"})
         result = await self.collection.update_one(self.fence(job), {"$push": push,
             "$inc": increments, "$set": fields,
             "$unset": {"lease": "", "lease_until": "", "reason": "", "ready_at": "", "step_retries": ""}})

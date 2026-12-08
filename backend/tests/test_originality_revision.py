@@ -104,8 +104,10 @@ class RevisionLoopTests(unittest.TestCase):
         artifact, extension = call.args[1], call.kwargs["extend"]
         self.assertEqual(artifact["data"]["status"], "revision_required")
         self.assertEqual([row["role"] for row in extension],
-                         ["originality_literature", "section", "final_verify", "references", "originality_check"])
-        self.assertEqual(extension[1]["action"], "originality")
+                         ["originality_literature", "originality_outline", "section", "final_verify", "references", "originality_check"])
+        self.assertEqual(extension[2]["action"], "originality")
+        self.assertEqual([row["text"] for row in extension[2]["preserve"]], [COPIED])  # supported findings travel with the rewrite
+        self.assertEqual(extension[2]["preserve"][0]["passages"], ["paper:0:hash"])
         self.assertEqual(extension[-1]["attempt"], 1)
         self.assertEqual(extension[-1]["before"], artifact["data"]["report_id"])
         state = harness.saved["project"]["originality"]
@@ -139,16 +141,19 @@ class RevisionLoopTests(unittest.TestCase):
     def test_a_rewrite_emptied_by_verification_is_restored_not_counted_as_improvement(self):
         harness = Harness(project(""))
         harness.saved["project"]["sectionHistory"] = {"intro": [{"runId": "run", "body": COPIED, "generated": {"state": "verified"},
-                                                                 "claims": [{"id": "c1", "sectionId": "intro", "text": COPIED, "sourceId": "other"}]}]}
+                                                                 "claims": [{"id": "c1", "sectionId": "intro", "text": COPIED, "sourceId": "other", "status": "Supported"}]}]}
         job = harness.job([{"role": "originality_check", "attempt": 1, "before": "previous"}])
         job["artifacts"] = [{"role": "originality_check", "data": {"regenerating": ["intro"]}}]
         call = harness.run(job)
         data = call.args[1]["data"]
-        self.assertEqual(data["restored"], [{"section": "intro", "words_before": 17, "words_after": 0}])
+        self.assertEqual([(row["section"], row["words_before"], row["words_after"]) for row in data["restored"]], [("intro", 17, 0)])
+        self.assertIn("supported_claims", data["restored"][0]["failed"])
         self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED)  # the previous text came back
         self.assertEqual(data["status"], "revision_required")  # and is measured as it is, not as an empty section
-        self.assertEqual(data["needs_author"], ["intro"])
-        self.assertEqual(call.kwargs["extend"], [])  # a restored section is not rewritten again automatically
+        # Attempts remain, so the rolled-back section is revised again with its preserved findings.
+        self.assertEqual([row["role"] for row in call.kwargs["extend"]][:3], ["originality_literature", "originality_outline", "section"])
+        self.assertEqual(call.kwargs["extend"][2]["preserve"][0]["text"], COPIED)
+        self.assertTrue(call.kwargs["extend"][2]["rejected"] is not None)
         self.assertEqual(harness.saved["project"]["originality"]["restored"], ["intro"])
 
     def test_literature_step_preserves_a_full_version_and_reassesses_sources(self):
@@ -171,7 +176,7 @@ class RevisionLoopTests(unittest.TestCase):
     def test_regeneration_avoids_copied_wording_and_keeps_the_previous_section(self):
         harness = Harness(project())
         first = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
-        section_stage = first.kwargs["extend"][1]
+        section_stage = first.kwargs["extend"][2]
         job = harness.job([section_stage])
         job["request"]["task"] = "originality_revision"
         sent = {}

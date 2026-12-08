@@ -14,6 +14,8 @@ from app.models import UserResponse
 from app.services import orchestra_compiler
 from app.services.formatting_service import format_manuscript
 from app.services.orchestra_compiler import compiler_available
+from app.services.originality import manuscript_fingerprint
+from app.services.originality_service import comparable_sections
 from app.services.publication_templates import (PROFILES, canonical, log_checks, manuscript_revision, pdf_checks, render_latex,
                                                 running_title, structural_checks)
 
@@ -201,6 +203,9 @@ class EndpointTests(unittest.TestCase):
         self.app.state.paper_repository = SimpleNamespace(find=AsyncMock(return_value={**META["p1"], "id": "p1", "status": "ready"}))
         self.app.state.formatting_artifacts = Artifacts()
         self.app.state.user_repository = SimpleNamespace(find_by_id=AsyncMock(return_value=None))
+        self.report = {"_id": "r1", "status": "no_unresolved_issues", "summary": {"open_issues": 0},
+                       "manuscript_fingerprint": manuscript_fingerprint(comparable_sections(PROJECT))}
+        self.app.state.originality_reports = SimpleNamespace(latest=AsyncMock(side_effect=lambda owner, project: self.report))
 
     def login(self, user="owner"):
         self.app.dependency_overrides[get_current_user] = lambda: UserResponse(id=user, email=f"{user}@example.org", role="user")
@@ -237,6 +242,23 @@ class EndpointTests(unittest.TestCase):
     def test_anonymous_requests_are_rejected(self):
         with TestClient(self.app) as client:
             self.assertEqual(client.get("/api/v1/studio/projects/publication-templates").status_code, 401)
+
+    def test_unresolved_or_outdated_originality_blocks_final_validation(self):
+        self.login()
+        base = f"/api/v1/studio/projects/{self.project_id}/format"
+        with patch("app.services.formatting_service.compiler_available", return_value=True), \
+             patch("app.services.formatting_service.compile_pdf_with_log", return_value=(b"%PDF-1.5", "")), \
+             patch("app.services.formatting_service.pdf_checks", return_value=({"page_count": 2, "columns_detected": 2}, [])), \
+             TestClient(self.app) as client:
+            self.report = {**self.report, "_id": "r2", "status": "human_review_required", "summary": {"open_issues": 4}}
+            final = client.post(base, json={"version": 4, "template": "ieee_conference", "final": True}).json()
+            self.assertEqual(final["validation"]["status"], "blocking_issues")
+            self.assertIn("originality_unresolved", [row["code"] for row in final["validation"]["issues"]])
+            draft = client.post(base, json={"version": 4, "template": "springer_lncs"}).json()
+            self.assertEqual([row["severity"] for row in draft["validation"]["issues"] if row["code"] == "originality_unresolved"], ["advisory"])
+            self.report = {**self.report, "_id": "r3", "status": "no_unresolved_issues", "manuscript_fingerprint": "older"}
+            stale = client.post(base, json={"version": 4, "template": "ieee_conference", "final": True}).json()
+            self.assertIn("originality_outdated", [row["code"] for row in stale["validation"]["issues"]])
 
     def test_registry_lists_profiles_with_versions_and_sources(self):
         self.login()

@@ -33,13 +33,14 @@ from .manuscript_plan import DETERMINISTIC, PURPOSE, is_review, section_role
 from .pdf_processing import original_page_texts
 from .studio_writing import WritingProviderError, rank_indexed_windows, section_kind
 from .verification_gates import ready_for_research
-from .originality_service import run_check as originality_check
+from .originality_service import _embedder as originality_embedder, run_check as originality_check
+from .revision_gate import assess as assess_revision, preserve_list
 
 # UTF-8 bytes conservatively bound input tokens for the fixed prompt and bounded payload.
 CALL_TOKEN_RESERVATION = 70_000 + OUTPUT_RESERVATION
 ORCHESTRA_VERSION = "orchestra-v12"  # v12: assertion checks, clause-level verification, grouped purpose review, evidence-first drafting; v11: bracketed trailing alias pointers stripped, Improve keeps numbers/hedges/attribution; v10: known passage aliases never reach text; v9 support-quote rules
 NO_MODEL = {"results", "references", "figure", "keywords", "search_methods", "author_methods", "matrix", "preserve_verified", "author_claims",
-            "originality_check", "originality_literature"}
+            "originality_check", "originality_literature", "originality_outline", "publication_format"}
 # Claims are verified in bounded batches after all sections are written.
 VERIFY_BATCH_CLAIMS = 10
 VERIFY_BATCH_CHARS = 7000
@@ -493,6 +494,10 @@ async def execute_step(app, job):
                     "missing": missing, "written": written, "origin": origin}
         elif role == "originality_check":
             data, extension = await originality_step(app, job, step)
+        elif role == "originality_outline":
+            data = await originality_outline(app, job, step)
+        elif role == "publication_format":
+            data = await publication_format_step(app, job, step)
         elif role == "originality_literature":
             papers = await check_source_versions(app, job)
             data = await originality_literature(app, job, step, papers)
@@ -646,6 +651,7 @@ async def execute_step(app, job):
             context = await run_in_threadpool(build_context, app.state.ingestion_service, job["owner"], source,
                                                 papers, heading, job["request"]["instructions"],
                                                 per_paper=7 if getattr(agents.transport, "name", None) == "Ollama" else 3)
+            originality_pool = list(context["evidence"])
             if getattr(agents.transport, "name", None) == "Ollama":
                 idea = source["idea"]
                 context["evidence"] = rank_indexed_windows(context["evidence"], " ".join((
@@ -742,6 +748,22 @@ async def execute_step(app, job):
                 if action == "originality":
                     payload["copied_wording"] = await copied_wording(app, job, step)
                     payload["draft"] = ""  # the earlier wording is what must not be reused
+                    preserve = step.get("preserve") or []
+                    if preserve:
+                        # Every supported finding of the earlier text must survive, restated, with its numbers and source.
+                        payload["must_preserve"] = [{"finding": row["text"], "numbers": row["numbers"]} for row in preserve]
+                        payload["instructions"] += (" must_preserve lists findings the earlier version established from the evidence."
+                                                    " Keep every one of them, restated in your own words, with all its numbers and units,"
+                                                    " cited to the passage it came from. Do not drop findings to shorten the section.")
+                        wanted = {passage for row in preserve for passage in row.get("passages", [])}
+                        pool = {row["id"]: row for row in originality_pool + context["evidence"]}
+                        kept = [pool[passage] for passage in wanted if passage in pool]
+                        if kept:
+                            context["evidence"] = kept + [row for row in context["evidence"] if row["id"] not in wanted]
+                            payload["passages"] = _passages(context)
+                            annotate_passages(payload["passages"], context["evidence"], saved_project)
+                    if step.get("rejected"):
+                        payload["instructions"] += " The previous rewrite was rejected because it lost information; keep the section complete."
                 if action == "expand" and current:
                     # The section's existing text is context to extend, never to repeat.
                     payload["written_sections"] = [{"heading": current["title"], "summary": current["body"][:900]},
@@ -1619,28 +1641,45 @@ async def originality_step(app, job, step):
     attempt = int(step.get("attempt") or 0)
     if repository is None:
         return {"kind": "originality", "status": "failed", "reason": "originality_unavailable", "attempt": attempt}, []
-    restored = []
+    restored, gate_results = [], []
     if step.get("before"):
-        # A rewrite that verification emptied (or cut to a fraction) must not count as an improvement: the previous
-        # text and statements come back and the section goes to the author. Measured before the recheck.
+        # Quality gate before the recheck: a rewrite that lost supported statements, numbers, method terms, attribution,
+        # completeness or meaning is rolled back to the previous version. A lower similarity never compensates.
         regenerated = next((row["data"].get("regenerating") or [] for row in reversed(job["artifacts"])
                             if row.get("role") == "originality_check"), [])
-        def restore_lost(project):
-            for section_id in regenerated:
-                section = next((row for row in project.get("sections", []) if row["id"] == section_id), None)
-                previous = next((entry for entry in reversed((project.get("sectionHistory") or {}).get(section_id, []))
-                                 if entry.get("runId") == job["_id"]), None)
-                if not section or not previous:
+        embed = originality_embedder(app.state.ingestion_service)
+        saved_now = (await app.state.studio_repository.find(job["owner"], job["project"]))["project"]
+        decisions = {}
+        for section_id in regenerated:
+            section = next((row for row in saved_now.get("sections", []) if row["id"] == section_id), None)
+            previous = next((entry for entry in reversed((saved_now.get("sectionHistory") or {}).get(section_id, []))
+                             if entry.get("runId") == job["_id"]), None)
+            if not section or not previous:
+                continue
+            result = await run_in_threadpool(assess_revision, section_id, previous.get("body", ""), previous.get("claims") or [],
+                                             section.get("body", ""), saved_now.get("claims", []), embed)
+            decisions[section_id] = (result, previous)
+            gate_results.append(result)
+
+        def apply_gate(project):
+            for section_id, (result, previous) in decisions.items():
+                if result["accepted"]:
                     continue
-                before_words, after_words = len(previous.get("body", "").split()), len(section.get("body", "").split())
-                if before_words and after_words < ORIGINALITY_KEEP_SHARE * before_words:
-                    section["body"] = previous.get("body", "")
-                    if previous.get("generated") is not None:
-                        section["generated"] = previous["generated"]
-                    project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id] + list(previous.get("claims") or [])
-                    restored.append({"section": section_id, "words_before": before_words, "words_after": after_words})
+                section = next((row for row in project.get("sections", []) if row["id"] == section_id), None)
+                if not section:
+                    continue
+                section["body"] = previous.get("body", "")
+                if previous.get("generated") is not None:
+                    section["generated"] = previous["generated"]
+                project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id] + list(previous.get("claims") or [])
+                restored.append({"section": section_id, "failed": result["failed"], "lost": result["lost"],
+                                 "words_before": result["checks"]["completeness"]["words_before"],
+                                 "words_after": result["checks"]["completeness"]["words_after"]})
             return {"restored": len(restored)}
-        await persist(app, job, restore_lost)
+        if decisions:
+            await persist(app, job, apply_gate)
+        event("REVISION_QUALITY_GATE", project_id=job["project"], run_id=job["_id"], attempt=attempt,
+              accepted=sum(row["accepted"] for row in gate_results), rejected=len(restored))
         if restored:
             event("ORIGINALITY_REVISION_RESTORED", project_id=job["project"], run_id=job["_id"], attempt=attempt, section_count=len(restored))
     record = await app.state.studio_repository.find(job["owner"], job["project"])
@@ -1649,6 +1688,8 @@ async def originality_step(app, job, step):
     policy, metrics = report.get("policy") or {}, report.get("metrics") or {}
     project = record["project"]
     data = {"kind": "originality", "report_id": report["_id"], "status": report["status"], "attempt": attempt, "restored": restored,
+            "quality_gate": [{"section": row["section"], "accepted": row["accepted"], "failed": row["failed"], "checks": row["checks"]}
+                             for row in gate_results],
             "eligible_words": metrics.get("eligible_words"),
             "raw_similarity": metrics.get("raw_similarity"), "adjusted_similarity": metrics.get("adjusted_similarity"),
             "open_issues": (report.get("summary") or {}).get("open_issues", 0), "affected_sections": report.get("affected_sections", []),
@@ -1669,8 +1710,7 @@ async def originality_step(app, job, step):
             row = sections.get(section_id)
             if not row:
                 continue
-            if section_role(row["title"]) in ORIGINALITY_FIXED or unmapped_sentences(project, row) or any(
-                    item["section"] == section_id for item in restored):
+            if section_role(row["title"]) in ORIGINALITY_FIXED or unmapped_sentences(project, row):
                 needs_author.append(section_id)  # author-written or deterministic text is never rewritten automatically
             else:
                 regenerable.append(section_id)
@@ -1680,21 +1720,28 @@ async def originality_step(app, job, step):
         if attempt >= maximum:
             event("REVISION_LIMIT_REACHED", project_id=job["project"], run_id=job["_id"], attempt=attempt, maximum=maximum)
             data["stopped"], state = "revision_limit", "human_review_required"
+            needs_author += [section_id for section_id in regenerable if section_id not in needs_author]
         elif not regenerable:
             data["stopped"], state = "author_text", "human_review_required"
         elif budget_left < estimated:
             data["stopped"], state = "revision_budget", "human_review_required"
         else:
             nxt = attempt + 1
-            extension = [{"role": "originality_literature", "attempt": nxt, "report": report["_id"], "sections": regenerable}]
+            extension = [{"role": "originality_literature", "attempt": nxt, "report": report["_id"], "sections": regenerable},
+                         {"role": "originality_outline", "attempt": nxt, "sections": regenerable}]
             for section_id in regenerable:
                 purpose = section_role(sections[section_id]["title"])
+                # The supported findings of the current text travel with the rewrite so that none of them is lost.
                 extension.append({"role": "literature" if purpose == "literature" else "section", "section": section_id,
-                                  "purpose": purpose, "action": "originality", "attempt": nxt, "report": report["_id"]})
+                                  "purpose": purpose, "action": "originality", "attempt": nxt, "report": report["_id"],
+                                  "preserve": preserve_list(sections[section_id].get("body", ""), project.get("claims", []), section_id),
+                                  "rejected": next((item["lost"] for item in restored if item["section"] == section_id), None)})
             extension += [{"role": "final_verify", "estimated_batches": ORIGINALITY_ESTIMATED_VERIFY, "originality_attempt": nxt},
                           {"role": "references"}, {"role": "originality_check", "attempt": nxt, "before": report["_id"]}]
             state = "regenerating"
-        data.update(regenerating=regenerable, needs_author=needs_author)
+        data.update(regenerating=regenerable if extension else [], needs_author=needs_author)
+    if report["status"] == "no_unresolved_issues" and (project.get("publication") or {}).get("template") in {"ieee_conference", "springer_lncs"}:
+        extension = [{"role": "publication_format"}]
     summary = {"status": state, "reportId": report["_id"], "attempt": attempt, "runId": job["_id"], "updated": now().isoformat(),
                "adjustedSimilarity": metrics.get("adjusted_similarity"), "rawSimilarity": metrics.get("raw_similarity"),
                "needsAuthor": data.get("needs_author", []), "stopped": data.get("stopped"),
@@ -1741,6 +1788,55 @@ async def originality_literature(app, job, step, papers):
         return {"version_saved": version_entry["id"]}
     written = await persist(app, job, save)
     return {"kind": "originality_literature", "attempt": step["attempt"], "sections": reassessment, "written": written}
+
+
+async def originality_outline(app, job, step):
+    """Reassess the outline around the revised sections without changing the topic or headings automatically: each
+    affected section must still exist, keep a short heading and a purpose distinct from the other sections."""
+    saved = (await app.state.studio_repository.find(job["owner"], job["project"]))["project"]
+    sections = saved.get("sections", [])
+    roles = {}
+    for row in sections:
+        roles.setdefault(section_role(row["title"]), []).append(row["id"])
+    notes = []
+    for section_id in step["sections"]:
+        row = next((item for item in sections if item["id"] == section_id), None)
+        if not row:
+            notes.append({"section": section_id, "finding": "removed_from_outline"})
+            continue
+        role = section_role(row["title"])
+        if len(row["title"].split()) > 12:
+            notes.append({"section": section_id, "finding": "long_heading"})
+        if role not in {"section", "literature", "other"} and len(roles.get(role, [])) > 1:
+            notes.append({"section": section_id, "finding": "shared_purpose", "with": [item for item in roles[role] if item != section_id]})
+    event("OUTLINE_REASSESSED", project_id=job["project"], run_id=job["_id"], attempt=step.get("attempt"),
+          section_count=len(step["sections"]), finding_count=len(notes))
+    return {"kind": "originality_outline", "attempt": step.get("attempt"), "outline_changed": False, "notes": notes,
+            "decision": "Outline kept; findings are shown to the author." if notes else "Outline kept; affected sections still fit their purposes."}
+
+
+async def publication_format_step(app, job, step):
+    """Format and validate with the author's chosen template once originality and evidence checks allow it (no model)."""
+    from ..config import get_settings
+    from .formatting_service import format_manuscript
+    from .orchestra_export import UnverifiedReferences
+    record = await app.state.studio_repository.find(job["owner"], job["project"])
+    project = record["project"]
+    template = (project.get("publication") or {}).get("template")
+    if template not in {"ieee_conference", "springer_lncs"} or not getattr(app.state, "formatting_artifacts", None):
+        return {"kind": "publication_format", "status": "skipped", "reason": "no_template_selected" if template not in
+                {"ieee_conference", "springer_lncs"} else "formatting_unavailable"}
+    references = [{"id": row["id"], "paperId": row.get("paperId")} for row in project.get("candidates", [])
+                  if row["id"] in project.get("approved", [])][:100]
+    metadata = await owned_papers(app.state.paper_repository, job["owner"], references)
+    try:
+        artifact = await format_manuscript(app.state, get_settings(), job["owner"], job["project"], record, metadata, template,
+                                           final=True, allow_unverified=False)
+    except UnverifiedReferences as exc:
+        return {"kind": "publication_format", "status": "blocked", "template": template, "reason": "unverified_references",
+                "references": len(exc.references)}
+    return {"kind": "publication_format", "status": artifact["validation"]["status"], "template": template,
+            "artifact": artifact["_id"], "blocking": artifact["validation"]["blocking"], "advisory": artifact["validation"]["advisory"]}
 
 
 async def run_worker(app):

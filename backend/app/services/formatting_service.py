@@ -15,6 +15,22 @@ from .publication_templates import (PROFILES, RENDERER_VERSION, log_checks, manu
                                     structural_checks)
 
 
+async def originality_gate(state, owner, project_id, project) -> dict:
+    from .originality import manuscript_fingerprint
+    from .originality_service import comparable_sections
+    repository = getattr(state, "originality_reports", None)
+    report = await repository.latest(owner, project_id) if repository else None
+    if not report:
+        return {"code": "originality_not_checked", "report": None, "message": "The originality check has not been run."}
+    if report.get("manuscript_fingerprint") != manuscript_fingerprint(comparable_sections(project)):
+        return {"code": "originality_outdated", "report": report["_id"], "message": "The manuscript changed after the originality check."}
+    if report.get("status") != "no_unresolved_issues":
+        open_issues = (report.get("summary") or {}).get("open_issues", 0)
+        return {"code": "originality_unresolved", "report": report["_id"],
+                "message": f"Originality review is unresolved ({report.get('status_label') or report.get('status')}; {open_issues} open issues)."}
+    return {"code": "", "report": report["_id"], "message": ""}
+
+
 def validation_summary(issues: list[dict], compiled: bool, sandbox: bool, final: bool = True) -> dict:
     """"Template validation completed" only for a final check whose actual checks all passed."""
     blocking = [row for row in issues if row["severity"] == "blocking"]
@@ -38,8 +54,9 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     began = monotonic()
     project = record["project"]
     revision = manuscript_revision(project, record["version"])
+    originality = await originality_gate(state, owner, project_id, project)
     options = {"citation_style": citation_style, "allow_unverified": allow_unverified, "disclosure": disclosure, "final": final,
-               "figures": [hashlib.sha256(content).hexdigest() for _, content in figures]}
+               "figures": [hashlib.sha256(content).hexdigest() for _, content in figures], "originality": originality}
     key = hashlib.sha256(json.dumps([RENDERER_VERSION, template, profile["version"], revision["fingerprint"], options,
                                      settings.orchestra_latex_image], sort_keys=True).encode()).hexdigest()
     repository = state.formatting_artifacts
@@ -54,6 +71,9 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     except UnverifiedReferences:
         raise
     issues = structural_checks(doc, profile, final)
+    if originality["code"]:
+        # A formatted document is never called final while its originality review is missing, outdated or unresolved.
+        issues.append({"code": originality["code"], "severity": "blocking" if final else "advisory", "message": originality["message"]})
     sandbox = compiler_available(settings.orchestra_latex_image)
     pdf, log, measurements, compiled = None, "", {}, False
     if sandbox:
