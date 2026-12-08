@@ -247,9 +247,11 @@ class ServiceAndEndpointTests(unittest.TestCase):
         app, project_id, _ = self._app()
         app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
         with patch("app.services.originality_service.get_settings",
-                   return_value=SimpleNamespace(orchestra_automatic_originality_revision_enabled=False)), TestClient(app) as client:
+                   return_value=SimpleNamespace(orchestra_automatic_originality_revision_enabled=False,
+                                                orchestra_ai_claim_correction_enabled=False)), TestClient(app) as client:
             url = f"/api/v1/studio/projects/{project_id}/originality"
             self.assertFalse(client.get(url).json()["automatic_revision_enabled"])
+            self.assertFalse(client.get(url).json()["ai_correction_enabled"])
             report = client.post(url, json={"version": 2}).json()
             self.assertFalse(report["automatic_revision_enabled"])
             self.assertEqual((report["status"], report["model_calls"]), ("revision_required", 0))

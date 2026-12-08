@@ -30,7 +30,10 @@ class Settings(BaseSettings):
     mongodb_database: str = "citewise"
     jwt_secret: str = Field(default="", min_length=32, validate_default=False)
     citewise_demo_mode: bool = False
-    orchestra_automatic_originality_revision_enabled: bool = True
+    # Review-only by default: automatic rewriting for similarity has not passed live validation.
+    orchestra_automatic_originality_revision_enabled: bool = False
+    # Experimental model-written correction proposals for flagged claims; manual author corrections never need this.
+    orchestra_ai_claim_correction_enabled: bool = False
     orchestra_latex_image: str = ""
     orchestra_latex_socket: str = ""
     # Optional parent folder for sandbox build directories. It must be shared with the container runtime

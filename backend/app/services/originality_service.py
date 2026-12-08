@@ -120,13 +120,14 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
 
 
 def public_report(report: dict | None, project: dict | None = None) -> dict:
-    automatic_revision_enabled = get_settings().orchestra_automatic_originality_revision_enabled
+    settings = get_settings()
+    flags = {"automatic_revision_enabled": settings.orchestra_automatic_originality_revision_enabled,
+             "ai_correction_enabled": settings.orchestra_ai_claim_correction_enabled}
     if not report:
-        return {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"],
-                "automatic_revision_enabled": automatic_revision_enabled}
+        return {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"], **flags}
     body = {key: value for key, value in report.items() if key not in {"owner", "cache_key", "_id", "decisions"}}
     body["id"] = report["_id"]
-    body["automatic_revision_enabled"] = automatic_revision_enabled
+    body.update(flags)
     if project is not None:
         body["outdated"] = manuscript_fingerprint(comparable_sections(project)) != report.get("manuscript_fingerprint")
     return body

@@ -230,6 +230,13 @@ class EvidencePreflightTests(unittest.TestCase):
 
 
 class RevisionLoopTests(unittest.TestCase):
+    def setUp(self):
+        # The experimental automatic loop is off by default; these tests exercise it when explicitly enabled.
+        settings = get_settings().model_copy(update={"orchestra_automatic_originality_revision_enabled": True})
+        patcher = patch("app.services.orchestra_runs.get_settings", return_value=settings)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_release_switch_keeps_detection_and_stops_automatic_revision(self):
         harness = Harness(project())
         settings = get_settings().model_copy(update={"orchestra_automatic_originality_revision_enabled": False})
