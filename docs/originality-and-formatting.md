@@ -339,6 +339,9 @@ The saved adaptation claim requires author review. [Approved source](https://www
 | Parameter-efficient adaptation | 13.2% | 35 | 0 | Required attribution and methodology could not be grounded. |
 | Urban heat literature review | 27.6% | 46 | 1 | Qwen3 reported one missing finding and supplied no replacement. The validator stopped before evidence verification. |
 | Independent synthetic acoustics fixture | Not scored | Not scored | 0 | Preflight recovered the method on page 2 and the result on page 9. Separate experiment/source IDs and conflicting results were blocked. |
+| Independent public audiovisual Stroop paper | Not scored | Not scored | 0 | Extraction kept the 94.8% result on page 7, but the chunk retained the Abstract heading. The experiment link remained unresolved. The check also withheld the audio-only value when presented as the incongruent result. |
 
 The urban heat attempt took 12.6 seconds. No revision was accepted in the live replay.
 The saved manuscripts, scientific claims, values, and citations were preserved.
+The independent public fixture shows that correctly extracting values is insufficient when the indexed
+section boundary loses the experiment label. [Audiovisual Stroop source](https://doi.org/10.1371/journal.pone.0210736)

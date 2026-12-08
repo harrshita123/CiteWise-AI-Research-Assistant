@@ -11,8 +11,13 @@ compiler=citewise-latex-ci
 backend=$PWD
 
 if ! command -v dockerd-rootless-setuptool.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+    sudo install -d -m 0755 /etc/apt/keyrings
+    curl -fsSL --max-time 20 https://download.docker.com/linux/ubuntu/gpg |
+        sudo tee /etc/apt/keyrings/citewise-docker.asc >/dev/null
+    printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/citewise-docker.asc] https://download.docker.com/linux/ubuntu noble stable' |
+        sudo tee /etc/apt/sources.list.d/citewise-docker.list >/dev/null
     sudo apt-get update -qq
-    sudo apt-get install -y docker-ce-rootless-extras uidmap
+    sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras uidmap dbus-user-session
 fi
 sudo useradd --create-home --user-group --shell /bin/bash "$compiler"
 uid=$(id -u "$compiler")
