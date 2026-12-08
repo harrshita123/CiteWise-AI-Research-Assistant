@@ -26,6 +26,9 @@ class Policy(BaseModel):
     exclude_terminology: bool | None = None
     max_revision_attempts: int | None = Field(default=None, ge=0, le=POLICY_LIMITS["max_revision_attempts"][1])
     required_coverage: float | None = Field(default=None, ge=0, le=1)
+    # Author opt-in: compare with open-access publications found by a topic search (only topic keywords are sent).
+    external_discovery: bool | None = None
+    external_limit: int | None = Field(default=None, ge=1, le=10)
 
 
 class RunCheck(BaseModel):

@@ -31,6 +31,7 @@ from .repositories.orchestra_cache import OrchestraCache
 from .repositories.originality import OriginalityReportRepository
 from .routers.originality import router as originality_router
 from .repositories.formatting import FormattingArtifactRepository
+from .services.originality_external import ExternalTextCache
 from .routers.formatting import router as formatting_router
 from .repositories.gemini_budget import BudgetLimits, GeminiBudget
 from .providers.gemini_transport import GeminiRESTTransport
@@ -123,6 +124,8 @@ async def _lifespan(app: FastAPI):
                 await app.state.orchestra_runs.ensure_indexes()
                 app.state.originality_reports = OriginalityReportRepository(database["originality_reports"])
                 await app.state.originality_reports.ensure_indexes()
+                app.state.originality_external_cache = ExternalTextCache(database["originality_external_texts"])
+                await app.state.originality_external_cache.ensure_indexes()
                 app.state.formatting_artifacts = FormattingArtifactRepository(database["formatting_artifacts"])
                 await app.state.formatting_artifacts.ensure_indexes()
                 app.state.orchestra_transport = app.state.orchestra_budget = app.state.orchestra_cache = None

@@ -438,16 +438,18 @@ def pdf_checks(pdf: bytes, profile: dict, page_limit: int | None = None) -> tupl
     with pymupdf.open(stream=pdf, filetype="pdf") as document:
         pages = document.page_count
         width, height = document[0].rect.width, document[0].rect.height
-        page_blocks = []
+        page_blocks, all_blocks = [], []
         for number in range(pages):
             page = document[number]
-            blocks = [block for block in page.get_text("blocks") if len(str(block[4]).split()) >= 8]
+            every = [block for block in page.get_text("blocks") if str(block[4]).strip()]
+            all_blocks += every
+            blocks = [block for block in every if len(str(block[4]).split()) >= 8]
             if number == 0:
                 blocks = [block for block in blocks if block[1] > page.rect.height * 0.35]  # below the title block
             page_blocks.append(blocks)
-        everything = [block for blocks in page_blocks for block in blocks]
-        # The text area is the union of all text blocks; a column-width block is clearly narrower than it.
-        area = (max(block[2] for block in everything) - min(block[0] for block in everything)) if everything else 0
+        # The text area is the union of every text block (title, headers and references included); a column-width block
+        # is clearly narrower than it.
+        area = (max(block[2] for block in all_blocks) - min(block[0] for block in all_blocks)) if all_blocks else 0
         detected = []
         for blocks in page_blocks:
             if len(blocks) < 2 or not area:

@@ -368,6 +368,11 @@ class RealCompilationTests(unittest.TestCase):
         self.assertEqual([row for row in log_checks(log) if row["severity"] == "blocking"], [])
         self.assertEqual(issues, [])
 
+    def test_a_short_one_page_ieee_paper_is_still_measured_as_two_columns(self):
+        pdf, _ = self.compile("ieee_conference")
+        measured, issues = pdf_checks(pdf, PROFILES["ieee_conference"])
+        self.assertEqual((measured["page_count"], measured["columns_detected"], issues), (1, 2, []))
+
     def test_ieee_figures_equations_long_headings_and_multiple_pages(self):
         import pymupdf
         pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 400, 240), 0)

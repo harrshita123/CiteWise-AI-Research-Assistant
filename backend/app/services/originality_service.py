@@ -9,7 +9,9 @@ from starlette.concurrency import run_in_threadpool
 
 from ..telemetry import event
 from .originality import ALGORITHM_VERSION, STATUS_LABELS, evaluate, manuscript_fingerprint, resolve_policy, section_kind
+from .originality import corpus_fingerprint
 from .originality_corpus import build_corpus, project_sources
+from .originality_external import fetch_texts, search_records
 
 
 def comparable_sections(project: dict) -> list[dict]:
@@ -44,6 +46,22 @@ async def owned_project_papers(paper_repository, owner: str, project: dict) -> d
     return papers
 
 
+async def external_corpus(state, project: dict, policy: dict):
+    """Author-authorised open-access comparison (topic keywords only leave the server). Cached public texts are reused."""
+    from ..config import get_settings
+    discovery = getattr(state, "discovery_service", None)
+    records, coverage = await run_in_threadpool(search_records, discovery, project, int(policy.get("external_limit", 6)))
+    cache = getattr(state, "originality_external_cache", None)
+    from .originality_external import cache_id
+    cached = await cache.fetch([cache_id(row) for row in records]) if cache and records else {}
+    docs, coverage, fresh = await run_in_threadpool(fetch_texts, discovery, state.ingestion_service, get_settings(), records, cached, coverage)
+    if cache and fresh:
+        await cache.save(fresh)
+    event("EXTERNAL_COVERAGE_COMPLETED", discovered=coverage["discovered"], accessible=coverage["accessible"],
+          compared=coverage["compared"], unavailable=len(coverage["unavailable"]), cache_hits=len(cached))
+    return docs, coverage
+
+
 def cache_key(manuscript_print: str, corpus_print: str, policy: dict) -> str:
     return hashlib.sha256(json.dumps([ALGORITHM_VERSION, manuscript_print, corpus_print, policy], sort_keys=True).encode()).hexdigest()
 
@@ -60,6 +78,12 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
           section_count=len(sections))
     papers = await owned_project_papers(state.paper_repository, owner, project)
     docs, coverage = await run_in_threadpool(build_corpus, state.ingestion_service, owner, project, papers)
+    if policy.get("external_discovery"):
+        external_docs, external = await external_corpus(state, project, policy)
+        docs += external_docs
+        coverage["external"] = external
+        coverage["text_sources"] += external["accessible"]
+        coverage["fingerprint"] = corpus_fingerprint(docs)
     event("COMPARISON_CORPUS_READY", project_id=project_id, run_id=run_id, source_count=coverage["sources_total"],
           full_text_sources=coverage["full_text_sources"], abstract_only_sources=coverage["abstract_only_sources"],
           unavailable_sources=coverage["unavailable_sources"], document_count=len(docs))

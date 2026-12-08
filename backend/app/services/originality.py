@@ -34,9 +34,11 @@ EXAMPLE_POLICY = {
     "exclude_terminology": True,
     "max_revision_attempts": 3,
     "required_coverage": 0.5,        # share of approved sources whose text must be available for a full check
+    "external_discovery": False,     # also compare with open-access literature found by a topic search (author opt-in)
+    "external_limit": 6,             # at most this many external publications per check
 }
 POLICY_LIMITS = {"overall_threshold": (1.0, 60.0), "section_threshold": (1.0, 80.0), "min_span_words": (5, 30),
-                 "max_revision_attempts": (0, 5), "required_coverage": (0.0, 1.0)}
+                 "max_revision_attempts": (0, 5), "required_coverage": (0.0, 1.0), "external_limit": (1, 10)}
 SEVERITIES = {"high", "medium", "low"}
 
 K = 5          # word k-gram length for fingerprints
