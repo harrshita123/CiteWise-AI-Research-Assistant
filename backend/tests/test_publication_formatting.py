@@ -44,6 +44,13 @@ def tex(template, project=PROJECT, **options):
     return files["manuscript.tex"].decode(), files, doc
 
 
+CYRILLIC_NAME = "Вячеслав Петров"
+CYRILLIC_META = {"p1": {"publication_identity": {**META["p1"]["publication_identity"],
+                                                 "authors": ["Tess Harris", CYRILLIC_NAME]}}}
+CYRILLIC_PROJECT = {**PROJECT, "publication": {**PROJECT["publication"], "authors": [
+    *PROJECT["publication"]["authors"], {"name": CYRILLIC_NAME, "organization": "Пример университета", "country": "Russia"}]}}
+
+
 class RenderingTests(unittest.TestCase):
     def test_ieee_conference_uses_the_official_class_two_columns_and_ieee_blocks(self):
         source, files, _ = tex("ieee_conference")
@@ -483,6 +490,25 @@ class CompileServiceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await asyncio.gather(active, *waiting), [(b"%PDF-1.5", "finished")] * 3)
 
 
+class CyrillicTextTests(unittest.TestCase):
+    def test_cyrillic_names_are_kept_as_typed_and_typeset_in_t2a(self):
+        for template, main in (("ieee_conference", "OT1"), ("springer_lncs", "T1")):
+            with self.subTest(template=template):
+                files, _ = render_latex(CYRILLIC_PROJECT, CYRILLIC_META, template, revision=manuscript_revision(CYRILLIC_PROJECT, 1))
+                source, bib = files["manuscript.tex"].decode(), files["references.bib"].decode()
+                self.assertIn("\\cwcyr{Вячеслав} \\cwcyr{Петров}", source)
+                self.assertIn("\\cwcyr{Петров}", bib)
+                self.assertNotIn("U+04", source + bib)
+                self.assertIn(f"\\usepackage[T2A,{main}]{{fontenc}}", source)
+                self.assertLess(source.index("\\DeclareRobustCommand{\\cwcyr}"), source.index("\\begin{document}"))
+
+    def test_documents_without_cyrillic_are_unchanged(self):
+        for template in ("ieee_conference", "springer_lncs"):
+            source, _, _ = tex(template)
+            self.assertNotIn("T2A", source)
+            self.assertNotIn("cwcyr", source)
+
+
 @unittest.skipUnless(compiler_available(get_settings().orchestra_latex_image), "LaTeX sandbox image not configured")
 class RealCompilationTests(unittest.TestCase):
     """Compiles with the pinned TeX image and measures the PDF (no model)."""
@@ -568,6 +594,21 @@ class RealCompilationTests(unittest.TestCase):
         self.assertEqual(measured["columns_detected"], 1)
         self.assertEqual(issues, [])
         self.assertEqual([row for row in log_checks(log) if row["severity"] == "blocking"], [])
+
+
+    def test_cyrillic_author_names_print_as_letters_without_overflow(self):
+        import pymupdf
+        for template in ("ieee_conference", "springer_lncs"):
+            with self.subTest(template=template):
+                files, _ = render_latex(CYRILLIC_PROJECT, CYRILLIC_META, template, revision=manuscript_revision(CYRILLIC_PROJECT, 1))
+                settings = get_settings()
+                pdf, log = orchestra_compiler.compile_pdf_with_log(files, settings.orchestra_latex_image, settings.orchestra_latex_workdir or None)
+                self.assertEqual([row for row in log_checks(log) if row["severity"] == "blocking"], [])
+                self.assertEqual([row["code"] for row in log_checks(log) if row["code"] == "text_overflow"], [])
+                with pymupdf.open(stream=pdf, filetype="pdf") as document:
+                    text = " ".join(page.get_text() for page in document)
+                self.assertIn("Петров", text)
+                self.assertNotIn("U+04", text)
 
 
 if __name__ == "__main__":

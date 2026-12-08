@@ -13,11 +13,11 @@ from pathlib import Path
 import re
 
 from .manuscript_plan import section_role
-from .orchestra_export import (_CITATION, accepted_tables, bib_entry, draft_notice, escape, escape_author, reference_records,
+from .orchestra_export import (_CITATION, accepted_tables, bib_entry, cyrillic_preamble, draft_notice, escape, escape_author, reference_records,
                                table_placement, unverified_records, with_claim_citations)
 
 VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "publication_templates"
-RENDERER_VERSION = "publication-render-v2"
+RENDERER_VERSION = "publication-render-v3"
 
 PROFILES = {
     "article": {
@@ -413,6 +413,8 @@ def render_latex(project: dict, paper_meta: dict, template_id: str, figures=(), 
             tex.append("\\nocite{*}")
         tex += ["\\bibliographystyle{" + profile["bibliography_style"] + "}", "\\bibliography{references}"]
     tex.append("\\end{document}")
+    start = tex.index("\\begin{document}")
+    tex[start:start] = cyrillic_preamble(*tex, *bib, main_encoding="OT1" if ieee else "T1")
     files["manuscript.tex"] = "\n\n".join(tex).encode()
     files["references.bib"] = "\n\n".join(bib).encode()
     folder = VENDOR / template_id

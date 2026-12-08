@@ -4,10 +4,10 @@
 FROM texlive/texlive:latest-basic
 RUN (tlmgr --repository https://ctan.math.illinois.edu/systems/texlive/tlnet install \
         psnfss times helvetic courier symbol zapfding cite url tools amsmath amsfonts amscls \
-        graphics graphics-def epstopdf-pkg booktabs caption float hyperref oberdiek etoolbox cm-super lm ec bibtex \
+        graphics graphics-def epstopdf-pkg booktabs caption float hyperref oberdiek etoolbox cm-super lm ec cyrillic lh bibtex \
     || tlmgr --repository https://mirrors.ibiblio.org/CTAN/systems/texlive/tlnet install \
         psnfss times helvetic courier symbol zapfding cite url tools amsmath amsfonts amscls \
-        graphics graphics-def epstopdf-pkg booktabs caption float hyperref oberdiek etoolbox cm-super lm ec bibtex) \
+        graphics graphics-def epstopdf-pkg booktabs caption float hyperref oberdiek etoolbox cm-super lm ec cyrillic lh bibtex) \
     && tlmgr path add \
     && rm -rf /usr/local/texlive/*/texmf-dist/doc /usr/local/texlive/*/texmf-dist/source /usr/local/texlive/*/tlpkg/backups \
     && mktexlsr

@@ -60,8 +60,36 @@ def _latex_char(char):
     return f"{{[}}U+{code:04X}{{]}}"
 
 
+def _cyrillic(char):
+    return 0x0400 <= ord(char) <= 0x052F
+
+
 def escape(value):
-    return "".join(_latex_char(char) for char in str(value) if ord(char) >= 32 or char in "\n\t")
+    """LaTeX-safe text. Runs of Cyrillic letters (author names, titles) are kept as typed and wrapped in \\cwcyr,
+    which a document defines with cyrillic_preamble() only when its source contains them."""
+    out, run = [], []
+    for char in str(value):
+        if ord(char) < 32 and char not in "\n\t":
+            continue
+        if _cyrillic(char):
+            run.append(char)
+            continue
+        if run:
+            out.append("\\cwcyr{" + "".join(run) + "}")
+            run = []
+        out.append(_latex_char(char))
+    if run:
+        out.append("\\cwcyr{" + "".join(run) + "}")
+    return "".join(out)
+
+
+def cyrillic_preamble(*sources, main_encoding):
+    """Preamble lines that typeset \\cwcyr runs in T2A, keeping the document's own main font encoding.
+    Empty when no source uses Cyrillic, so other documents are unchanged."""
+    if not any("\\cwcyr{" in (source or "") for source in sources):
+        return []
+    return [f"\\usepackage[T2A,{main_encoding}]{{fontenc}}",
+            "\\DeclareRobustCommand{\\cwcyr}[1]{{\\fontencoding{T2A}\\selectfont #1}}"]
 
 
 CITING_STATUSES = {"Supported", "Partially supported", "Not checked"}
@@ -303,6 +331,8 @@ def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", cita
             tex.append("\\nocite{*}")
         tex.extend(("\\bibliographystyle{" + bibstyle + "}", "\\bibliography{references}"))
     tex.append("\\end{document}")
+    start = tex.index("\\begin{document}")
+    tex[start:start] = cyrillic_preamble(*tex, *bib, main_encoding="T1" if "[T1]{fontenc}" in packages else "OT1")
     files["manuscript.tex"] = "\n\n".join(tex).encode()
     files["references.bib"] = "\n\n".join(bib).encode()
     if venue != "article":
