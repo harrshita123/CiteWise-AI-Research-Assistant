@@ -191,10 +191,17 @@ flowchart LR
     U --> R["Research · discover, review, approve"]
     R --> E["Acquire permitted full text and index evidence"]
     E --> W["Write · outline, draft, refine"]
-    W --> C["Review · claims, references, figures"]
+    W --> O["Originality Check · deterministic matching"]
+    O -->|Revision required, attempts left| L["Return to literature review"]
+    L --> W
+    O -->|No unresolved issues or human review| F["Format · IEEE Conference or Springer LNCS"]
+    F --> C["Review · claims, similarity, references, formatting"]
     C -->|More evidence needed| R
     C -->|Ready| X["Export manuscript and source files"]
 ```
+
+The originality review, the bounded revision loop and the publication template engine are described in
+[originality-and-formatting.md](originality-and-formatting.md).
 
 ## Production deployment
 

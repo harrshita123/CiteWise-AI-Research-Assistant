@@ -1,0 +1,205 @@
+# Originality review, automatic revision and publication formatting
+
+This document describes how Research Studio checks a generated manuscript for textual overlap with its sources,
+revises affected sections automatically within a bounded budget, and typesets the verified manuscript with the IEEE
+Conference or Springer LNCS template. It describes the implementation on the `feature/originality-formatting`
+branch.
+
+## Workflow
+
+```mermaid
+flowchart TD
+    A[Topic or reference paper] --> B[Understand]
+    B --> C[Discover and approve sources]
+    C --> D[Verify publications, index full text]
+    D --> E[Literature matrix and outline]
+    E --> F[Generate full manuscript]
+    F --> G[Batched evidence verification]
+    G --> H[References]
+    H --> I{Originality check<br/>deterministic, no model}
+    I -- no unresolved issues --> M[Format: IEEE or LNCS]
+    I -- human review only --> R[Author reviews matches]
+    I -- revision required --> J{Attempts left and<br/>budget available?}
+    J -- no --> R
+    J -- yes --> K[Return to literature review<br/>for affected sections]
+    K --> L[Regenerate affected generated sections]
+    L --> G2[Verify new statements]
+    G2 --> H2[References]
+    H2 --> I
+    R --> M
+    M --> N[Compile in sandbox and validate]
+    N --> O[Review and export]
+```
+
+Everything from **Generate full manuscript** to the final originality check runs as one orchestrator job
+(`backend/app/services/orchestra_runs.py`). The check appends the revision stages to the same job, so progress,
+cancellation, resume, model accounting and the version fence work as they already do for writing.
+
+## Logical agents and where they live
+
+| Responsibility | Implementation | Model use |
+| --- | --- | --- |
+| Research understanding, discovery, literature review, outline, section writing, refinement, evidence verification | Existing Studio services and `orchestra_runs.py` stages | As before |
+| Plagiarism detection | `services/originality.py` (matching, classification, metrics, policy) and `services/originality_corpus.py` (corpus) | None |
+| Originality revision coordinator | `originality_step` and `originality_literature` in `orchestra_runs.py` | Only the section rewrites and the verification of their new statements |
+| Research paper formatting | `services/publication_templates.py` (registry, canonical manuscript, LaTeX, validation) and `services/formatting_service.py` | None |
+| Final validation and export | `orchestra_compiler.compile_pdf_with_log`, `routers/formatting.py`, `routers/orchestra.py` export | None |
+
+## Comparison corpus
+
+The corpus contains only text CiteWise already holds lawfully for the project owner:
+
+* the indexed full text (Chroma chunks with page numbers) of approved sources and of the reference paper;
+* the abstract of an approved discovery record when no full text is indexed;
+* earlier sections of the same manuscript, for repeated content.
+
+Nothing is fetched for the check, no other user's documents are read, and no manuscript text is sent to an external
+service. The report lists which sources were compared on full text, which only on an abstract, and which could not
+be compared and why. When no source text is available the status is **Insufficient source coverage**, never 0%.
+
+## Detection
+
+1. **Preprocessing.** Unicode normalisation, ligatures, soft hyphens and PDF line-break hyphenation are repaired in
+   source text. Manuscript tokens keep their character offsets in the original text, so the interface highlights
+   exactly the matched words. Sentences (abbreviation-aware), paragraphs, quotation marks, citation markers and
+   section roles (References and Keywords are excluded) are identified.
+2. **Exact matching.** Word 5-gram hashes; winnowing (window 4) selects document fingerprints that pick candidate
+   documents, and a full 5-gram index aligns maximal common spans. Spans shorter than the policy minimum (8 words
+   by default) are not treated as copying.
+3. **Near-duplicates.** Candidate source sentences sharing word trigrams are scored by trigram Jaccard and TF-IDF
+   cosine (smoothed IDF). A sentence is a near-duplicate at Jaccard >= 0.5, or Jaccard >= 0.3 with cosine >= 0.7.
+4. **Similar meaning.** Remaining sentences with moderate lexical overlap are compared with the local MiniLM
+   embedding model (cosine >= 0.86). These are indicators only and never enter the similarity percentage.
+
+### Classification
+
+| Category | Rule (deterministic) | Counts towards adjusted similarity |
+| --- | --- | --- |
+| Exact textual overlap | Exact span, not attributed to the matched source | Yes, high severity |
+| Cited but excessively copied | Exact span, attributed to the matched source | Yes, medium severity |
+| Near-duplicate passage | Near-duplicate, attributed | Yes, medium |
+| Missing attribution | Near-duplicate or quoted text without attribution to the source | Yes, high |
+| Properly attributed quotation | At least 80% inside quotation marks and attributed | No |
+| Standard scientific terminology | Span with at most two content words or a known boilerplate phrase | No |
+| Bibliographic or template overlap | References section, or a source named by its own title | No |
+| Mathematical expression | Mostly single symbols and numbers with operators | No |
+| Repeated manuscript content | Span repeated from an earlier section | Reported separately |
+| Potentially overly close paraphrase / requires human review | Similar-meaning indicator, attributed / unattributed | No |
+
+Attribution comes from the stored claim-to-source mappings (the manuscript text has no citation markers) and from
+inline citation markers. A citation never makes verbatim copying acceptable: cited copies still require revision.
+
+## Similarity metrics
+
+Similarity = unique matched eligible manuscript words / total eligible manuscript words x 100.
+
+* Overlapping spans are merged before counting, so one passage matched by several sources counts once.
+* *Raw* counts every exact and near-duplicate match. *Adjusted* ("Textual similarity" in the interface) removes the
+  permitted categories and matches a reviewer dismissed with a recorded reason.
+* Exact-match similarity is reported separately; semantic indicators are counts, never percentages.
+* Every figure is shown with its numerator and denominator.
+
+## Review policy
+
+`EXAMPLE_POLICY` in `services/originality.py` is an explicitly labelled example ("Not an IEEE, Springer or university
+rule"): review at 15% adjusted similarity overall or 25% in one section, minimum span 8 words, high severity for
+uncited copies and missing attribution, quotation, bibliography and terminology exclusions, at most three automatic
+revisions, and 50% full-text coverage for a complete check. A project can override values within bounds
+(`project.originalityPolicy`). Any substantial uncited copied passage requires attention whatever the percentage.
+
+States: Not checked, Preparing comparison corpus, Checking similarity, Reviewing matched passages, Revision required,
+Regenerating manuscript, Rechecking, No unresolved issues detected under selected policy, Human review required,
+Insufficient source coverage, Check failed or unavailable.
+
+## Automatic revision
+
+When the policy requires revision, the check appends to the running job:
+
+1. `originality_literature`: for each affected section, the matched sources and pages, how much attribution is
+   missing, alternative indexed evidence from other sources, and whether at least two sources are available for a
+   synthesis. A full manuscript version is saved first ("Before originality revision N").
+2. One `section` stage per affected **generated** section with the `originality` action: the section is snapshotted
+   (restorable), cleared and rewritten as a synthesis; the copied source wording is sent as `copied_wording` to avoid
+   and the earlier draft text is withheld. The instruction forbids synonym swapping and requires numbers, hedges and
+   attribution to be kept.
+3. `final_verify` for the new statements, then `references`.
+4. `originality_check` again on the whole manuscript, which may append another attempt.
+
+Sections containing author-written text, deterministic sections (Keywords, search methods, References) and author
+results are never rewritten automatically. The loop stops for human review at the attempt limit, when only author
+text is affected, or when the remaining model budget of the job cannot cover another attempt. Newly needed sources
+are never auto-approved; the section evidence search proposes them for approval.
+
+## Publication formatting
+
+`services/publication_templates.py` holds the registry. Each profile records its identifier, publisher, publication
+type, template version, official source, document class, column layout, citation and bibliography styles, author
+fields, figure and table rules and required fields.
+
+| Profile | Files (vendored unmodified) | Licence |
+| --- | --- | --- |
+| IEEE Conference | `IEEEtran.cls` V1.8b, `IEEEtran.bst` 1.14 | LPPL 1.3 |
+| Springer LNCS | `llncs.cls` v2.26, `splncs04.bst`, plus `aliascnt.sty` 1.7 that llncs needs | CC BY 4.0 (llncs), LPPL 1.3c (aliascnt) |
+
+All templates render one canonical manuscript built from the saved project: title, authors and affiliations (only
+what the author entered), abstract, keywords, body sections, accepted tables, figures, citations from stored claim
+mappings, references from validated metadata, acknowledgements and disclosures. Switching templates makes no model
+call; the formatted artifact is cached by manuscript revision, template, options and TeX image.
+
+Compilation uses the existing container sandbox: no network, read-only root, all capabilities dropped,
+no-new-privileges, PID, memory, CPU, file-size and 40-second limits, `-no-shell-escape`, and every manuscript string
+escaped (backslashes become `\textbackslash{}`), so manuscript text cannot run TeX commands.
+
+Validation separates **blocking** problems (missing required metadata in a final check, invalid email or ORCID,
+compile failure, undefined citations or cross-references, a float too large for the page, missing images, a measured
+column layout or page size that differs from the template, an exceeded page limit) from **advisories** (overfull
+lines, a shortened running title, recommended fields). The column layout is measured on the compiled PDF.
+"Template validation completed" appears only for a final check whose checks all passed; a draft check says so.
+
+DOCX is not offered as IEEE or LNCS because no validated Word template is bundled. Every export and preview carries
+the manuscript revision it was rendered from; downloading a preview after the manuscript changed is refused.
+
+## API
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/v1/studio/projects/originality/policy` | The example policy, limits and status labels |
+| `GET/POST /api/v1/studio/projects/{id}/originality` | Latest report / run the check (cached when nothing changed) |
+| `GET /api/v1/studio/projects/{id}/originality/history` | Report history with attempts and metrics |
+| `POST /api/v1/studio/projects/{id}/originality/{report}/matches/{match}` | Resolve, dismiss (reason required) or reopen a match |
+| `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: originality_revision` | Run the bounded revision loop |
+| `GET /api/v1/studio/projects/publication-templates` | Template registry |
+| `GET/POST /api/v1/studio/projects/{id}/format` | Latest formatted artifact / format and validate |
+| `GET /api/v1/studio/projects/{id}/format/{artifact}/pdf` | The compiled preview (`?download=1` refuses outdated documents) |
+
+All routes require a session and filter every read and write by owner.
+
+## Persistence
+
+* `originality_reports` (new, owner-scoped): manuscript revision and fingerprint, corpus fingerprint, policy and
+  algorithm version, metrics, matches with source references, review decisions, coverage, status, timings.
+* Revision runs reuse `orchestra_runs`: stages, attempts, per-stage artifacts (similarity before and after, affected
+  and regenerated sections, model usage), checkpoints and errors.
+* `formatting_artifacts` (new, owner-scoped): manuscript revision, template and version, options, author metadata
+  snapshot, validation, measurements and the compiled PDF.
+* The project stores `originality` (latest state) and `publication` (author-entered metadata). Both are optional
+  fields; no migration is needed.
+
+## Logging
+
+Events: `ORIGINALITY_CHECK_STARTED`, `COMPARISON_CORPUS_READY`, `EXACT_MATCH_CHECK_COMPLETED`,
+`SEMANTIC_MATCH_CHECK_COMPLETED`, `ORIGINALITY_REPORT_COMPLETED`, `ORIGINALITY_REVISION_REQUIRED`,
+`LITERATURE_REVIEW_RESTARTED`, `MANUSCRIPT_SECTION_REGENERATED`, `EVIDENCE_RECHECK_COMPLETED`,
+`ORIGINALITY_RECHECK_COMPLETED`, `REVISION_LIMIT_REACHED`, `PUBLICATION_TEMPLATE_SELECTED`,
+`MANUSCRIPT_RENDER_STARTED`, `PDF_COMPILATION_COMPLETED`, `FORMAT_VALIDATION_COMPLETED`, `EXPORT_COMPLETED`. They
+carry identifiers, counts, metrics, durations, cache outcomes and model-call counts, never manuscript or source text.
+
+## Limitations
+
+* The corpus is limited to the project's own accessible sources. Overlap with literature the project never indexed
+  is not detected, and the report says which sources were compared.
+* Thresholds for near-duplicates and similar meaning are heuristics checked against hand-written cases, not a
+  calibrated benchmark. Similar-meaning matches are labelled as indicators for human judgement.
+* Ambiguous matches are labelled for human review rather than sent to a model.
+* Revision quality depends on the writing model; a rewritten section can still overlap and is rechecked.
+* Formatting follows the publisher's template files; it is not a publisher compliance certification.
