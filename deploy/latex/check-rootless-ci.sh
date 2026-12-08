@@ -29,12 +29,17 @@ sudo mkdir -p /etc/systemd/system/user@.service.d
 printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/citewise-ci.conf >/dev/null
 sudo systemctl daemon-reload
 sudo loginctl enable-linger "$compiler"
+trap 'sudo journalctl -u "user@$uid.service" -n 20 --no-pager' ERR
+sudo systemctl start "user@$uid.service"
+as_compiler systemctl --user show-environment >/dev/null
 as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d"
 # The host network lets the daemon pull the same digest from the existing loopback-only CI registry.
 # Compile containers still use --network=none through the production worker.
 printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=host\n' |
     as_compiler tee "/home/$compiler/.config/systemd/user/docker.service.d/registry.conf" >/dev/null
 as_compiler dockerd-rootless-setuptool.sh install --force
+as_compiler systemctl --user is-active docker.service
+docker start citewise-ci-registry >/dev/null
 as_compiler docker --host "unix://$runtime/docker.sock" pull "$image"
 
 mkdir -p "$RUNNER_TEMP/citewise-latex-fixtures"
