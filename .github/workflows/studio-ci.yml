@@ -69,6 +69,5 @@ jobs:
               raise SystemExit("Real LaTeX compilation must run successfully in CI")
           PY
       - name: Probe the rootless compiler on AMD64 staging
-        continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: bash ../deploy/latex/check-rootless-ci.sh "$(sed -n 's/^ORCHESTRA_LATEX_IMAGE=//p' .env)"
