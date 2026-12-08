@@ -147,7 +147,10 @@ def public(job, details=False):
                   reason=job.get("reason"), decision=job.get("decision"),
                   retry_at=job.get("ready_at") or job.get("retry_at"), stages=[row["role"] for row in job["stages"]],
                   stage_sections=[row.get("section") for row in job["stages"]],
-                  stage_retries=[bool(row.get("retry")) for row in job["stages"]])
+                  stage_retries=[bool(row.get("retry")) for row in job["stages"]],
+                  stage_actions=[row.get("action") for row in job["stages"]],
+                  stage_attempts=[row.get("attempt") if row.get("attempt") is not None else row.get("originality_attempt")
+                                  for row in job["stages"]])
     if details:
         result["artifacts"] = [
             {**row, "data": {key: value for key, value in row["data"].items() if key != "image_png"}}

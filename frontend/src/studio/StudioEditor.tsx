@@ -53,10 +53,10 @@ function SectionMenu({ hasText, disabled, canRestore, onAction }: { hasText: boo
   </details>;
 }
 
-export default function StudioEditor({ project, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview, onGenerationChange }: {
+export default function StudioEditor({ project, update, papers, libraryState, refresh, saved, accountReady, syncProject, adoptServerCopy, onResearch, onReview, onOriginality, onGenerationChange }: {
   project: Project; update: Update; papers: Paper[]; libraryState: string; refresh: () => void; saved: boolean; accountReady: boolean;
   syncProject: (project: Project) => Promise<number>; adoptServerCopy: (project: Project, version: number) => void;
-  onResearch: () => void; onReview: () => void;
+  onResearch: () => void; onReview: () => void; onOriginality?: () => void;
   onGenerationChange: (projectId: string) => void;
 }) {
   const [left, setLeft] = useState(true);
@@ -170,7 +170,7 @@ export default function StudioEditor({ project, update, papers, libraryState, re
         <label><span className="studio-visually-hidden">Paper title</span><input className="studio-paper-title" disabled={generating}
           placeholder="Untitled paper" value={project.title} onChange={event => update({ title: event.target.value })} /></label>
         <ManuscriptGenerator project={project} accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy}
-          onRunChange={onRunChange} onResearch={onResearch} onReview={onReview} request={request}
+          onRunChange={onRunChange} onResearch={onResearch} onReview={onReview} onOriginality={onOriginality} request={request}
           onRequestTaken={() => setRequest(undefined)} />
         {tool && <section className="studio-item studio-stack" aria-label={tool}>
           <div className="studio-actions"><h3 className="studio-grow">{tool}</h3>

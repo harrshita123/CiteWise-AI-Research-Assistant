@@ -135,8 +135,9 @@ test("accepted model preview keeps text clean, records source mappings and a rol
 });
 
 
-test("Studio displays four stages while older account projects resume in the equivalent stage", () => {
-  assert.deepEqual(studioStages, ["Understand", "Research", "Write", "Review & Export"]);
+test("Studio displays six stages while older account projects resume in the equivalent stage", () => {
+  assert.deepEqual(studioStages, ["Understand", "Research", "Write", "Originality Check", "Format", "Review & Export"]);
+  assert.equal(stageOf({ ...createProject("new"), stage: "Format" }), "Format");
   assert.equal(stageOf(createProject("new")), "Understand");
   assert.equal(stageOf({ ...createProject("similar"), stage: undefined, step: 2 }), "Understand");
   assert.equal(stageOf({ ...createProject("new"), stage: undefined, step: 4 }), "Research");

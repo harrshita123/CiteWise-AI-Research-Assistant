@@ -6,11 +6,13 @@ import LiteratureMatrix from "./LiteratureMatrix";
 import FigurePanel from "./FigurePanel";
 import SuggestedVisuals from "./SuggestedVisuals";
 import { orchestraCapabilities, orchestraExport, orchestraRun, orchestraRuns, referenceStatus, type ReferenceStatus, startOrchestra,
-  type OrchestraCapabilities, type OrchestraFigure, type OrchestraRun, type OrchestraVenue, UnverifiedReferencesError,
+  type OrchestraCapabilities, type OrchestraFigure, type OrchestraRun, type ExportVenue, UnverifiedReferencesError,
   type UnverifiedReference } from "./orchestraApi";
 import { retryPublicationVerification } from "../services/papersApi";
 import { friendlyReasons } from "./ManuscriptGenerator";
 import { getStudioProject } from "./studioApi";
+import { latestFormatting, originalityReport } from "./originalityApi";
+import { headline, type FormattingArtifact, type OriginalityReport } from "./originality";
 
 type Props = {
   project: Project; update: (patch: Partial<Project>) => void; onWrite: (sectionId?: string) => void; accountReady: boolean;
@@ -30,7 +32,17 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const [capabilities, setCapabilities] = useState<OrchestraCapabilities>();
   const [figures, setFigures] = useState<OrchestraRun[]>([]);
   const [verifyRun, setVerifyRun] = useState<OrchestraRun>();
-  const [venue, setVenue] = useState<OrchestraVenue>("article");
+  const [venue, setVenue] = useState<ExportVenue>(project.publication?.template === "ieee_conference" || project.publication?.template === "springer_lncs"
+    ? project.publication.template : "article");
+  const [originality, setOriginality] = useState<OriginalityReport>();
+  const [formatting, setFormatting] = useState<FormattingArtifact | null>(null);
+  useEffect(() => {
+    if (!accountReady) return;
+    let stopped = false;
+    void originalityReport(project.id).then(report => { if (!stopped) setOriginality(report); }).catch(() => {});
+    void latestFormatting(project.id).then(result => { if (!stopped) setFormatting(result.artifact); }).catch(() => {});
+    return () => { stopped = true; };
+  }, [accountReady, project.id]);
   const [style, setStyle] = useState<"numeric" | "none">("numeric");
   const [includeFigures, setIncludeFigures] = useState(true);
   // The disclosure only states author review once the author has confirmed it.
@@ -151,6 +163,17 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
       detail: referenceState.total ? "cited sources verified" : "References appear after generation", tone: referenceState.unverified ? "warn" : referenceState.total ? "ok" : "neutral" },
     { label: "Unsupported or removed", value: `${evidence.unresolved} · ${evidence.removed}`,
       detail: `${evidence.unresolved} unresolved in the text · ${evidence.removed} removed during review`, tone: evidence.unresolved ? "warn" : "neutral" },
+    { label: "Textual similarity", value: headline(originality).value,
+      detail: originality?.outdated ? "Outdated: check originality again" : headline(originality).detail || "Matched words over eligible words",
+      tone: !originality || originality.status === "not_checked" || originality.outdated ? "neutral"
+        : originality.status === "no_unresolved_issues" ? "ok" : "warn" },
+    { label: "Originality issues", value: originality?.summary ? String(originality.summary.open_issues) : "Not checked",
+      detail: originality?.status_label ?? "Run the originality check", tone: !originality?.summary ? "neutral" : originality.summary.open_issues ? "warn" : "ok" },
+    { label: "Formatting", value: formatting ? (formatting.template === "ieee_conference" ? "IEEE" : formatting.template === "springer_lncs" ? "LNCS" : formatting.template) : "Not formatted",
+      detail: formatting ? `${formatting.outdated ? "Outdated · " : ""}${formatting.validation.label}` : "Choose a template in Format",
+      tone: !formatting || formatting.outdated ? "neutral" : formatting.validation.status === "passed" ? "ok" : "warn" },
+    { label: "Human review", value: project.authorReviewed ? "Confirmed" : "Pending", detail: project.authorReviewed ? "You confirmed reviewing the manuscript" : "Confirm below before submitting",
+      tone: project.authorReviewed ? "ok" : "neutral" },
   ];
   const exportNote = readiness.exportEligibility === "final" ? "Ready for final export."
     : readiness.exportEligibility === "unavailable" ? "Nothing to export yet."
@@ -265,8 +288,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
       <div className="studio-pair">
         <label>Citations in the text<select value={style} onChange={event => setStyle(event.target.value as "numeric" | "none")}>
           <option value="numeric">Numbered citations [1]</option><option value="none">References list only</option></select></label>
-        <label>Publication format<select value={venue} onChange={event => setVenue(event.target.value as OrchestraVenue)}>
-          <option value="article">General article</option><option value="cvpr2025">CVPR 2025</option><option value="iclr2025">ICLR 2025</option></select></label>
+        <label>Publication format<select value={venue} onChange={event => setVenue(event.target.value as ExportVenue)}>
+          <option value="article">General article</option><option value="ieee_conference">IEEE Conference</option>
+          <option value="springer_lncs">Springer LNCS</option><option value="cvpr2025">CVPR 2025</option><option value="iclr2025">ICLR 2025</option></select></label>
       </div>
       <label>AI assistance disclosure<textarea rows={2} maxLength={560} value={disclosureBase} onChange={event => setDisclosure(event.target.value)} /></label>
       <label className="studio-check"><input type="checkbox" checked={authorReviewed} onChange={event => update({ authorReviewed: event.target.checked })} />
@@ -275,7 +299,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
         onChange={event => setIncludeFigures(event.target.checked)} /> Include {figures.length} accepted figure{figures.length > 1 ? "s" : ""}</label>}
       <div className="studio-actions">
         {([["docx", "Word (DOCX)"], ["latex", "LaTeX"], ["bibtex", "BibTeX"], ["archive", "Source archive"], ["pdf", "PDF"], ["markdown", "Markdown"]] as const)
-          .filter(([format]) => format !== "pdf" || capabilities?.pdf_export).map(([format, label]) =>
+          .filter(([format]) => (format !== "pdf" || capabilities?.pdf_export) && !(format === "docx" && (venue === "ieee_conference" || venue === "springer_lncs"))).map(([format, label]) =>
             <button key={format} type="button" className={format === "docx" ? "studio-button" : "studio-button secondary"}
               disabled={!accountReady || Boolean(busy) || !written.length} onClick={() => void act(format, () => exportAs(format))}>
               {busy === format ? "Preparing…" : label}</button>)}

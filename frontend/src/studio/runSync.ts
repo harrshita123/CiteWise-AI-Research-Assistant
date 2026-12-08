@@ -24,6 +24,6 @@ export function shouldAdopt(lastVersion: number, incomingVersion: number) {
 
 /** The run the editor should follow on load: the most recently updated manuscript or section job. */
 export function latestWritingRun<T extends { task: string; updated?: string; created?: string }>(runs: T[]) {
-  return runs.filter(run => run.task === "manuscript" || run.task === "section_action")
+  return runs.filter(run => run.task === "manuscript" || run.task === "section_action" || run.task === "originality_revision")
     .sort((a, b) => String(b.updated ?? b.created ?? "").localeCompare(String(a.updated ?? a.created ?? "")))[0];
 }

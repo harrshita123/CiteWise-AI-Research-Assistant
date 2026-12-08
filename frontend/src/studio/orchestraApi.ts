@@ -1,9 +1,10 @@
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
-  | "verify_manuscript" | "assist" | "section_action";
+  | "verify_manuscript" | "assist" | "section_action" | "originality_revision";
 export type SectionAction = "regenerate" | "expand" | "improve" | "review" | "correct";
 export type OrchestraVenue = "article" | "cvpr2025" | "iclr2025";
+export type ExportVenue = OrchestraVenue | "ieee_conference" | "springer_lncs";
 export type OrchestraMaterials = { notes: string; methodology: string; study_state: "proposal" | "completed" | "unspecified"; results: string; guidelines: string };
 export type OrchestraFigure = { chart: "line" | "bar" | "scatter" | "distribution" | "conceptual"; title: string;
   caption: string; x: string; y: string; units: string; data_csv: string; concepts: string; assisted: boolean };
@@ -23,6 +24,8 @@ export type OrchestraRun = { id: string; project_version: number; task: Orchestr
   "awaiting_review" | "completed" | "failed" | "cancelled"; stages: string[]; cursor: number; reason?: string | null;
   stage_sections?: (string | null)[];
   stage_retries?: boolean[];
+  stage_actions?: (string | null)[];
+  stage_attempts?: (number | null)[];
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
   retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
 export type OrchestraCapabilities = { upstream: string; model_transport: boolean; pdf_export: boolean; model_provider?: string | null; model?: string | null };
@@ -73,7 +76,7 @@ export type ReferenceStatus = { paperId: string; status: string | null; reason_c
 export const referenceStatus = (id: string, signal?: AbortSignal) =>
   json<{ references: Record<string, ReferenceStatus> }>(`${projectPath(id)}/reference-status`, undefined, signal);
 export const orchestraFigureUrl = (id: string, run: string) => base + runPath(id, run) + "/figure";
-export const orchestraExport = (id: string, body: {version: number; venue: OrchestraVenue;
+export const orchestraExport = (id: string, body: {version: number; venue: ExportVenue;
   format: "archive" | "latex" | "bibtex" | "pdf" | "docx" | "markdown"; figures: string[]; disclosure: string;
   citation_style?: "numeric" | "none"; allow_unverified_draft?: boolean }) =>
   fetchOrchestra(`${projectPath(id)}/export`, body);
