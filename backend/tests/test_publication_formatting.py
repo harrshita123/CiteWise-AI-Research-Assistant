@@ -228,6 +228,8 @@ class EndpointTests(unittest.TestCase):
             self.assertFalse(artifact["outdated"])
             preview = client.get(f"{base}/{artifact['id']}/pdf")
             self.assertEqual((preview.status_code, preview.content), (200, fake_pdf))
+            downloaded = client.get(f"{base}/{artifact['id']}/pdf?download=1")
+            self.assertEqual(downloaded.content, preview.content)  # the download is the previewed document
             self.assertTrue(preview.headers["content-disposition"].startswith("inline"))
             self.assertEqual(client.get(f"{base}/{artifact['id']}/pdf?download=1").status_code, 200)
             self.record["project"] = {**PROJECT, "title": "Edited title"}
@@ -293,6 +295,44 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(latex.headers["x-citewise-revision"].startswith("4:"))
 
 
+class EquationAndQueueTests(unittest.TestCase):
+    def test_display_equations_are_whitelisted_and_numbered(self):
+        from app.services.publication_templates import safe_math
+        project = {**PROJECT, "sections": PROJECT["sections"][:3] + [{"id": "eq", "title": "Model", "body":
+            "The update is\n\n$$h = W_0 x + \\frac{\\alpha}{r} B A x$$\n\nand\n\n$$y &= a x \\\\ z &= \\sqrt{y}$$\n\n$$\\input{/etc/passwd}$$"}]}
+        source = tex("ieee_conference", project)[0]
+        self.assertIn("\\begin{equation}\nh = W_0 x + \\frac{\\alpha}{r} B A x\n\\end{equation}", source)
+        self.assertIn("\\begin{align}", source)
+        self.assertNotIn("\\input{/etc", source)
+        self.assertIsNone(safe_math("\\catcode`\\@=11"))
+        self.assertIsNone(safe_math("\\def\\a{b}"))
+
+    def test_compile_queue_is_bounded(self):
+        from app.services.compile_queue import CompileQueue, CompileQueueFull
+
+        async def scenario():
+            queue = CompileQueue(concurrency=1, waiting=1)
+            release = asyncio.Event()
+            entered = []
+
+            async def job(name):
+                async with queue.slot():
+                    entered.append(name)
+                    await release.wait()
+            first = asyncio.create_task(job("a"))
+            await asyncio.sleep(0)
+            second = asyncio.create_task(job("b"))
+            await asyncio.sleep(0)
+            with self.assertRaises(CompileQueueFull):
+                async with queue.slot():
+                    pass
+            release.set()
+            await asyncio.gather(first, second)
+            return entered, queue.running, queue.waiting
+        entered, running, waiting = asyncio.run(scenario())
+        self.assertEqual((entered, running, waiting), (["a", "b"], 0, 0))
+
+
 class SandboxTests(unittest.TestCase):
     def test_compilation_runs_without_network_shell_escape_or_privileges(self):
         image = "texlive/texlive@sha256:" + "a" * 64
@@ -327,6 +367,37 @@ class RealCompilationTests(unittest.TestCase):
         self.assertGreaterEqual(measured["page_count"], 2)
         self.assertEqual([row for row in log_checks(log) if row["severity"] == "blocking"], [])
         self.assertEqual(issues, [])
+
+    def test_ieee_figures_equations_long_headings_and_multiple_pages(self):
+        import pymupdf
+        pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 400, 240), 0)
+        pixmap.clear_with(180)
+        png = pixmap.tobytes("png")
+        project = {**PROJECT, "sections": PROJECT["sections"][:2] + [
+            {"id": "intro", "title": "Introduction", "body": BODY * 10},
+            {"id": "long", "title": "Long-term maintenance of physical activity after pedometer-based walking interventions in primary care",
+             "body": BODY * 6 + "\n\n$$\\Delta = \\frac{1}{n} \\sum x_i$$\n\n" + BODY * 6}],
+            "tables": [{"accepted": True, "title": "Trials", "caption": "", "columns": ["Trial", "Arm", "Outcome"], "rows": [["A", "Nurse", "Steps"]]}]}
+        files, _ = render_latex(project, META, "ieee_conference", [({"title": "Column figure", "caption": "Column-width figure."}, png),
+                                                                  ({"title": "Wide figure", "caption": "Full-width figure.", "span": "full"}, png)],
+                                revision=manuscript_revision(project, 1))
+        source = files["manuscript.tex"].decode()
+        self.assertIn("\\begin{figure}[!t]", source)
+        self.assertIn("\\begin{figure*}[!t]", source)
+        settings = get_settings()
+        pdf, log = orchestra_compiler.compile_pdf_with_log(files, settings.orchestra_latex_image, settings.orchestra_latex_workdir or None)
+        measured, issues = pdf_checks(pdf, PROFILES["ieee_conference"])
+        self.assertGreaterEqual(measured["page_count"], 3)
+        self.assertEqual(measured["columns_detected"], 2)
+        self.assertEqual(issues, [])
+        self.assertEqual([row for row in log_checks(log) if row["severity"] == "blocking"], [])
+        with pymupdf.open(stream=pdf, filetype="pdf") as document:
+            text = "".join(page.get_text() for page in document)
+            images = sum(len(page.get_images()) for page in document)
+        self.assertEqual(images, 2)
+        self.assertIn("Fig. 1", text)
+        self.assertIn("TABLE I", text)
+        self.assertIn("[1]", text)
 
     def test_lncs_pdf_is_single_column_with_unicode_long_title_and_many_authors(self):
         authors = [{"name": f"Author Number{index}", "organization": f"Institute {index % 3}", "country": "UK"} for index in range(9)]

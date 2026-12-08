@@ -10,6 +10,7 @@ from starlette.responses import Response
 from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
+from ..services.compile_queue import CompileQueueFull
 from ..services.formatting_service import format_manuscript, public_artifact
 from ..services.orchestra_compiler import compiler_available
 from ..services.orchestra_export import UnverifiedReferences
@@ -31,6 +32,8 @@ class FormatRequest(BaseModel):
     final: bool = False
     disclosure: str = Field(default="", max_length=600)
     figures: list[str] = Field(default_factory=list, max_length=8)
+    # Without an explicit list, every figure the author accepted is included.
+    include_accepted_figures: bool = True
 
 
 def state(request):
@@ -72,12 +75,16 @@ async def format_project(project_id: UUID, body: FormatRequest, request: Request
                   if row["id"] in project.get("approved", [])][:100]
     metadata = await owned_papers(app.paper_repository, user.id, references)
     figures = []
-    for run in dict.fromkeys(body.figures):
+    run_ids = list(dict.fromkeys(body.figures))
+    if not run_ids and body.include_accepted_figures and getattr(app, "orchestra_runs", None):
+        run_ids = [row["_id"] for row in await app.orchestra_runs.accepted_figures(user.id, project_id)]
+    wide = set((project.get("publication") or {}).get("full_width_figures") or [])
+    for run in run_ids:
         job = await app.orchestra_runs.find(user.id, project_id, run) if getattr(app, "orchestra_runs", None) else None
         item = next((row["data"] for row in (job or {}).get("artifacts", []) if row["role"] == "figure"), None)
         if not job or job.get("decision") != "accepted" or not item:
             raise HTTPException(409, "Review each figure before including it.")
-        figures.append((item, base64.b64decode(item["image_png"])))
+        figures.append(({**item, "span": "full" if run in wide else "column"}, base64.b64decode(item["image_png"])))
     try:
         artifact = await format_manuscript(app, get_settings(), user.id, project_id, record, metadata, body.template,
                                            citation_style=body.citation_style, allow_unverified=body.allow_unverified_draft,
@@ -85,6 +92,8 @@ async def format_project(project_id: UUID, body: FormatRequest, request: Request
     except UnverifiedReferences as exc:
         raise HTTPException(422, {"code": exc.category, "references": exc.references,
                                   "message": "Some cited sources have unverified publication metadata."}) from None
+    except CompileQueueFull:
+        raise HTTPException(429, "Several documents are already being typeset. Try again in a minute.", headers={"Retry-After": "30"}) from None
     return public_artifact(artifact, project, record["version"])
 
 

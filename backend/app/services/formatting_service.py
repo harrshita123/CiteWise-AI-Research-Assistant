@@ -9,6 +9,7 @@ from time import monotonic
 from starlette.concurrency import run_in_threadpool
 
 from ..telemetry import event
+from .compile_queue import compile_queue
 from .orchestra_compiler import CompileFailed, compile_pdf_with_log, compiler_available
 from .orchestra_export import UnverifiedReferences
 from .publication_templates import (PROFILES, RENDERER_VERSION, log_checks, manuscript_revision, pdf_checks, render_latex,
@@ -77,10 +78,7 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     sandbox = compiler_available(settings.orchestra_latex_image)
     pdf, log, measurements, compiled = None, "", {}, False
     if sandbox:
-        lock = getattr(state, "orchestra_compile_lock", None)
-        if lock is None:
-            lock = state.orchestra_compile_lock = asyncio.Lock()
-        async with lock:
+        async with compile_queue(state, settings).slot():  # raises CompileQueueFull when the bounded queue is full
             try:
                 pdf, log = await run_in_threadpool(compile_pdf_with_log, files, settings.orchestra_latex_image,
                                                    settings.orchestra_latex_workdir or None)

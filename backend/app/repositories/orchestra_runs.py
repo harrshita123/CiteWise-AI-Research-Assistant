@@ -45,6 +45,11 @@ class OrchestraRunRepository:
     async def list(self, owner, project):
         return await self.collection.find({"owner": owner, "project": project}).sort("created", -1).limit(12).to_list(12)
 
+    async def accepted_figures(self, owner, project, limit=8):
+        """Figure runs the author accepted, newest first (not limited to the most recent runs of other kinds)."""
+        return await self.collection.find({"owner": owner, "project": project, "request.task": "figure", "decision": "accepted"}
+                                          ).sort("created", -1).limit(limit).to_list(limit)
+
     @staticmethod
     def fence(job):
         return {"_id": job["_id"], "status": "running", "lease": job["lease"], "cursor": job["cursor"]}

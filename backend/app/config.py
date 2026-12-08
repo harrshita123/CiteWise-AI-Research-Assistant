@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # Optional parent folder for sandbox build directories. It must be shared with the container runtime
     # (Colima and Docker Desktop on macOS share only $HOME by default, not the system temp folder).
     orchestra_latex_workdir: str = ""
+    # Bounded LaTeX compilation: concurrent sandboxes (384 MB each) and requests allowed to wait for one.
+    orchestra_latex_concurrency: int = Field(default=1, ge=1, le=4)
+    orchestra_latex_queue: int = Field(default=2, ge=0, le=10)
     studio_ollama_enabled: bool = False
     studio_ollama_url: str = "http://127.0.0.1:11434"
     studio_ollama_model: str = "deepseek-r1:8b"

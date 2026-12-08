@@ -15,6 +15,7 @@ from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.manuscript_plan import VERIFIED_IDENTITIES
+from ..services.compile_queue import CompileQueueFull, compile_queue
 from ..services.orchestra_compiler import compile_pdf, compiler_available
 from ..services.publication_templates import PROFILES as PUBLICATION_PROFILES, manuscript_revision, render_latex
 from ..services.orchestra_docx import manuscript_docx
@@ -353,14 +354,16 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
             files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style,
                                      body.allow_unverified_draft)
         if body.format == "pdf":
-            lock = getattr(app, "orchestra_compile_lock", None)
-            if lock is None:
-                lock = app.orchestra_compile_lock = asyncio.Lock()
-            if lock.locked():
-                raise HTTPException(429, "A PDF is already compiling.")
-            async with lock:
+            try:
+                slot = compile_queue(app, get_settings()).slot()
+                await slot.__aenter__()
+            except CompileQueueFull:
+                raise HTTPException(429, "A PDF is already compiling.", headers={"Retry-After": "30"}) from None
+            try:
                 content = await run_in_threadpool(compile_pdf, files, get_settings().orchestra_latex_image,
                                                   get_settings().orchestra_latex_workdir or None)
+            finally:
+                await slot.__aexit__(None, None, None)
             media, filename = "application/pdf", "manuscript.pdf"
         elif body.format == "archive":
             content, media, filename = archive(files), "application/zip", "manuscript-source.zip"

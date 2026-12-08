@@ -156,8 +156,46 @@ def _cites(body: str, records: dict, style: str) -> str:
     return re.sub(r" +~\\cite", "~\\\\cite", text)
 
 
+_MATH_COMMANDS = {"frac", "dfrac", "sqrt", "sum", "prod", "int", "lim", "log", "ln", "exp", "sin", "cos", "tan", "min", "max",
+                  "leq", "geq", "neq", "approx", "sim", "propto", "times", "cdot", "pm", "mp", "infty", "partial", "nabla",
+                  "mathrm", "mathbf", "mathit", "mathcal", "hat", "bar", "tilde", "vec", "left", "right", "quad", "qquad",
+                  "in", "notin", "subset", "cup", "cap", "forall", "exists", "to", "rightarrow", "leftarrow", "ldots", "cdots",
+                  "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta", "theta", "lambda", "mu", "nu", "xi",
+                  "pi", "rho", "sigma", "tau", "phi", "varphi", "chi", "psi", "omega", "Gamma", "Delta", "Theta", "Lambda",
+                  "Sigma", "Phi", "Psi", "Omega", "lvert", "rvert", "langle", "rangle", "operatorname"}
+_MATH_CHARS = re.compile(r"[A-Za-z0-9\s+\-*/=<>^_(){}\[\],.|!'&;:\\]+")
+_EQUATION = re.compile(r"^\$\$(.+?)\$\$$", re.S)
+
+
+def safe_math(expression: str) -> str | None:
+    """A display equation the author wrote, if it uses only whitelisted math commands and characters; else None.
+
+    Nothing outside the whitelist reaches LaTeX (no file access, definitions or catcode changes)."""
+    expression = expression.strip()
+    if not expression or len(expression) > 600 or not _MATH_CHARS.fullmatch(expression):
+        return None
+    for command in re.findall(r"\\([A-Za-z]+|.)", expression):
+        if command not in _MATH_COMMANDS and command not in {"\\", ",", ";", " ", "{", "}", "|"}:
+            return None
+    depth = 0
+    for char in expression.replace("\\{", "").replace("\\}", ""):
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if depth < 0:
+            return None
+    return expression if depth == 0 else None
+
+
+def _paragraph(part: str, records: dict, style: str) -> str:
+    match = _EQUATION.match(part)
+    if match and (expression := safe_math(match[1])) is not None:
+        if "\\\\" in expression:  # multi-line: aligned rows
+            return "\\begin{align}\n" + expression + "\n\\end{align}"
+        return "\\begin{equation}\n" + expression.replace("&", "") + "\n\\end{equation}"
+    return _cites(part, records, style)
+
+
 def _paragraphs(body: str, records: dict, style: str) -> str:
-    return "\n\n".join(_cites(part.strip(), records, style) for part in re.split(r"\n\s*\n", body) if part.strip())
+    return "\n\n".join(_paragraph(part.strip(), records, style) for part in re.split(r"\n\s*\n", body) if part.strip())
 
 
 def _long_table(table: dict, width: str) -> str:
