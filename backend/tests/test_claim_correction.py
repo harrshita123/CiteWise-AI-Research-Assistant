@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 
 from app.config import get_settings
-from app.routers.orchestra import RunReview, review_correction
-from app.services.claim_correction import (StaleProposal, apply_correction, confirm_issue, keep_server_owned, open_issues,
-                                           record_issues, scientific_gate)
+from app.routers.orchestra import ManualCorrection, RunReview, correct_issue, review_correction
+from app.services.claim_correction import (InvalidStatement, StaleProposal, apply_correction, confirm_issue, keep_server_owned,
+                                           manual_correction, open_issues, record_check_failure, record_issues, scientific_gate)
 from test_originality_revision import PAPER, Harness, project
 
 WRONG = ("Prefix-Tuning achieves 98-99% of full fine-tuning performance with fewer than 5% of trainable parameters "
@@ -202,3 +202,116 @@ class IssueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+INDEXED = {"id": "paper:14:p15", "text": "Background. " + PASSAGE + " Further text.", "sourceId": "src", "locator": "15",
+           "sourceFormat": "pdf", "identity": "verified_published", "version": ["index-v2"], "title": "Walking trial"}
+AUTHOR_TEXT = ("LoRA and QLoRA retained 98-99% of full fine-tuning performance while training fewer than 5% of the "
+               "base model's parameters.")
+
+
+class ManualCorrectionTests(unittest.TestCase):
+    def issue(self):
+        data = deepcopy(harness().saved["project"])
+        record_issues(data, [CHECK], "preflight")
+        issue, = open_issues(data)
+        return data, issue
+
+    def test_an_author_edit_that_passes_the_evidence_rules_is_applied_with_history_and_audit(self):
+        data, issue = self.issue()
+        result = manual_correction(data, issue["id"], issue["claimHash"], AUTHOR_TEXT, INDEXED)
+        self.assertEqual(result["status"], "applied", result)
+        self.assertEqual(data["sections"][0]["body"], AUTHOR_TEXT)
+        self.assertEqual(data["sectionHistory"]["intro"][-1]["body"], WRONG)
+        claim = data["claims"][0]
+        self.assertEqual((claim["passageId"], claim["locator"], claim["status"]), ("paper:14:p15", "15", "Supported"))
+        entry = data["corrections"][-1]
+        self.assertEqual((entry["method"], entry["before"], entry["after"]), ("author_edit", WRONG, AUTHOR_TEXT))
+        # Recorded as an evidence-rule check, never as an independent scientific review.
+        self.assertEqual(entry["verification"], {"method": "deterministic_evidence_rules", "status": "passed",
+                                                 "independent_review": False})
+        self.assertEqual(entry["evidenceRecheck"]["status"], "passed")
+        self.assertEqual(data["scientificReview"]["issues"][0]["status"], "corrected")
+        self.assertEqual(scientific_gate(data)["code"], "")
+
+    def test_an_edit_the_cited_passage_does_not_support_is_not_applied(self):
+        data, issue = self.issue()
+        before = deepcopy(data)
+        result = manual_correction(data, issue["id"], issue["claimHash"],
+                                   "LoRA and QLoRA retained 90% of full fine-tuning performance with 2% of parameters.", INDEXED)
+        self.assertEqual(result["status"], "evidence_check_failed")
+        self.assertTrue(result["rules"])
+        self.assertEqual(data, before)
+        entry = record_check_failure(data, issue, "LoRA retained 90%.", result)
+        self.assertEqual(entry["status"], "evidence_check_failed")
+        self.assertEqual(scientific_gate(data)["open"], 1)  # still open; the failed check is only recorded
+
+    def test_a_correction_can_move_the_citation_to_another_approved_source(self):
+        data, issue = self.issue()
+        data["approved"].append("src2")
+        data["candidates"].append({"id": "src2", "title": "Adapter survey", "paperId": "paper2"})
+        other = {**INDEXED, "id": "paper2:3:p4", "sourceId": "src2", "locator": "4"}
+        result = manual_correction(data, issue["id"], issue["claimHash"], AUTHOR_TEXT, other)
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual((data["claims"][0]["sourceId"], data["claims"][0]["locator"]), ("src2", "4"))
+        self.assertEqual(data["corrections"][-1]["attribution"]["after"]["sourceId"], "src2")
+
+    def test_stale_or_invalid_author_edits_change_nothing(self):
+        data, issue = self.issue()
+        before = deepcopy(data)
+        with self.assertRaises(StaleProposal):
+            manual_correction(data, issue["id"], "an-older-hash", AUTHOR_TEXT, INDEXED)
+        with self.assertRaises(InvalidStatement):
+            manual_correction(data, issue["id"], issue["claimHash"], "LoRA and", INDEXED)
+        self.assertEqual(data, before)
+        manual_correction(data, issue["id"], issue["claimHash"], AUTHOR_TEXT, INDEXED)
+        with self.assertRaises(StaleProposal):  # already corrected: a second submission is refused
+            manual_correction(data, issue["id"], issue["claimHash"], AUTHOR_TEXT, INDEXED)
+
+    def test_router_applies_the_edit_and_rechecks_similarity_with_the_server_side_passage(self):
+        test = harness()
+        record_issues(test.saved["project"], [CHECK], "preflight")
+        issue, = open_issues(test.saved["project"])
+        reports = SimpleNamespace()
+        app = SimpleNamespace(studio_repository=test.state.studio_repository, paper_repository=test.state.paper_repository,
+                              ingestion_service=None, originality_reports=reports)
+        checked = AsyncMock(return_value={"status": "no_unresolved_issues", "metrics": {"adjusted_similarity": 3.1},
+                                          "summary": {"open_issues": 0}})
+        request = SimpleNamespace(app=SimpleNamespace(state=app))
+        body = ManualCorrection(version=test.saved["version"], claim_hash=issue["claimHash"], text=AUTHOR_TEXT,
+                                source_id="src", passage_id="paper:14:p15", apply=True)
+        user = SimpleNamespace(id="owner")
+        with (
+            patch("app.routers.orchestra.check_origin"), patch("app.routers.orchestra.state", return_value=app),
+            patch("app.routers.orchestra.source_passages", return_value={"paper:14:p15": INDEXED}),
+            patch("app.routers.orchestra.originality_check", checked),
+        ):
+            preview = asyncio.run(correct_issue("00000000-0000-0000-0000-000000000001", issue["id"],
+                                                body.model_copy(update={"apply": False}), request, user))
+            self.assertEqual(preview["status"], "ready")
+            self.assertEqual((preview["preview"]["sectionBefore"], preview["preview"]["sectionAfter"]), (WRONG, AUTHOR_TEXT))
+            self.assertEqual(test.saved["project"]["sections"][0]["body"], WRONG)  # a preview saves nothing
+            checked.assert_not_awaited()
+            result = asyncio.run(correct_issue("00000000-0000-0000-0000-000000000001", issue["id"], body, request, user))
+            self.assertEqual(result["status"], "applied")
+            self.assertEqual(result["originality"]["adjusted_similarity"], 3.1)
+            self.assertEqual(checked.await_args.kwargs["trigger"], "manual_correction")
+            self.assertEqual(test.saved["project"]["sections"][0]["body"], AUTHOR_TEXT)
+            stale = body.model_copy(update={"version": result["version"]})
+            with self.assertRaises(HTTPException) as raised:  # the issue is closed now
+                asyncio.run(correct_issue("00000000-0000-0000-0000-000000000001", issue["id"], stale, request, user))
+            self.assertEqual(raised.exception.status_code, 409)
+
+
+class ReleaseDefaultsTests(unittest.TestCase):
+    def test_review_only_release_defaults_and_experimental_proposals_are_refused(self):
+        from app.config import Settings
+        from app.routers.orchestra import StartRun, start_run
+        self.assertFalse(Settings.model_fields["orchestra_automatic_originality_revision_enabled"].default)
+        self.assertFalse(Settings.model_fields["orchestra_ai_claim_correction_enabled"].default)
+        defaults = get_settings().model_copy(update={"orchestra_ai_claim_correction_enabled": False})
+        body = StartRun(version=1, task="claim_correction", section_id="intro", claim_id="c1")
+        with patch("app.routers.orchestra.check_origin"), patch("app.routers.orchestra.get_settings", return_value=defaults):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(start_run("00000000-0000-0000-0000-000000000001", body, SimpleNamespace(), SimpleNamespace(id="owner")))
+        self.assertEqual(raised.exception.status_code, 409)

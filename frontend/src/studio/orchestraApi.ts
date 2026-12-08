@@ -74,6 +74,19 @@ export const performRunAction = (id: string, run: string, action: "cancel" | "re
 /** The author keeps a flagged claim after checking its source; the note is kept in the correction audit. */
 export const decideScientificIssue = (id: string, issue: string, body: { version: number; decision: "author_confirmed"; note: string }) =>
   json<{ version: number }>(`/${encodeURIComponent(id)}/scientific-issues/${encodeURIComponent(issue)}`, body);
+/** Exact passages of an approved source near the author's statement, with PDF pages (no model call). */
+export type IssuePassage = { passage_id: string; source_id: string; paper_id: string; locator: string; page: number | null; quote: string; text: string };
+export const lookupIssueEvidence = (id: string, issue: string, body: { source_id: string; text: string }) =>
+  json<{ source_id: string; title: string; passages: IssuePassage[] }>(`/${encodeURIComponent(id)}/scientific-issues/${encodeURIComponent(issue)}/evidence`, body);
+/** The author's own corrected statement and citation: checked first (apply false), then applied after review. */
+export type ManualCorrectionResult = { status: "ready" | "applied" | "evidence_check_failed"; version: number;
+  rules?: string[]; citation?: { source_id: string; passage_id: string; locator: string; quote: string };
+  preview?: { before: string; after: string; sectionBefore: string; sectionAfter: string;
+    citations: { source_id: string; passage_id: string; locator: string; quote: string }[] };
+  scientific?: { open: number }; originality?: { status: string; adjusted_similarity: number | null; open_issues: number } | null };
+export const correctScientificIssue = (id: string, issue: string, body: { version: number; claim_hash: string; text: string;
+  source_id: string; passage_id: string; apply: boolean }) =>
+  json<ManualCorrectionResult>(`/${encodeURIComponent(id)}/scientific-issues/${encodeURIComponent(issue)}/correction`, body);
 /** Current publication status of each cited source from the Library (no model or provider call). */
 export type ReferenceStatus = { paperId: string; status: string | null; reason_code: string | null; verified: boolean };
 export const referenceStatus = (id: string, signal?: AbortSignal) =>

@@ -5,8 +5,10 @@ export type ScientificIssue = { id: string; claimId: string; claimHash: string; 
   rules: string[]; reviewPassages: { passage_id: string; source_id: string; locator: string; quote: string }[];
   status: "open" | "corrected" | "author_confirmed"; runId?: string; created?: string; closed?: string; note?: string };
 export type CorrectionAudit = { id: string; date: string; key: string | null; runId?: string; sectionId: string; claimId: string;
-  status: "applied" | "rejected" | "insufficient_evidence" | "no_supported_proposal" | "author_confirmed";
-  before: string; after: string | null; note?: string; citations?: CorrectionCitation[];
+  status: "applied" | "rejected" | "insufficient_evidence" | "no_supported_proposal" | "author_confirmed" | "evidence_check_failed";
+  method?: "author_edit" | "model_proposal"; before: string; after: string | null; note?: string; citations?: CorrectionCitation[];
+  rules?: string[]; sectionBefore?: string; sectionAfter?: string;
+  verification?: { method?: string; status: string; independent_review?: boolean };
   evidenceRecheck?: { status: "passed" | "failed"; rules: string[] } };
 export type CorrectionCitation = { source_id: string; passage_id: string; title: string; locator: string; quote: string };
 type Attribution = { source: string; locator: string | null; methods: string[]; numbers: string[] };
@@ -60,4 +62,14 @@ export function attributionChanges(proposal: CorrectionProposal) {
   if (list(before.numbers) !== list(after.numbers)) rows.push({ label: "Values", before: list(before.numbers), after: list(after.numbers) });
   if ((before.locator ?? "") !== (after.locator ?? "")) rows.push({ label: "Source location", before: before.locator ?? "unknown", after: after.locator ?? "unknown" });
   return rows;
+}
+
+/** How a closed issue or audit entry was decided, worded so that an author's acknowledgement never reads as verification. */
+export function auditLabel(row: CorrectionAudit) {
+  if (row.status === "author_confirmed") return "Kept by the author after checking the source (author acknowledgement, not independent verification)";
+  if (row.status === "evidence_check_failed") return "Author edit not applied: the cited passage does not support it";
+  if (row.status === "applied") return row.method === "author_edit"
+    ? "Author correction applied after the evidence rules passed (not an independent scientific review)"
+    : "Model-proposed correction applied after author approval";
+  return row.status.replaceAll("_", " ");
 }

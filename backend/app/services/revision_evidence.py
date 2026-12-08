@@ -261,7 +261,7 @@ def _best_window(claim, profile, candidates):
     return best
 
 
-def review_passages(claim, passages):
+def review_passages(claim, passages, limit=2):
     """Offer bounded, exact evidence for author review without endorsing a new assertion."""
     expected = numbers(strip_author_year(claim))
     expected_terms = terms(claim)
@@ -276,6 +276,28 @@ def review_passages(claim, passages):
             rank = (shared, bool(shared and any("-" not in term for term in alternative_methods)),
                     len(claim_terms & _proposition_terms(quote)))
             candidates.setdefault(quote, (rank, row))
-    selected = sorted(candidates, key=lambda quote: candidates[quote][0], reverse=True)[:2]
+    selected = sorted(candidates, key=lambda quote: candidates[quote][0], reverse=True)[:limit]
     return [{"passage_id": candidates[quote][1]["id"], "source_id": candidates[quote][1]["sourceId"],
              "locator": candidates[quote][1]["locator"], "quote": quote} for quote in selected]
+
+
+def source_passages(ingestion, owner, paper_id, paper, source_id, text):
+    """Indexed passages of one approved source near the author's statement (local retrieval, no model call)."""
+    from .studio_writing import retrieve
+    rows = {row["id"]: row for row in _bounded_index(ingestion, owner, paper_id, paper, source_id)}
+    found, _, _ = retrieve(ingestion, owner, [paper], text, per_paper=6)
+    for found_id, chunk in found:
+        if found_id == paper_id and (chunk.page_number > 0 or chunk.section):
+            passage = _chunk_passage(chunk, paper_id, source_id)
+            rows.setdefault(passage["id"], passage)
+    return rows
+
+
+def check_statement(text, passage, profile=("", "")):
+    """The same deterministic evidence rules used for generated claims, applied to an author's corrected statement.
+
+    Returns the best matching window of the passage and the rules it fails. Passing these rules is an evidence check,
+    not an independent scientific review.
+    """
+    _, excerpt, gaps = _best_window(text, profile, ((passage, window) for window in dict.fromkeys(_windows(passage["text"]))))
+    return excerpt, gaps

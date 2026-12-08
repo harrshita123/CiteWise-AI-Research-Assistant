@@ -14,8 +14,8 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from .manuscript_engine import apply_verification, claim_hash, snapshot_section
-from .revision_evidence import evidence_gaps
+from .manuscript_engine import apply_verification, claim_hash, complete_sentence, snapshot_section
+from .revision_evidence import check_statement, evidence_gaps
 
 SERVER_OWNED = ("scientificReview", "corrections")
 ISSUE_LIMIT = 24  # claims checked per originality step
@@ -124,7 +124,7 @@ def _close_issues(project, claim_id, claim_hash_value, status, **fields):
             issue.update(status=status, closed=_now(), **fields)
 
 
-def apply_correction(project, proposal, run_id, profile=("", "")):
+def apply_correction(project, proposal, run_id, profile=("", ""), method="model_proposal"):
     """Apply an approved proposal to ``project`` in place, or raise StaleProposal without changing it.
 
     The claim, its section text and its evidence must be exactly what the proposal was made from. The previous section
@@ -143,13 +143,16 @@ def apply_correction(project, proposal, run_id, profile=("", "")):
     body = next(row for row in candidate["sections"] if row["id"] == section["id"])["body"]
     if removed or revised["text"] != proposal["after"] or body != proposal["section_after"]:
         raise StaleProposal("proposal_no_longer_applies")
+    if revised.get("sourceId") != passage_source(proposal):
+        raise StaleProposal("citation_not_applied")
     # Deterministic evidence recheck of the applied wording against the passage it now cites.
     passage = proposal["outcome"]["replacementPassage"]
     gaps = evidence_gaps(revised["text"], passage["text"], profile)
     revised["correctedBy"] = run_id
-    _close_issues(candidate, claim["id"], proposal["claim_hash"], "corrected", resolvedBy=run_id)
+    _close_issues(candidate, claim["id"], proposal["claim_hash"], "corrected", resolvedBy=run_id, method=method)
     entry = audit(candidate, {
-        "key": proposal["key"], "runId": run_id, "status": "applied", "sectionId": section["id"], "claimId": claim["id"],
+        "key": proposal["key"], "runId": run_id, "status": "applied", "method": method, "sectionId": section["id"],
+        "claimId": claim["id"],
         "before": proposal["before"], "after": revised["text"], "sectionBefore": proposal["section_before"],
         "sectionAfter": body, "citations": proposal["citations"], "verification": proposal["verification"],
         "attribution": proposal["attribution"], "overlap": proposal.get("overlap"),
@@ -159,6 +162,68 @@ def apply_correction(project, proposal, run_id, profile=("", "")):
     project.clear()
     project.update(candidate)
     return entry
+
+
+def passage_source(proposal):
+    return proposal["outcome"]["replacementPassage"].get("sourceId")
+
+
+class InvalidStatement(Exception):
+    """The author's statement cannot replace a claim (empty, incomplete or too long)."""
+
+
+def manual_correction(project, issue_id, claim_hash_value, text, passage, profile=("", ""), apply=True):
+    """Check and apply an author's own corrected statement and citation for an open scientific issue.
+
+    The statement must pass the deterministic evidence rules against the exact passage the author cites. On success the
+    same apply path as an approved proposal runs (section history, audit, evidence recheck). On failure nothing in the
+    manuscript changes and the failed check is returned. Passing is an evidence check, not independent verification.
+    """
+    issue = next((row for row in open_issues(project) if row["id"] == issue_id), None)
+    if issue is None or issue["claimHash"] != claim_hash_value:
+        raise StaleProposal("issue_not_open")
+    text = " ".join(str(text).split())
+    if not text or len(text) > 600 or not complete_sentence(text):
+        raise InvalidStatement("statement_incomplete")
+    claim = next(row for row in project["claims"] if row["id"] == issue["claimId"])
+    section = next(row for row in project["sections"] if row["id"] == issue["sectionId"])
+    excerpt, gaps = check_statement(text, passage, profile)
+    citation = {"source_id": passage["sourceId"], "passage_id": passage["id"], "title": passage.get("title") or "",
+                "locator": passage["locator"], "quote": excerpt}
+    if gaps:
+        return {"status": "evidence_check_failed", "rules": gaps, "citation": citation}
+    if text == claim["text"] and passage["sourceId"] == claim.get("sourceId") and passage["id"] == claim.get("passageId"):
+        raise InvalidStatement("nothing_changed")
+    run_id = "manual-" + uuid4().hex[:12]
+    outcome = {"status": "Supported", "reason": "author_manual_correction", "quote": excerpt, "passageId": passage["id"],
+               "replacementPassage": passage, **({"revisedText": text} if text != claim["text"] else {})}
+    candidate = deepcopy(project)
+    apply_verification(candidate, {claim["id"]: outcome}, run_id)
+    after = next(row for row in candidate["claims"] if row["id"] == claim["id"])
+    if after["text"] != text:
+        return {"status": "evidence_check_failed", "rules": ["revision_duplicates_text"], "citation": citation}
+    proposal = {"claim_id": claim["id"], "section": section["id"], "claim_hash": issue["claimHash"], "before": claim["text"],
+                "section_before": section["body"], "after": text,
+                "section_after": next(row for row in candidate["sections"] if row["id"] == section["id"])["body"],
+                "outcome": outcome, "key": None, "citations": [citation],
+                # Recorded as what it is: the deterministic evidence rules passed for the author's own statement.
+                "verification": {"method": "deterministic_evidence_rules", "status": "passed", "independent_review": False},
+                "attribution": {"before": {"text": claim["text"], "sourceId": claim.get("sourceId"), "locator": claim.get("locator")},
+                                "after": {"text": text, "sourceId": passage["sourceId"], "locator": passage["locator"]}}}
+    if not apply:
+        # Preview: the same checks on a copy, so the author can review the resulting section before it changes.
+        entry = apply_correction(deepcopy(project), proposal, run_id, profile, method="author_edit")
+        return {"status": "ready", "preview": {key: entry[key] for key in
+                ("before", "after", "sectionBefore", "sectionAfter", "citations", "verification", "attribution", "evidenceRecheck")}}
+    entry = apply_correction(project, proposal, run_id, profile, method="author_edit")
+    return {"status": "applied", "audit": entry, "run_id": run_id}
+
+
+def record_check_failure(project, issue, text, result):
+    """Keep a failed author check in the audit; the issue stays open and the manuscript is unchanged."""
+    return audit(project, {"key": None, "status": "evidence_check_failed", "method": "author_edit", "sectionId": issue["sectionId"],
+                           "claimId": issue["claimId"], "before": issue["text"], "after": " ".join(str(text).split()),
+                           "citations": [result["citation"]], "rules": result["rules"]})
 
 
 def record_rejection(project, proposal, run_id):
