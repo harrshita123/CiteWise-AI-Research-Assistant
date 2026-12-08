@@ -222,3 +222,18 @@ With the 8B local writer the loop is useful for removing verbatim reuse, but its
 * Ambiguous matches are labelled for human review rather than sent to a model.
 * Revision quality depends on the writing model; a rewritten section can still overlap and is rechecked.
 * Formatting follows the publisher's template files; it is not a publisher compliance certification.
+
+### Targeted local replay
+
+The baseline replay used the saved 785-word manuscript and verified that its manuscript and comparison-corpus
+fingerprints matched the archived 13.2% report. All proposals were evaluated against a disposable copy.
+
+| Public-paper fixture | Similarity before and after | Open issues before and after | Checked claims in target | Accepted / rejected | Local calls | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| Parameter-efficient adaptation | 13.2% → 13.2% | 35 → 35 | 3 | 0 / 1 | 2 | 46.1 s |
+| Independent urban heat literature review | 27.6% → 27.6% | 46 → 46 | 3 | 0 / 1 | 1 | 16.6 s |
+
+The first candidate reached the originality comparison but did not improve the matched text enough to pass it. The
+second proposal was incomplete. Both original passages, their claim mappings, and the rest of each manuscript stayed
+unchanged. No paid inference was used. These checks demonstrate safe rejection. Improvement on representative
+evidence-dense passages remains a release gate.
