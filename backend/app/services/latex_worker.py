@@ -141,8 +141,16 @@ def main():
         result = subprocess.run(["docker", "info", "--format", "|".join(fields)],
                                 capture_output=True, text=True, timeout=10, check=True)
         security, _, limits = result.stdout.strip().partition("|")
-        if "name=rootless" not in (json.loads(security) or []) or limits != "2|systemd|true|true|true|true":
-            raise SystemExit("LaTeX worker requires rootless Docker with systemd cgroups v2 and enforced resource limits")
+        labels = ("cgroup_version", "cgroup_driver", "memory", "swap", "cpu_quota", "pids")
+        expected = ("2", "systemd", "true", "true", "true", "true")
+        actual = limits.split("|")
+        missing = [name for index, (name, value) in enumerate(zip(labels, expected))
+                   if index >= len(actual) or actual[index] != value]
+        if "name=rootless" not in (json.loads(security) or []):
+            missing.append("rootless")
+        if missing:
+            raise SystemExit("LaTeX worker requires rootless Docker with systemd cgroups v2 and enforced resource limits"
+                             f" (missing: {', '.join(missing)})")
     present = subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, timeout=10)
     if present.returncode:

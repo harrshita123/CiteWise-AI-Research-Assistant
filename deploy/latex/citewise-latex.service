@@ -9,6 +9,7 @@ Group=citewise-latex
 WorkingDirectory=/opt/citewise/backend
 Environment=PYTHONDONTWRITEBYTECODE=1 ORCHESTRA_LATEX_WORKDIR=/run/citewise-latex DOCKER_CONFIG=/run/citewise-latex/docker
 EnvironmentFile=/etc/citewise/latex.env
+UnsetEnvironment=DOCKER_CONTEXT
 ExecStart=/usr/bin/python3 -m app.services.latex_worker
 RuntimeDirectory=citewise-latex
 RuntimeDirectoryMode=0700
