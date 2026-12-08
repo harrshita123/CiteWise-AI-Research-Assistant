@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run only on the disposable, GitHub-hosted Studio CI VM.
+test "${GITHUB_ACTIONS:-}" = true
+test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+test "$(uname -m)" = x86_64
+image=$1
+stage=/run/citewise-latex-ci
+compiler=citewise-latex-ci
+backend=$PWD
+
+if ! command -v dockerd-rootless-setuptool.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+    sudo apt-get update -qq
+    sudo apt-get install -y docker-ce-rootless-extras uidmap
+fi
+sudo useradd --create-home --user-group --shell /bin/bash "$compiler"
+uid=$(id -u "$compiler")
+runtime="/run/user/$uid"
+as_compiler() {
+    sudo -H -u "$compiler" env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
+}
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/citewise-ci.conf >/dev/null
+sudo systemctl daemon-reload
+sudo loginctl enable-linger "$compiler"
+as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d"
+# The host network lets the daemon pull the same digest from the existing loopback-only CI registry.
+# Compile containers still use --network=none through the production worker.
+printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=host\n' |
+    as_compiler tee "/home/$compiler/.config/systemd/user/docker.service.d/registry.conf" >/dev/null
+as_compiler dockerd-rootless-setuptool.sh install --force
+as_compiler docker --host "unix://$runtime/docker.sock" pull "$image"
+
+mkdir -p "$RUNNER_TEMP/citewise-latex-fixtures"
+export FIXTURES="$RUNNER_TEMP/citewise-latex-fixtures"
+python - <<'PY'
+import os
+from pathlib import Path
+from benchmarks.latex.measure_compile import PROJECT
+from app.services.publication_templates import manuscript_revision, render_latex
+
+for template in ("ieee_conference", "springer_lncs"):
+    directory = Path(os.environ["FIXTURES"]) / template
+    for name, data in render_latex(PROJECT, {}, template, revision=manuscript_revision(PROJECT, 1))[0].items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+PY
+sudo install -d -m 0755 "$stage/app/services"
+sudo install -m 0644 app/__init__.py "$stage/app/"
+sudo install -m 0644 app/services/{__init__,orchestra_compiler,latex_worker,writing_errors,compile_queue}.py "$stage/app/services/"
+sudo cp -r "$FIXTURES" "$stage/fixtures"
+sudo install -d -m 0700 -o nobody -g nogroup "$stage/output"
+sed "s/SocketGroup=citewise/SocketGroup=nogroup/" ../deploy/latex/citewise-latex.socket |
+    sudo tee /run/systemd/system/citewise-latex.socket >/dev/null
+sed -e "s/User=citewise-latex/User=$compiler/" -e "s/Group=citewise-latex/Group=$compiler/" +    -e "s@WorkingDirectory=/opt/citewise/backend@WorkingDirectory=$stage@" +    -e "s@EnvironmentFile=/etc/citewise/latex.env@EnvironmentFile=$stage/compiler.env@" ../deploy/latex/citewise-latex.service |
+    sudo tee /run/systemd/system/citewise-latex.service >/dev/null
+sudo install -m 0600 /dev/null "$stage/compiler.env"
+printf 'DOCKER_HOST=unix://%s/docker.sock\nORCHESTRA_LATEX_IMAGE=%s\n' "$runtime" "$image" |
+    sudo tee "$stage/compiler.env" >/dev/null
+sudo systemctl daemon-reload
+trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
+sudo systemctl start citewise-latex.socket citewise-latex.service
+sudo -u nobody env PYTHONPATH="$stage" /usr/bin/python3 - "$stage" "$image" "$runtime" <<'PY'
+import socket
+import sys
+from pathlib import Path
+from time import monotonic
+from app.services.orchestra_compiler import compile_pdf
+
+stage, image, runtime = sys.argv[1:]
+for endpoint in ("/var/run/docker.sock", f"{runtime}/docker.sock"):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        try:
+            conn.connect(endpoint)
+        except PermissionError:
+            continue
+        raise SystemExit(f"Application identity can access {endpoint}")
+root = Path(stage)
+for directory in (root / "fixtures").iterdir():
+    start = monotonic()
+    files = {str(path.relative_to(directory)): path.read_bytes() for path in directory.rglob("*") if path.is_file()}
+    pdf = compile_pdf(files, image, service_socket="/run/citewise-latex.sock")
+    (root / "output" / f"{directory.name}.pdf").write_bytes(pdf)
+    print(f"{directory.name} compiled through the restricted socket in {monotonic() - start:.3f}s")
+PY
+sudo cp "$stage"/output/*.pdf "$FIXTURES/"
+python - <<'PY'
+import os
+from pathlib import Path
+from app.services.publication_templates import PROFILES, pdf_checks
+
+root = Path(os.environ["FIXTURES"])
+for template in ("ieee_conference", "springer_lncs"):
+    measured, issues = pdf_checks((root / f"{template}.pdf").read_bytes(), PROFILES[template])
+    assert not issues, issues
+    print(template, measured)
+PY
+sudo test -z "$(sudo find /run/citewise-latex -mindepth 1 -maxdepth 1 -name 'citewise-latex-*' -print -quit)"
+sudo systemctl show citewise-latex.service "user@$uid.service" -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec
+free -m
