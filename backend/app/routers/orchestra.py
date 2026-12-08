@@ -485,6 +485,10 @@ async def _correct(request, user, project_id, body, issue_id=None, claim_id=None
         raise HTTPException(409, "The statement changed after you opened it. Review it again.") from None
     if result["status"] == "ready":
         return {"status": "ready", "version": record["version"], "preview": result["preview"], "scientific": scientific_gate(updated)}
+    if result["status"] != "applied" and not body.apply:
+        # A failed check while drafting changes nothing and is not an attempt to apply; it is not written to the audit.
+        return {"status": result["status"], "rules": result["rules"], "citation": result["citation"], "version": record["version"],
+                "scientific": scientific_gate(updated)}
     if result["status"] != "applied":
         entry = record_check_failure(updated, claim, body.text, result)
         version = await save_checked(app, user.id, project, record, updated)

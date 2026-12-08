@@ -370,3 +370,15 @@ class StatementCorrectionTests(unittest.TestCase):
         data["claims"][0]["origin"] = "author"
         with self.assertRaises(InvalidStatement):
             correct_claim(data, "c1", "h-wrong", AUTHOR_TEXT, INDEXED)
+
+
+class DuplicateWordingTests(unittest.TestCase):
+    def test_wording_that_repeats_another_statement_is_refused_without_change(self):
+        data = deepcopy(harness().saved["project"])
+        data["sections"][0]["body"] = WRONG + " " + AUTHOR_TEXT
+        data["claims"].append({"id": "c2", "sectionId": "intro", "text": AUTHOR_TEXT, "sourceId": "src", "origin": "generated",
+                               "status": "Supported", "passageId": "paper:14:p15", "passage": PASSAGE})
+        before = deepcopy(data)
+        result = correct_claim(data, "c1", "h-wrong", AUTHOR_TEXT, INDEXED)
+        self.assertEqual((result["status"], result["rules"]), ("evidence_check_failed", ["revision_duplicates_text"]))
+        self.assertEqual(data, before)

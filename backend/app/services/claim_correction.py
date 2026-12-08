@@ -139,9 +139,9 @@ def apply_correction(project, proposal, run_id, profile=("", ""), method="model_
     candidate = deepcopy(project)
     snapshot_section(candidate, section["id"], run_id)
     removed = apply_verification(candidate, {claim["id"]: proposal["outcome"]}, run_id)
-    revised = next(row for row in candidate["claims"] if row["id"] == claim["id"])
+    revised = next((row for row in candidate["claims"] if row["id"] == claim["id"]), None)
     body = next(row for row in candidate["sections"] if row["id"] == section["id"])["body"]
-    if removed or revised["text"] != proposal["after"] or body != proposal["section_after"]:
+    if removed or revised is None or revised["text"] != proposal["after"] or body != proposal["section_after"]:
         raise StaleProposal("proposal_no_longer_applies")
     if revised.get("sourceId") != passage_source(proposal):
         raise StaleProposal("citation_not_applied")
@@ -211,8 +211,9 @@ def correct_claim(project, claim_id, claim_hash_value, text, passage, profile=("
                "replacementPassage": passage, **({"revisedText": text} if text != claim["text"] else {})}
     candidate = deepcopy(project)
     apply_verification(candidate, {claim["id"]: outcome}, run_id)
-    after = next(row for row in candidate["claims"] if row["id"] == claim["id"])
-    if after["text"] != text:
+    after = next((row for row in candidate["claims"] if row["id"] == claim["id"]), None)
+    if after is None or after["text"] != text:
+        # The wording repeats another statement in the manuscript, so it would replace nothing new.
         return {"status": "evidence_check_failed", "rules": ["revision_duplicates_text"], "citation": citation}
     proposal = {"claim_id": claim["id"], "section": section["id"], "claim_hash": claim_hash_value, "before": claim["text"],
                 "section_before": section["body"], "after": text,
