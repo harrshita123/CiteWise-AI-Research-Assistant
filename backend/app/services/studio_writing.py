@@ -10,6 +10,7 @@ from typing import Protocol
 from ..providers.answers import ClaimAssessment, Evidence as VerificationEvidence
 from ..telemetry import event, stage
 from .claim_verification import Claim as VerificationClaim, _proposition_terms, has_proposition_overlap, review_claims
+from .writing_errors import WritingProviderError
 
 SECTION_RULES = (
     (r"result|observation|measurement", "results", ""),
@@ -74,12 +75,6 @@ class WritingUsage:
     output_tokens: int | None = None
     thinking_tokens: int | None = None
     finish_reason: str | None = None
-
-
-class WritingProviderError(Exception):
-    def __init__(self, category):
-        self.category = category
-        super().__init__(category)
 
 
 @dataclass(frozen=True)

@@ -169,7 +169,7 @@ async def capabilities(request: Request, user: UserResponse = Depends(get_curren
             "model_provider": "DeepSeek" if drafting else getattr(transport, "name", None),
             "model": drafting.model if drafting else getattr(transport, "model", None),
             "hosted_roles": sorted(hosted[1]) if hosted else [],
-            "pdf_export": compiler_available(get_settings().orchestra_latex_image)}
+            "pdf_export": compiler_available(get_settings().orchestra_latex_image, get_settings().orchestra_latex_socket)}
 
 
 @router.get("/{project_id}/orchestra/runs")
@@ -354,16 +354,14 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
             files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style,
                                      body.allow_unverified_draft)
         if body.format == "pdf":
+            settings = get_settings()
             try:
-                slot = compile_queue(app, get_settings()).slot()
-                await slot.__aenter__()
+                async with compile_queue(app, settings).slot():
+                    content = await run_in_threadpool(compile_pdf, files, settings.orchestra_latex_image,
+                                                      settings.orchestra_latex_workdir or None,
+                                                      service_socket=settings.orchestra_latex_socket)
             except CompileQueueFull:
                 raise HTTPException(429, "A PDF is already compiling.", headers={"Retry-After": "30"}) from None
-            try:
-                content = await run_in_threadpool(compile_pdf, files, get_settings().orchestra_latex_image,
-                                                  get_settings().orchestra_latex_workdir or None)
-            finally:
-                await slot.__aexit__(None, None, None)
             media, filename = "application/pdf", "manuscript.pdf"
         elif body.format == "archive":
             content, media, filename = archive(files), "application/zip", "manuscript-source.zip"

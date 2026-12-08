@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(default="", min_length=32, validate_default=False)
     citewise_demo_mode: bool = False
     orchestra_latex_image: str = ""
+    orchestra_latex_socket: str = ""
     # Optional parent folder for sandbox build directories. It must be shared with the container runtime
     # (Colima and Docker Desktop on macOS share only $HOME by default, not the system temp folder).
     orchestra_latex_workdir: str = ""

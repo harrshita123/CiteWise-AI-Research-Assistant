@@ -349,6 +349,69 @@ class SandboxTests(unittest.TestCase):
             orchestra_compiler.compile_pdf_with_log({"../escape.tex": b"x"}, image)
 
 
+class CompileServiceTests(unittest.IsolatedAsyncioTestCase):
+    def test_worker_refuses_unrestricted_runtime_or_missing_limits(self):
+        from app.services import latex_worker
+
+        env = {"ORCHESTRA_LATEX_IMAGE": "local/tex@sha256:" + "a" * 64,
+               "ORCHESTRA_LATEX_WORKDIR": "/run/citewise-latex"}
+        for capabilities in ('["name=seccomp"]|2|systemd|true|true|true|true',
+                             '["name=rootless"]|2|systemd|true|true|false|true'):
+            with (
+                self.subTest(capabilities=capabilities),
+                patch.dict("os.environ", env),
+                patch("sys.argv", ["latex_worker"]),
+                patch("os.getuid", return_value=1001),
+                patch.object(latex_worker, "compiler_available", return_value=True),
+                patch.object(latex_worker.subprocess, "run", return_value=SimpleNamespace(stdout=capabilities)) as docker,
+            ):
+                with self.assertRaisesRegex(SystemExit, "enforced resource limits"):
+                    latex_worker.main()
+                docker.assert_called_once()
+
+    async def test_unix_worker_bounds_admission_and_uses_only_its_pinned_image(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import Event
+        from app.services.compile_queue import CompileQueueFull
+        from app.services.latex_worker import LatexWorker
+
+        image = "local/tex@sha256:" + "a" * 64
+        started, release = Event(), Event()
+
+        def compile_bundle(files, selected, directory, *, rootless):
+            self.assertEqual((files, selected, rootless), ({"manuscript.tex": b"source"}, image, True))
+            started.set()
+            if not release.wait(5):
+                raise AssertionError("test did not release the compiler")
+            return b"%PDF-1.5", "finished"
+
+        with TemporaryDirectory(dir="/tmp") as directory:
+            socket_path = str(Path(directory) / "latex.sock")
+            worker = LatexWorker(image, directory, rootless=True)
+            async with await asyncio.start_unix_server(worker, path=socket_path):
+                with patch("app.services.latex_worker.compile_pdf_with_log", side_effect=compile_bundle) as compiler:
+                    async def compile_from_app(selected=image):
+                        return await asyncio.to_thread(orchestra_compiler.compile_pdf_with_log, {"manuscript.tex": b"source"},
+                                                       selected, service_socket=socket_path)
+
+                    with self.assertRaisesRegex(orchestra_compiler.WritingProviderError, "latex_image_mismatch"):
+                        await compile_from_app("local/tex@sha256:" + "b" * 64)
+                    active = asyncio.create_task(compile_from_app())
+                    try:
+                        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                        waiting = [asyncio.create_task(compile_from_app()) for _ in range(2)]
+                        async with asyncio.timeout(2):
+                            while worker.queue.waiting != 2:
+                                await asyncio.sleep(0.01)
+                        with self.assertRaises(CompileQueueFull):
+                            await compile_from_app()
+                        compiler.assert_called_once()
+                    finally:
+                        release.set()
+                    self.assertEqual(await asyncio.gather(active, *waiting), [(b"%PDF-1.5", "finished")] * 3)
+
+
 @unittest.skipUnless(compiler_available(get_settings().orchestra_latex_image), "LaTeX sandbox image not configured")
 class RealCompilationTests(unittest.TestCase):
     """Compiles with the pinned TeX image and measures the PDF (no model)."""

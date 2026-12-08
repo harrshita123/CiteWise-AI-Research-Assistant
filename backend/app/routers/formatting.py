@@ -13,6 +13,7 @@ from ..models import UserResponse
 from ..services.compile_queue import CompileQueueFull
 from ..services.formatting_service import format_manuscript, public_artifact
 from ..services.orchestra_compiler import compiler_available
+from ..services.writing_errors import WritingProviderError
 from ..services.orchestra_export import UnverifiedReferences
 from ..services.orchestra_runs import owned_papers
 from ..services.publication_templates import TEMPLATE_IDS, manuscript_revision, public_profiles
@@ -59,7 +60,8 @@ async def project_record(app, owner, project_id, version=None):
 
 @router.get("/publication-templates")
 async def templates(user: UserResponse = Depends(get_current_user)):
-    return {"templates": public_profiles(), "pdf_preview": compiler_available(get_settings().orchestra_latex_image),
+    settings = get_settings()
+    return {"templates": public_profiles(), "pdf_preview": compiler_available(settings.orchestra_latex_image, settings.orchestra_latex_socket),
             "note": "Templates follow the publisher's files; CiteWise does not certify acceptance or compliance."}
 
 
@@ -94,6 +96,8 @@ async def format_project(project_id: UUID, body: FormatRequest, request: Request
                                   "message": "Some cited sources have unverified publication metadata."}) from None
     except CompileQueueFull:
         raise HTTPException(429, "Several documents are already being typeset. Try again in a minute.", headers={"Retry-After": "30"}) from None
+    except WritingProviderError as exc:
+        raise HTTPException(422, exc.category) from None
     return public_artifact(artifact, project, record["version"])
 
 

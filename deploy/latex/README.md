@@ -24,8 +24,34 @@ The follow-up measurement used the same small ARM64 image
 | IEEE Conference | 3 of 3 passed | 0.49 s | 30.4 MiB |
 | Springer LNCS | 3 of 3 passed | 0.44 s | 30.3 MiB |
 
-These local measurements cover the container only. Measure the runtime overhead, available memory, swap activity,
-and application latency on an amd64 staging host with the production CPU and RAM profile before planning cutover.
+## Restricted compiler staging
+
+The application can now submit bounded bundles over a Unix socket owned by `root:citewise` with mode 0660.
+The systemd worker runs as `citewise-latex` and writes to its own 0700 scratch directory. The worker accepts
+only the preloaded image digest configured by the operator. It runs one job, permits two waiting requests,
+and refuses additional requests. The API translates a full queue to HTTP 429 with `Retry-After`.
+
+The staging test used a 2 GiB ARM64 Linux VM, the existing local Docker daemon, and separate OS service
+accounts. The application account compiled each publication template three times through the socket.
+An unrelated account was denied access to the compiler socket, and the application account was denied
+access to the Docker socket. IEEE produced a five-page, two-column PDF and Springer produced an eight-page,
+single-column PDF. Both passed the layout checks, and worker scratch directories were removed.
+
+| Measurement | Observed result |
+| --- | ---: |
+| Median app-to-worker round trip, IEEE | 0.421 s |
+| Median app-to-worker round trip, Springer | 0.421 s |
+| Total time for the six-run client batch | 2.639 s |
+| Largest individual container cgroup memory peak | 31.76 MiB |
+| Largest sampled compiler worker memory | 22.55 MiB |
+| Combined peak sampled anonymous memory, worker, Docker, containerd and active sandbox | 116.10 MiB |
+| Combined peak sampled cgroup memory, including cache | 1,219.79 MiB |
+
+Every sandbox reported one CPU, 384 MiB of memory, zero container swap, and a 48-process cap. The combined
+anonymous baseline was 71.51 MiB. The total cgroup figure includes Docker image cache already present before
+compilation. GitHub CI independently validates the amd64 image and real IEEE and Springer compilation.
+The staging results do not establish resource headroom for the production host under indexing load, or validate
+its rootless runtime.
 
 ## Staging acceptance procedure
 
@@ -35,11 +61,11 @@ and application latency on an amd64 staging host with the production CPU and RAM
 2. Build the small image for amd64 from `deploy/latex/Dockerfile` in a build environment. Test the exact
    image and publish it to an approved registry. Pull by digest into the dedicated compiler runtime.
    Set `ORCHESTRA_LATEX_IMAGE` to that verified `name@sha256:…` reference.
-3. Run the compiler under its own non-login service identity with a private rootless runtime. Restrict the
-   application to a compilation interface that accepts a job bundle and returns bounded PDF and log
-   artifacts. Keep the runtime socket and container CLI inaccessible to the application account. The current
-   inline adapter invokes Docker directly, so a restricted adapter or equivalent runtime authorization must be
-   implemented and verified before enabling compilation on a shared host.
+3. Provision a private rootless Docker service owned by a non-login `citewise-latex` account with its own
+   home and subordinate UID and GID ranges. Use systemd with cgroups v2 and delegate the controllers for
+   memory, swap, CPU and process limits. The worker refuses a runtime that reports it cannot enforce
+   these restrictions. The staged rootful override is for disposable test environments only.
+   [Docker rootless setup](https://docs.docker.com/engine/security/rootless/)
 4. Use one serving process for the in-process compile queue, with `ORCHESTRA_LATEX_CONCURRENCY=1` and
    `ORCHESTRA_LATEX_QUEUE=2`. Use a private scratch directory. Confirm that the fourth concurrent request
    receives HTTP 429 and `Retry-After`, the 40-second timeout releases a slot and removes the container,
@@ -48,11 +74,26 @@ and application latency on an amd64 staging host with the production CPU and RAM
    `backend` with the verified image. Test both preview and PDF download with an authenticated fixture owner.
    Confirm another account cannot fetch those files. Check resolved citations, figures, layout, temporary-file
    cleanup, and stable backend health while a normal indexing job is active.
-6. Before an approved rollout, preserve the release config and previous artifacts. Clearing
-   `ORCHESTRA_LATEX_IMAGE` disables compilation and leaves LaTeX source, BibTeX, DOCX, and Markdown exports
-   available. Verify that rollback in staging.
+6. Verify that rolling back the compiler leaves LaTeX source, BibTeX, DOCX, and Markdown exports available.
 
-Production compilation remains disabled pending an approved integration and staging acceptance.
+## Approved production installation and rollback
+
+1. Preserve a checkpoint of the application release, backend environment, and existing service configuration.
+   Use the reviewed release's `deploy/latex/citewise-latex.service` and `deploy/latex/citewise-latex.socket`
+   under `/etc/systemd/system`. Confirm the compiler can traverse the deployed code path without access to
+   application credentials. Keep the application account outside every Docker-access group.
+2. Create `/etc/citewise/latex.env` as root with mode 0600. Set `DOCKER_HOST` to the private rootless Unix
+   socket and `ORCHESTRA_LATEX_IMAGE` to the pre-pulled image digest. Leave the service's private scratch
+   directory configured by its unit. Keep the worker environment separate from the API environment.
+3. Reload units and start `citewise-latex.socket`. Start the service once to preflight the runtime and image.
+   Verify the application identity can connect to the compiler socket and cannot connect to the Docker socket.
+4. Set the same `ORCHESTRA_LATEX_IMAGE` digest and `ORCHESTRA_LATEX_SOCKET=/run/citewise-latex.sock` in the
+   backend environment. Use one API worker with `ORCHESTRA_LATEX_CONCURRENCY=1` and
+   `ORCHESTRA_LATEX_QUEUE=2`. Then restart the API and repeat authenticated preview and PDF export smoke tests.
+5. To roll back, restore the previous backend settings and restart the API. Keep `ORCHESTRA_LATEX_IMAGE` empty
+   if the previous release had compilation disabled. Stop the compiler socket and worker after rollback.
+
+Production remains untouched pending target-equivalent rootless staging and approval.
 
 ## Manual release source and rollback
 

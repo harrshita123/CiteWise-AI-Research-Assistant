@@ -12,6 +12,7 @@ from ..telemetry import event
 from .compile_queue import compile_queue
 from .orchestra_compiler import CompileFailed, compile_pdf_with_log, compiler_available
 from .orchestra_export import UnverifiedReferences
+from .writing_errors import WritingProviderError
 from .publication_templates import (PROFILES, RENDERER_VERSION, log_checks, manuscript_revision, pdf_checks, render_latex,
                                     structural_checks)
 
@@ -58,8 +59,12 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     originality = await originality_gate(state, owner, project_id, project)
     options = {"citation_style": citation_style, "allow_unverified": allow_unverified, "disclosure": disclosure, "final": final,
                "figures": [hashlib.sha256(content).hexdigest() for _, content in figures], "originality": originality}
-    key = hashlib.sha256(json.dumps([RENDERER_VERSION, template, profile["version"], revision["fingerprint"], options,
-                                     settings.orchestra_latex_image], sort_keys=True).encode()).hexdigest()
+    service_socket = getattr(settings, "orchestra_latex_socket", "")
+    sandbox = compiler_available(settings.orchestra_latex_image, service_socket)
+    cache_identity = [RENDERER_VERSION, template, profile["version"], revision["fingerprint"], options, settings.orchestra_latex_image]
+    if service_socket:
+        cache_identity.extend(("socket", sandbox))
+    key = hashlib.sha256(json.dumps(cache_identity, sort_keys=True).encode()).hexdigest()
     repository = state.formatting_artifacts
     event("PUBLICATION_TEMPLATE_SELECTED", project_id=project_id, template=template, model_call_count=0)
     if cached := await repository.cached(owner, project_id, key):
@@ -75,19 +80,26 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     if originality["code"]:
         # A formatted document is never called final while its originality review is missing, outdated or unresolved.
         issues.append({"code": originality["code"], "severity": "blocking" if final else "advisory", "message": originality["message"]})
-    sandbox = compiler_available(settings.orchestra_latex_image)
     pdf, log, measurements, compiled = None, "", {}, False
+    retryable = False
     if sandbox:
         async with compile_queue(state, settings).slot():  # raises CompileQueueFull when the bounded queue is full
             try:
                 pdf, log = await run_in_threadpool(compile_pdf_with_log, files, settings.orchestra_latex_image,
-                                                   settings.orchestra_latex_workdir or None)
+                                                   settings.orchestra_latex_workdir or None, service_socket=service_socket)
                 compiled = True
             except CompileFailed as exc:
                 log = exc.log
                 errors = [line[2:].strip() for line in log.splitlines() if line.startswith("! ")][:3]
                 issues.append({"code": "compile_failed", "severity": "blocking",
                                "message": "LaTeX could not compile the manuscript" + (f": {errors[0]}" if errors else ".")})
+            except WritingProviderError as exc:
+                if exc.category not in {"latex_sandbox_unavailable", "latex_timeout", "latex_resource_limit", "latex_image_mismatch"}:
+                    raise
+                retryable = True
+                sandbox = exc.category != "latex_sandbox_unavailable"
+                issues.append({"code": exc.category, "severity": "blocking",
+                               "message": "The LaTeX compiler could not complete this request. Try again shortly."})
         issues += log_checks(log)
         if pdf:
             measurements, measured = await run_in_threadpool(pdf_checks, pdf, profile,
@@ -97,7 +109,8 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
               page_count=measurements.get("page_count"), duration_ms=round((monotonic() - began) * 1000, 2))
     validation = validation_summary(issues, compiled, sandbox, final)
     artifact = await repository.create({
-        "owner": owner, "project": project_id, "cache_key": key, "template": template, "template_version": profile["version"],
+        "owner": owner, "project": project_id, "cache_key": key if not retryable else None,
+        "template": template, "template_version": profile["version"],
         "renderer_version": RENDERER_VERSION, "revision": revision, "options": {k: v for k, v in options.items() if k != "figures"},
         "figure_count": len(figures), "publication": {"authors": doc["authors"], "keywords": doc["keywords"],
                                                        "running_title": doc.get("running_title", "")},
