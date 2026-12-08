@@ -5,19 +5,20 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "$(uname -m)" = x86_64
-image=$1
+image=${1/localhost:5000/10.0.2.2:5000}
 stage=/run/citewise-latex-ci
 compiler=citewise-latex-ci
 backend=$PWD
 
-if ! command -v dockerd-rootless-setuptool.sh >/dev/null || ! command -v newuidmap >/dev/null; then
+if ! command -v dockerd-rootless-setuptool.sh >/dev/null || ! command -v newuidmap >/dev/null ||
+    ! command -v slirp4netns >/dev/null; then
     sudo install -d -m 0755 /etc/apt/keyrings
     curl -fsSL --max-time 20 https://download.docker.com/linux/ubuntu/gpg |
         sudo tee /etc/apt/keyrings/citewise-docker.asc >/dev/null
     printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/citewise-docker.asc] https://download.docker.com/linux/ubuntu noble stable' |
         sudo tee /etc/apt/sources.list.d/citewise-docker.list >/dev/null
     sudo apt-get update -qq
-    sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras uidmap dbus-user-session
+    sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras uidmap dbus-user-session slirp4netns
 fi
 sudo useradd --create-home --user-group --shell /bin/bash "$compiler"
 uid=$(id -u "$compiler")
@@ -35,13 +36,13 @@ trap 'sudo journalctl -u "user@$uid.service" -n 20 --no-pager' ERR
 sudo systemctl start "user@$uid.service"
 as_compiler systemctl --user show-environment >/dev/null
 as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d" "/home/$compiler/.config/docker"
-# The host network lets the daemon pull the same digest from the existing loopback-only CI registry.
+# The daemon can reach the existing loopback-only CI registry through slirp4netns.
 # Compile containers still use --network=none through the production worker.
-printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=host XDG_RUNTIME_DIR=%s XDG_CONFIG_HOME=/home/%s/.config XDG_DATA_HOME=/home/%s/.local/share\n' \
+printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false XDG_RUNTIME_DIR=%s XDG_CONFIG_HOME=/home/%s/.config XDG_DATA_HOME=/home/%s/.local/share\n' \
     "$runtime" "$compiler" "$compiler" |
     as_compiler tee "/home/$compiler/.config/systemd/user/docker.service.d/registry.conf" >/dev/null
 # This daemon only pulls from the local registry and runs containers with no network.
-printf '{"bridge":"none","iptables":false,"ip6tables":false}\n' |
+printf '{"bridge":"none","iptables":false,"ip6tables":false,"insecure-registries":["10.0.2.2:5000"]}\n' |
     as_compiler tee "/home/$compiler/.config/docker/daemon.json" >/dev/null
 if ! as_compiler dockerd-rootless-setuptool.sh install --force; then
     sudo journalctl "_UID=$uid" _SYSTEMD_USER_UNIT=docker.service -n 25 --no-pager
