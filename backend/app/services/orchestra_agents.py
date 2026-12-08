@@ -254,6 +254,7 @@ LOCAL_BRIEFS = {
     "refine": "Revise the supplied section and follow the author's instructions (improve, expand or rewrite). Preserve scope and qualifications. Return up to seven complete factual sentences, each citing the supplied passage ID that states it. Omit unsupported prose. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
     "assist": "Answer the author's request about the selected text or section using only the supplied passages. Write up to five clear sentences, each citing the passage ID that supports it. If the passages do not answer the request, say what evidence is missing instead.",
     "revise": "Each claim below was not supported by its source extracts. Rewrite each claim as one complete academic sentence that states only what its listed extract_ids say, and return the extract IDs you used. Keep the claim's topic, but correct or narrow facts, numbers, scope and direction to match the extracts. Never add information that the extracts do not state. Return empty text and no extract IDs when the extracts do not support any version of the claim.",
+    "correct_claim": "Each claim below attributes a finding to a method, condition, population or value that its source extracts do not support for it. Write one complete academic sentence for the manuscript that states the finding exactly as its listed extract_ids report it, naming the method, condition, population and values the extract names, and return the extract IDs you used. Write about the research itself, never about the claim, the extracts, the evidence or a disagreement between them, and do not state what something fails to achieve. Keep the extract's certainty and add nothing the extracts do not state. Return empty text and no extract IDs when no extract states a finding on the claim's subject.",
     "verify": "Evaluate each claim against the numbered extracts from its listed passages. Select support_id or opposition_id from the supplied extracts, using an empty string when none applies. Mark claims unsupported when scope, facts or numbers do not match. A topic match alone is insufficient. A claim with a context field is one part of a longer sentence: judge only its own text, reading it in that context. Return one judgment per claim.",
 }
 
@@ -395,7 +396,9 @@ class OrchestraAgents:
             used = {key for claim in claims for key in claim["extract_ids"]}
             if not used:
                 return {"revisions": []}
-            result = self._call(role, LOCAL_BRIEFS[role], {"claims": claims,
+            # An author-requested correction follows the source's attribution instead of keeping the claim's subject.
+            brief = "correct_claim" if context.get("purpose") == "correction" else role
+            result = self._call(brief, LOCAL_BRIEFS[brief], {"claims": claims,
                                 "extracts": {key: extracts[key][1] for key in extracts if key in used}},
                                 RevisionResult, operation,
                                 enums={("RevisionRow", "claim_id"): [claim["claim_id"] for claim in claims]})

@@ -1,4 +1,5 @@
 """Authenticated PaperOrchestra jobs, progress polling, review and export."""
+from copy import deepcopy
 from hashlib import sha256
 from contextlib import asynccontextmanager
 import asyncio
@@ -16,14 +17,17 @@ from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.manuscript_plan import VERIFIED_IDENTITIES
 from ..services.compile_queue import CompileQueueFull, compile_queue
+from ..services.claim_correction import StaleProposal, apply_correction, confirm_issue, record_rejection, scientific_gate
 from ..services.orchestra_compiler import compile_pdf, compiler_available
+from ..services.originality_service import run_check as originality_check
+from ..repositories.studio_projects import ProjectConflict, ProjectDeleted
 from ..services.publication_templates import PROFILES as PUBLICATION_PROFILES, manuscript_revision, render_latex
 from ..services.orchestra_docx import manuscript_docx
 from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, manuscript_markdown, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
 from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, source_versions_match
 from ..services.orchestra_runs import (CALL_TOKEN_RESERVATION, hosted_studio, new_job, owned_papers,
-                                       required_hosted_routes, studio_model_available, studio_provider)
+                                       required_hosted_routes, source_profiles, studio_model_available, studio_provider)
 from ..services.studio_writing import WritingProviderError
 from ..telemetry import event, request_id
 
@@ -58,8 +62,10 @@ class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1, le=2_000_000_000)
     task: Literal["outline", "literature", "section", "refine", "verify", "figure", "manuscript", "review_manuscript", "matrix",
-                  "verify_manuscript", "assist", "section_action", "originality_revision"]
+                  "verify_manuscript", "assist", "section_action", "originality_revision", "claim_correction"]
     section_id: str | None = Field(default=None, max_length=128)
+    # For claim_correction: the saved claim to correct from its own approved source (applied only after approval).
+    claim_id: str | None = Field(default=None, max_length=128)
     # One section only: regenerate or improve its generated text, expand it from unused evidence, or map and
     # check statements the author added. Replacing text the author wrote needs replace=True (explicit consent).
     action: Literal["regenerate", "expand", "improve", "review", "correct"] | None = None
@@ -82,6 +88,14 @@ class StartRun(BaseModel):
 class RunReview(BaseModel):
     version: int = Field(ge=1)
     decision: Literal["accepted", "rejected"]
+
+
+class IssueDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1)
+    decision: Literal["author_confirmed"]
+    # What the author checked in the source; recorded in the audit, never inferred.
+    note: str = Field(min_length=12, max_length=600)
 
 
 class ExportRequest(BaseModel):
@@ -226,7 +240,8 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
             # The last attempt on this exact text could not improve it without losing verified information.
             raise HTTPException(409, "Improve writing already found no safe improvement for this text. Edit the section "
                                      "or use Regenerate instead.")
-    if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist", "section_action"} and not papers:
+    if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist", "section_action",
+                     "claim_correction"} and not papers:
         raise HTTPException(422, "Approve at least one indexed source first.")
     capacities = [route.max_input_tokens + route.max_output_tokens for route in (hosted[1].values() if hosted else [])]
     capacities += [transport.request_capacity] if transport is not None and hasattr(transport, "request_capacity") else []
@@ -280,6 +295,7 @@ async def review(project_id: UUID, run: str, body: RunReview, request: Request, 
         papers = await owned_papers(app.paper_repository, user.id, job["snapshot"]["references"])
         if not source_versions_match(job["source_versions"], papers):
             raise HTTPException(409, "Indexed evidence changed. Prepare a new run.")
+    correction = await review_correction(app, user.id, project, run, job, body)
     partial = job["status"] in {"failed", "cancelled"} and job["request"]["task"] == "manuscript" and any(
         row["role"] == "verify" and row["data"].get("claims") and
         all(claim["status"] == "Supported" and claim.get("support") for claim in row["data"]["claims"])
@@ -287,7 +303,67 @@ async def review(project_id: UUID, run: str, body: RunReview, request: Request, 
     )
     if not await app.orchestra_runs.review(user.id, project, run, body.decision, job["project_version"], partial=partial):
         raise HTTPException(409, "This run is not awaiting review.")
-    return public(await lookup(app, user.id, project, run), True)
+    result = public(await lookup(app, user.id, project, run), True)
+    return {**result, "correction": correction} if correction else result
+
+
+async def save_checked(app, owner, project_id, record, updated):
+    try:
+        return await app.studio_repository.save(owner, project_id, record["version"], updated)
+    except (ProjectConflict, ProjectDeleted):
+        raise HTTPException(409, "The manuscript changed. Review the proposal again.") from None
+
+
+async def review_correction(app, owner, project_id, run, job, body):
+    """Apply an approved claim correction, or record its rejection. Anything stale stays unapplied."""
+    proposal = next((row["data"] for row in job["artifacts"] if row["role"] == "claim_correction"), None)
+    if job["request"]["task"] != "claim_correction" or job["status"] != "awaiting_review" or not proposal:
+        return None
+    if proposal.get("status") != "proposed":
+        if body.decision == "accepted":
+            raise HTTPException(409, "There is no supported correction to apply.")
+        return None
+    record = await current(app, owner, project_id, body.version)
+    updated = deepcopy(record["project"])
+    if body.decision == "rejected":
+        record_rejection(updated, proposal, run)
+        await save_checked(app, owner, project_id, record, updated)
+        event("CLAIM_CORRECTION_REJECTED", project_id=project_id, run_id=run)
+        return {"status": "rejected"}
+    claim = next((row for row in updated.get("claims", []) if row["id"] == proposal["claim_id"]), {})
+    try:
+        entry = apply_correction(updated, proposal, run, source_profiles(updated).get(claim.get("sourceId"), ("", "")))
+    except StaleProposal as exc:
+        event("CLAIM_CORRECTION_STALE", project_id=project_id, run_id=run, reason=str(exc))
+        raise HTTPException(409, "The manuscript or its evidence changed after this proposal. Request a new proposal.") from None
+    version = await save_checked(app, owner, project_id, record, updated)
+    originality = None
+    if getattr(app, "originality_reports", None):
+        # The similarity report is rechecked on the corrected manuscript; it never decides the scientific issue.
+        report = await originality_check(app, owner, project_id, {"project": updated, "version": version},
+                                         trigger="correction_applied", run_id=run)
+        originality = {"status": report["status"], "adjusted_similarity": report["metrics"].get("adjusted_similarity"),
+                       "open_issues": report["summary"]["open_issues"]}
+    event("CLAIM_CORRECTION_APPLIED", project_id=project_id, run_id=run, evidence_recheck=entry["evidenceRecheck"]["status"])
+    return {"status": "applied", "version": version, "evidence_recheck": entry["evidenceRecheck"],
+            "scientific": scientific_gate(updated), "originality": originality}
+
+
+@router.post("/{project_id}/scientific-issues/{issue_id}")
+async def decide_issue(project_id: UUID, issue_id: str, body: IssueDecision, request: Request,
+                       user: UserResponse = Depends(get_current_user)):
+    """The author keeps a flagged claim after checking it against the source; the note is kept in the audit."""
+    check_origin(request)
+    app, project = state(request), str(project_id)
+    record = await current(app, user.id, project, body.version)
+    updated = deepcopy(record["project"])
+    try:
+        entry = confirm_issue(updated, issue_id[:64], " ".join(body.note.split()))
+    except StaleProposal:
+        raise HTTPException(409, "This issue is no longer open.") from None
+    version = await save_checked(app, user.id, project, record, updated)
+    event("SCIENTIFIC_ISSUE_CONFIRMED", project_id=project, issue_id=issue_id[:64])
+    return {"version": version, "audit": entry, "scientific": scientific_gate(updated)}
 
 
 @router.get("/{project_id}/orchestra/runs/{run}/figure")

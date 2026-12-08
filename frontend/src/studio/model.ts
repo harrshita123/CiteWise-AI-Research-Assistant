@@ -1,3 +1,4 @@
+import type { CorrectionAudit, ScientificIssue } from "./scientificIssues";
 import type { LiteratureReview } from "./reviewMatrix";
 import type { OrchestraMaterials } from "./orchestraApi";
 
@@ -113,6 +114,10 @@ export type Project = {
     adjustedSimilarity?: number | null; rawSimilarity?: number | null; needsAuthor?: string[]; stopped?: string | null; restored?: string[];
     literature?: Record<string, { matches: number; matched_sources: string[]; pages: number[]; missing_attribution: number;
       alternative_passages: number; distinct_sources: number; needs_more_sources: boolean }> };
+  /** Server-owned: claims the evidence check flagged for author review, kept apart from similarity matches. */
+  scientificReview?: { issues: ScientificIssue[] };
+  /** Server-owned audit of proposed, applied, rejected and author-confirmed claim corrections. */
+  corrections?: CorrectionAudit[];
   /** Author choices for the originality review; external_discovery is an explicit opt-in. */
   originalityPolicy?: { external_discovery?: boolean; external_limit?: number; max_revision_attempts?: number } | null;
   /** Publication metadata entered by the author for formatted output; nothing here is generated. */

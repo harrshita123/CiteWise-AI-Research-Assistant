@@ -121,6 +121,34 @@ CiteWise verifies the replacement's individual assertions on a working copy, che
 
 After each attempt, CiteWise rebuilds references and rechecks the complete manuscript. It skips an unchanged passage that already failed in the run and can move on to another eligible passage within the existing attempt and request budgets. Remaining matches go to the author when automated work stops.
 
+## Scientific claim review and author-approved corrections
+
+Scientific issues are separate from similarity matches. When a report needs revision, the originality step runs the
+deterministic evidence preflight on the claims behind flagged passages (at most 24, no model call). A claim the
+preflight cannot tie to its approved source becomes an open issue in `project.scientificReview`, with its rules and
+up to two exact passages. The preflight qualifies a claim for review; it is not a semantic verdict. Automatic revision
+skips passages whose claims have an open issue, so the same invalid claim is never rewritten for similarity.
+
+The author can resolve an issue in two ways:
+
+1. **Propose a correction** (`task: claim_correction`). CiteWise looks only in the claim's own approved source. When no
+   passage qualifies, it abstains without a model call. Otherwise it makes one bounded revise call with a correction
+   instruction that follows the source's attribution. Proposals written about the claim or the extracts are refused.
+   The existing verifier and the same deterministic evidence rules must then accept the proposal. The run waits for
+   review with the before and after sentence, the cited passage and location, and the verifier result. Changes in
+   scientific attribution (methods, values, source location) are shown apart from the change in textual overlap.
+   Nothing changes in the manuscript until the author approves. Approval re-checks the project version, the source
+   versions, the claim hash and the exact section text. A stale proposal stays unapplied. Applying keeps the previous
+   section in the section history, records an audit entry with before and after text, citations and checks, reruns
+   the deterministic evidence check on the applied wording, and runs a fresh similarity report. A rejected, abstained
+   or unsupported attempt is recorded and not proposed again for the same claim wording and evidence.
+2. **Keep the claim as checked.** The author records a note of what they checked in the source. The note and decision
+   are kept in the audit.
+
+A similarity decision (resolve or dismiss a match) never changes a scientific issue. Final formatting and the
+submission PDF download stay blocked while any scientific issue is open, even when the similarity report is clear.
+Browser saves cannot change `scientificReview` or `corrections`; the server keeps its own copy.
+
 ## Publication formatting
 
 For IEEE Conference, accepted figures can be set to single-column or full-page width. Springer LNCS uses its single-column layout. A width or author-metadata edit marks the preview out of date until the revised PDF is compiled.
@@ -161,6 +189,9 @@ the manuscript revision it was rendered from; downloading a preview after the ma
 | `GET /api/v1/studio/projects/{id}/originality/history` | Report history with attempts and metrics |
 | `POST /api/v1/studio/projects/{id}/originality/{report}/matches/{match}` | Resolve, dismiss (reason required) or reopen a match |
 | `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: originality_revision` | Run the bounded revision loop |
+| `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: claim_correction` | Propose a correction for one flagged claim (never applied by the run) |
+| `POST /api/v1/studio/projects/{id}/orchestra/runs/{run}/review` | Approve (apply) or reject a correction proposal |
+| `POST /api/v1/studio/projects/{id}/scientific-issues/{issue}` | Keep a flagged claim after checking it (note required) |
 | `GET /api/v1/studio/projects/publication-templates` | Template registry |
 | `GET/POST /api/v1/studio/projects/{id}/format` | Latest formatted artifact / format and validate |
 | `GET /api/v1/studio/projects/{id}/format/{artifact}/pdf` | The compiled preview (`?download=1` refuses outdated documents) |
@@ -177,6 +208,8 @@ All routes require a session and filter every read and write by owner.
   snapshot, validation, measurements and the compiled PDF.
 * The project stores `originality` (latest state) and `publication` (author-entered metadata). Both are optional
   fields; no migration is needed.
+* The server-owned project fields `scientificReview` (issues and their status) and `corrections` (bounded audit of
+  applied, rejected, abstained and author-confirmed corrections) are optional. Older projects need no migration.
 
 ## Logging
 
@@ -378,3 +411,19 @@ original Stroop PDF. They do not measure generative model accuracy. The index re
 passage, page, section and experiment label separately. Existing indexes remain readable. Inspect
 affected PDFs individually before refreshing an existing index.
 [Audiovisual Stroop study](https://doi.org/10.1371/journal.pone.0210736)
+
+### Author-approved correction replay (9 December 2026)
+
+The archived adaptation fixture was replayed through the correction step on a copied index. The preflight opened one
+scientific issue for the Prefix-Tuning claim and recovered the approved passage on PDF page 15, which attributes 98–99%
+of full fine-tuning performance with under 5% of trainable parameters to LoRA and QLoRA. No correction was applied.
+
+| Attempt | Model calls | Result |
+| --- | --- | --- |
+| Shared revise instruction (Qwen3 4B revises, DeepSeek R1 8B verifies) | 2 (412/100 and 380/29 tokens; 9.6 s and 11.8 s) | Qwen wrote a statement about the claim and the extracts. The verifier marked it `Unsupported` (`negation_mismatch`). Nothing was proposed. |
+| Same input, rejection recorded | 2 (same token counts; 8.6 s and 10.7 s) | Same outcome. The rejected text is kept in the run artifact for diagnosis. |
+| Correction instruction | 1 (456/65 tokens, 8.1 s) | The revision was filtered before verification. The reason was not yet recorded; every filter reason is recorded now. |
+
+Five local inference calls were used. The workflow abstained safely in every attempt. It has not yet produced an
+approved correction for this claim with the local models. The propose, approve, apply, stale and reject paths are
+covered by offline tests (`test_claim_correction.py`).

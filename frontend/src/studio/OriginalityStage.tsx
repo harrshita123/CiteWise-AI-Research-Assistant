@@ -5,6 +5,7 @@ import { decideMatch, originalityHistory, originalityReport, runOriginalityCheck
 import { attemptTimeline, GATE_CHECKS, headline, highlightSegments, matchesBySection, METHOD_LABELS, OPEN_STATES, openMatches,
   originalityStageLabel, similarityText, type OriginalityMatch, type OriginalityReport } from "./originality";
 import { isActive } from "./runSync";
+import ScientificReview from "./ScientificReview";
 import { getStudioProject } from "./studioApi";
 
 type Props = {
@@ -168,6 +169,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
     {state?.stopped === "revision_limit" && <p className="studio-note" role="status">Automatic revision reached its limit of {maxAttempts} attempts. Review the remaining matches below.</p>}
     {state?.stopped === "no_safe_passages" && <p className="studio-note" role="status">No untried passage qualified for automatic revision. The remaining matches need your review.</p>}
     {reviewOnly && <p className="studio-note" role="status">Automatic revision is disabled. Review any flagged passages before final formatting.</p>}
+    <ScientificReview project={project} accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy} />
     {state?.stopped === "revision_budget" && <p className="studio-note" role="status">Another automatic revision would exceed this project's model budget. Review the remaining matches below.</p>}
 
     <dl className="studio-originality-summary">

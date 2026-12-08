@@ -247,6 +247,28 @@ class EndpointTests(unittest.TestCase):
             self.assertEqual(client.get(f"/api/v1/studio/projects/{self.project_id}/format").status_code, 404)
             self.assertEqual(client.get(f"/api/v1/studio/projects/{self.project_id}/format/{artifact['id']}/pdf").status_code, 404)
 
+    def test_an_open_scientific_issue_blocks_final_validation_and_download_despite_clear_similarity(self):
+        self.login()
+        unresolved = {"code": "scientific_review_unresolved", "open": 1, "message": "1 scientific claim need author review."}
+        clear = {"code": "", "open": 0, "message": ""}
+        with patch("app.services.formatting_service.compiler_available", return_value=True), \
+             patch("app.services.formatting_service.compile_pdf_with_log", return_value=(b"%PDF-1.5 test", "")), \
+             patch("app.services.formatting_service.pdf_checks", return_value=({"page_count": 2, "columns_detected": 2}, [])), \
+             TestClient(self.app) as client:
+            base = f"/api/v1/studio/projects/{self.project_id}/format"
+            with patch("app.services.formatting_service.scientific_gate", return_value=unresolved):
+                blocked = client.post(base, json={"version": 4, "template": "ieee_conference", "final": True}).json()
+            self.assertEqual(self.report["status"], "no_unresolved_issues")
+            self.assertEqual(blocked["validation"]["status"], "blocking_issues")
+            self.assertIn("scientific_review_unresolved", [row["code"] for row in blocked["validation"]["issues"]])
+            self.assertEqual(client.get(f"{base}/{blocked['id']}/pdf?download=1").status_code, 409)
+            with patch("app.services.formatting_service.scientific_gate", return_value=clear):
+                final = client.post(base, json={"version": 4, "template": "ieee_conference", "final": True}).json()
+            self.assertEqual(final["validation"]["status"], "passed")
+            with patch("app.routers.formatting.scientific_gate", return_value=unresolved):
+                self.assertEqual(client.get(f"{base}/{final['id']}/pdf?download=1").status_code, 409)
+            self.assertEqual(client.get(f"{base}/{final['id']}/pdf?download=1").status_code, 200)
+
     def test_anonymous_requests_are_rejected(self):
         with TestClient(self.app) as client:
             self.assertEqual(client.get("/api/v1/studio/projects/publication-templates").status_code, 401)

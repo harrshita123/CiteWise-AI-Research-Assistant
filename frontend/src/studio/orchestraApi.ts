@@ -1,7 +1,7 @@
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
-  | "verify_manuscript" | "assist" | "section_action" | "originality_revision";
+  | "verify_manuscript" | "assist" | "section_action" | "originality_revision" | "claim_correction";
 export type SectionAction = "regenerate" | "expand" | "improve" | "review" | "correct";
 export type OrchestraVenue = "article" | "cvpr2025" | "iclr2025";
 export type ExportVenue = OrchestraVenue | "ieee_conference" | "springer_lncs";
@@ -67,10 +67,13 @@ export const orchestraRuns = (id: string, signal?: AbortSignal) => json<Orchestr
 export const orchestraRun = (id: string, run: string, signal?: AbortSignal) => json<OrchestraRun>(runPath(id, run), undefined, signal);
 export const startOrchestra = (id: string, body: { version: number; task: OrchestraTask; section_id?: string;
   instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
-  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string }) =>
+  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string; claim_id?: string }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
 export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);
+/** The author keeps a flagged claim after checking its source; the note is kept in the correction audit. */
+export const decideScientificIssue = (id: string, issue: string, body: { version: number; decision: "author_confirmed"; note: string }) =>
+  json<{ version: number }>(`/${encodeURIComponent(id)}/scientific-issues/${encodeURIComponent(issue)}`, body);
 /** Current publication status of each cited source from the Library (no model or provider call). */
 export type ReferenceStatus = { paperId: string; status: string | null; reason_code: string | null; verified: boolean };
 export const referenceStatus = (id: string, signal?: AbortSignal) =>

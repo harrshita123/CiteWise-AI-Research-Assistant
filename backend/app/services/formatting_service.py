@@ -8,6 +8,7 @@ from time import monotonic
 
 from starlette.concurrency import run_in_threadpool
 
+from .claim_correction import scientific_gate
 from ..telemetry import event
 from .compile_queue import compile_queue
 from .orchestra_compiler import CompileFailed, compile_pdf_with_log, compiler_available
@@ -57,8 +58,10 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     project = record["project"]
     revision = manuscript_revision(project, record["version"])
     originality = await originality_gate(state, owner, project_id, project)
+    scientific = scientific_gate(project)
     options = {"citation_style": citation_style, "allow_unverified": allow_unverified, "disclosure": disclosure, "final": final,
-               "figures": [hashlib.sha256(content).hexdigest() for _, content in figures], "originality": originality}
+               "figures": [hashlib.sha256(content).hexdigest() for _, content in figures], "originality": originality,
+               "scientific": scientific}
     service_socket = getattr(settings, "orchestra_latex_socket", "")
     sandbox = compiler_available(settings.orchestra_latex_image, service_socket)
     cache_identity = [RENDERER_VERSION, template, profile["version"], revision["fingerprint"], options, settings.orchestra_latex_image]
@@ -80,6 +83,9 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     if originality["code"]:
         # A formatted document is never called final while its originality review is missing, outdated or unresolved.
         issues.append({"code": originality["code"], "severity": "blocking" if final else "advisory", "message": originality["message"]})
+    if scientific["code"]:
+        # Tracked apart from similarity: a similarity decision cannot clear a scientific issue.
+        issues.append({"code": scientific["code"], "severity": "blocking" if final else "advisory", "message": scientific["message"]})
     pdf, log, measurements, compiled = None, "", {}, False
     retryable = False
     if sandbox:
