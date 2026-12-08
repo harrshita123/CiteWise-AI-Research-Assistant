@@ -24,6 +24,36 @@ The follow-up measurement used the same small ARM64 image
 | IEEE Conference | 3 of 3 passed | 0.49 s | 30.4 MiB |
 | Springer LNCS | 3 of 3 passed | 0.44 s | 30.3 MiB |
 
+## Rootless runtime measurements in CI (9 December 2026)
+
+The required `Probe the rootless compiler on AMD64 staging` step in Research Studio CI builds the image from
+`deploy/latex/Dockerfile`, runs it under a rootless Docker daemon owned by a separate systemd user, and records cgroup v2
+figures (`deploy/latex/ci-measure-resources.py`) for the user service (`rootless runtime`: dockerd, containerd,
+rootlesskit and the compiler containers), the worker service and each compiler container. Measured on the GitHub
+amd64 runner for commit `52fa8eb` (image with Cyrillic support); the fixtures are short IEEE and LNCS manuscripts.
+
+| Phase | Rootless runtime | Worker | Compiler container (peak) |
+| --- | --- | --- | --- |
+| Daemon started | 63.2 MiB anonymous, 70.1 MiB total | | |
+| Image pulled | 93.4 MiB anonymous, 1,696.2 MiB reclaimable file cache | | |
+| Idle after dropping caches | 105.1 MiB anonymous, 110.6 MiB total | 12.2 MiB anonymous | |
+| First compiles after the cache drop (IEEE 0.87 s, LNCS 0.67 s) | peak 131.8 MiB anonymous, 164.4 MiB total | peak 45.6 MiB | 21.8 MiB anonymous, 35.9 MiB total |
+| Warm compiles (IEEE 0.68 to 0.72 s, LNCS 0.66 to 0.67 s) | peak 132.4 MiB anonymous, 166.4 MiB total | peak 46.4 MiB | 22.0 MiB anonymous, 23.8 MiB total |
+| Constrained: runtime capped at 512 MiB, no swap, one CPU shared with a PDF indexing job (IEEE 1.38 to 1.68 s, LNCS 1.37 to 1.39 s) | peak 112.5 MiB anonymous, 144.9 MiB total | peak 45.5 MiB | 22.0 MiB anonymous, 35.4 MiB total |
+
+No swap-in or swap-out pages and no out-of-memory kills occurred in any phase. The indexing load peaked at about 160
+to 205 MB resident. The 40-second timeout stopped a non-terminating document, removed its container and the worker
+compiled the next document in 0.74 s; a stalled client and a full queue were recovered or refused as designed.
+
+**Sufficiency for the 2 GB Vultr host (assessment, not a measurement on that host).** One compile at a time adds about
+105 to 120 MiB of anonymous memory at idle and about 170 to 200 MiB at peak (runtime, worker and one container). The
+last production snapshot showed 737 MB available, 38 GB free disk and 5.3 GB swap, so steady state fits with roughly
+500 MB to spare on that snapshot, and the constrained run shows compilation keeps working beside indexing within a
+512 MiB cap. The image needs about 1.8 GB of disk. Pulling it fills about 1.7 GB of page cache, which the kernel can
+reclaim but which will displace cached application files; pull during a quiet period. Not verified: the pull under
+memory pressure, the production kernel's rootless support and the real application's peaks on that host. Repeat the
+staging acceptance procedure on the target before enabling compilation; nothing here was installed on production.
+
 ## Restricted compiler staging
 
 The application can now submit bounded bundles over a Unix socket owned by `root:citewise` with mode 0660.

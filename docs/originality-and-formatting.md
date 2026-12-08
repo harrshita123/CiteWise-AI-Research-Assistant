@@ -113,6 +113,10 @@ Insufficient source coverage, Check failed or unavailable.
 
 ## Automatic revision
 
+Automatic revision is off in the stable release (`ORCHESTRA_AUTOMATIC_ORIGINALITY_REVISION_ENABLED=false`, the
+default). The originality check then only reports; the author revises flagged passages and claims as described below.
+With the setting enabled, the following loop runs.
+
 When the policy calls for revision, CiteWise returns to the literature and reassesses the outline. The original manuscript version is saved first. Current approved comparisons and the passages behind supported claims are reused.
 
 For each affected section, the orchestrator can propose a replacement for one matched paragraph at a time. A paragraph qualifies when its wording can be traced entirely to verified generated claims. Claim records carry the original finding, source identifier, page where available, quantities, units, and method names. The model sees the target paragraph, adjacent context, and the evidence behind the findings.
@@ -123,27 +127,38 @@ After each attempt, CiteWise rebuilds references and rechecks the complete manus
 
 ## Scientific claim review and author-approved corrections
 
-Scientific issues are separate from similarity matches. When a report needs revision, the originality step runs the
-deterministic evidence preflight on the claims behind flagged passages (at most 24, no model call). A claim the
-preflight cannot tie to its approved source becomes an open issue in `project.scientificReview`, with its rules and
-up to two exact passages. The preflight qualifies a claim for review; it is not a semantic verdict. Automatic revision
+Scientific issues are separate from similarity matches. Whenever a report needs revision, CiteWise runs the
+deterministic evidence preflight on the claims behind flagged passages (at most 24, no model call). This happens both in
+the revision run and in a standalone originality check, so a review-only release records issues too. A claim the
+preflight cannot tie to its approved source becomes an open issue in `project.scientificReview`, with its rules and up
+to two exact passages. The preflight qualifies a claim for review; it is not a semantic verdict. Automatic revision
 skips passages whose claims have an open issue, so the same invalid claim is never rewritten for similarity.
 
-The author can resolve an issue in two ways:
+The author can resolve an issue in these ways:
 
-1. **Propose a correction** (`task: claim_correction`). CiteWise looks only in the claim's own approved source. When no
-   passage qualifies, it abstains without a model call. Otherwise it makes one bounded revise call with a correction
-   instruction that follows the source's attribution. Proposals written about the claim or the extracts are refused.
-   The existing verifier and the same deterministic evidence rules must then accept the proposal. The run waits for
-   review with the before and after sentence, the cited passage and location, and the verifier result. Changes in
-   scientific attribution (methods, values, source location) are shown apart from the change in textual overlap.
-   Nothing changes in the manuscript until the author approves. Approval re-checks the project version, the source
-   versions, the claim hash and the exact section text. A stale proposal stays unapplied. Applying keeps the previous
-   section in the section history, records an audit entry with before and after text, citations and checks, reruns
-   the deterministic evidence check on the applied wording, and runs a fresh similarity report. A rejected, abstained
-   or unsupported attempt is recorded and not proposed again for the same claim wording and evidence.
+1. **Correct the claim.** The author rewrites the statement, chooses one of the project's approved, indexed sources,
+   asks CiteWise for supporting passages (the indexed passages of that source, ranked against the new wording, with
+   their PDF pages) and picks the passage the statement rests on. *Check against the passage* runs the deterministic
+   evidence rules on that exact passage and shows the current and resulting section side by side; nothing is saved.
+   A wording that fails is shown with the rules it failed and can be edited or discarded. *Apply correction* repeats
+   the check, re-checks the project version, the claim hash and the exact section text, then saves a new manuscript
+   version: the previous section stays in the section history, the claim now cites the chosen source and passage, the
+   audit records before and after text, citations, the rules and the method (`author_edit`), and a fresh similarity
+   report runs. The result is labelled as an author correction that passed the evidence rules, **not** as an
+   independent scientific review. A failed attempt to apply is kept in the audit; checking a draft is not.
 2. **Keep the claim as checked.** The author records a note of what they checked in the source. The note and decision
-   are kept in the audit.
+   are kept in the audit and presented as the author's acknowledgement, not as verification.
+3. **Propose a correction (experimental, off by default).** With `ORCHESTRA_AI_CLAIM_CORRECTION_ENABLED=true`, the
+   `claim_correction` run looks only in the claim's own approved source. When no passage qualifies, it abstains
+   without a model call. Otherwise it makes one bounded revise call that follows the source's attribution; the verifier
+   and the same evidence rules must accept the proposal, and it waits for the author's approval with the same
+   stale-version checks and audit as a manual correction. A rejected, abstained or unsupported attempt is not proposed
+   again for the same claim wording and evidence. With the setting off, the route refuses the task and the button is
+   hidden.
+
+The same correction form is offered from a similarity match: **Reword this statement** opens it for the generated,
+cited statement behind the match, so overlapping wording is rewritten by the author against the cited passage rather
+than dismissed. Author-written text is never offered for correction.
 
 A similarity decision (resolve or dismiss a match) never changes a scientific issue. Final formatting and the
 submission PDF download stay blocked while any scientific issue is open, even when the similarity report is clear.
@@ -177,6 +192,13 @@ column layout or page size that differs from the template, an exceeded page limi
 lines, a shortened running title, recommended fields). The column layout is measured on the compiled PDF.
 "Template validation completed" appears only for a final check whose checks all passed; a draft check says so.
 
+Content is never dropped to fit a page. Tables taller or wider than one float become a `longtable` in Springer LNCS
+and continuation floats ("Table N (continued)") in IEEE, with every row kept; figures are bounded to the text
+width and three quarters of the text height; display equations wider than the column are scaled down only when
+they would overflow. Cyrillic author names and titles are typeset as letters (T2A, loaded only when the document
+contains Cyrillic); other scripts outside Latin, Greek symbols and common punctuation still print as visible
+`[U+xxxx]` markers rather than failing the compile.
+
 DOCX is not offered as IEEE or LNCS because no validated Word template is bundled. Every export and preview carries
 the manuscript revision it was rendered from; downloading a preview after the manuscript changed is refused.
 
@@ -188,8 +210,12 @@ the manuscript revision it was rendered from; downloading a preview after the ma
 | `GET/POST /api/v1/studio/projects/{id}/originality` | Latest report / run the check (cached when nothing changed) |
 | `GET /api/v1/studio/projects/{id}/originality/history` | Report history with attempts and metrics |
 | `POST /api/v1/studio/projects/{id}/originality/{report}/matches/{match}` | Resolve, dismiss (reason required) or reopen a match |
-| `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: originality_revision` | Run the bounded revision loop |
-| `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: claim_correction` | Propose a correction for one flagged claim (never applied by the run) |
+| `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: originality_revision` | Run the bounded revision loop (only with automatic revision enabled) |
+| `POST /api/v1/studio/projects/{id}/scientific-issues/{issue}/evidence` | Supporting passages for a new wording, from one approved source |
+| `POST /api/v1/studio/projects/{id}/scientific-issues/{issue}/correction` | Check (`apply: false`) or apply an author correction for a flagged claim |
+| `POST /api/v1/studio/projects/{id}/claims/{claim}/evidence` | Supporting passages for rewording a generated, cited statement |
+| `POST /api/v1/studio/projects/{id}/claims/{claim}/correction` | Check or apply an author rewording of that statement |
+| `POST /api/v1/studio/projects/{id}/orchestra/runs` with `task: claim_correction` | Experimental: propose a correction (409 unless `ORCHESTRA_AI_CLAIM_CORRECTION_ENABLED=true`) |
 | `POST /api/v1/studio/projects/{id}/orchestra/runs/{run}/review` | Approve (apply) or reject a correction proposal |
 | `POST /api/v1/studio/projects/{id}/scientific-issues/{issue}` | Keep a flagged claim after checking it (note required) |
 | `GET /api/v1/studio/projects/publication-templates` | Template registry |
@@ -255,6 +281,10 @@ With the 8B local writer the loop is useful for removing verbatim reuse, but its
 * Ambiguous matches are labelled for human review rather than sent to a model.
 * Revision quality depends on the writing model; a rewritten section can still overlap and is rechecked.
 * Formatting follows the publisher's template files; it is not a publisher compliance certification.
+* The evidence rules that accept a correction are deterministic and lexical: they check that the statement keeps the
+  passage's methods, named terms, values, units, populations and qualifications. They do not judge meaning, so a
+  correction that passes still needs the author's scientific judgement, and the interface says so.
+* Disclosure statements, author names and affiliations are only what the author enters; CiteWise never fills them.
 
 ### Targeted local replay
 
@@ -427,3 +457,35 @@ of full fine-tuning performance with under 5% of trainable parameters to LoRA an
 Five local inference calls were used. The workflow abstained safely in every attempt. It has not yet produced an
 approved correction for this claim with the local models. The propose, approve, apply, stale and reject paths are
 covered by offline tests (`test_claim_correction.py`).
+
+### Stable review-only release validation (9 December 2026)
+
+Isolated test database, local API and browser, automatic revision and AI correction proposals off, no model calls.
+
+**Positive case.** A manuscript on long-term pedometer-based walking interventions, built from verified public sources
+(PLOS ONE, NIHR HTA, BMC Public Health, Clinical Interventions in Aging and a Cochrane review). The check found 12.1%
+adjusted similarity, 34 open matches (4 high severity) and recorded 3 scientific issues: a statement calling a source
+a randomised controlled trial, a trial result attributed without its population and a study named but not described
+by the cited passage. Acting as a test author, 22 generated statements were rewritten through the correction form
+(26 applied corrections; 4 statements were reworded a second time to reduce overlap), each against an exact indexed
+passage. Every wording had to pass the evidence rules before it could be applied; drafts that dropped a method, value,
+population or qualification failed and were rewritten. The 3 issues closed as author corrections. The
+remaining 10 low-impact matches, all attributed paraphrases or short descriptive terms inside cited statements, were
+dismissed with recorded reasons. The recheck reported **no unresolved issues**, 0.0% adjusted similarity. With
+clearly labelled test author metadata and disclosure, final validation **passed** for IEEE Conference (4 pages,
+two-column) and Springer LNCS (8 pages, single-column, one advisory: shortened running title), and both submission
+PDFs downloaded; the browser download is byte-identical to the preview.
+
+**Negative case.** The failed Prefix-Tuning manuscript stays blocked: the check reports 13.2% similarity and 35 open
+matches and records its misattributed claim; final formatting is refused for unverified reference metadata; a draft
+render carries `missing_authors`, `draft_notice`, `originality_unresolved` and `scientific_review_unresolved` (and the
+LNCS disclosure) as blocking issues; `?download=1` returns 409 for both templates while the inline preview stays
+available.
+
+**Browser walkthrough** (`frontend/scripts/ui-scientific-review.mjs`, desktop 1440 and mobile 390, light and dark, on
+copies of the negative manuscript): detection, source passages, the PDF page link (served as `application/pdf`), a
+wording that still misattributes the finding failing and being discarded, a stale apply refused after another session
+saved ("Save the latest project version first.", nothing applied), the faithful correction applied with its audit
+entry, the originality recheck, and IEEE and LNCS previews with the submission download withheld (409). No console
+errors or horizontal overflow in any of the four runs. `frontend/scripts/ui-originality-format.mjs` covers the
+positive final download in the same four configurations.
