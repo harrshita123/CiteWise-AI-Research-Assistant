@@ -47,10 +47,12 @@ await page.getByRole("button", { name: "Continue to Format" }).click();
 await page.waitForSelector(".studio-format");
 for (const [name, title, columns] of [["ieee", "IEEE Conference", 2], ["lncs", "Springer LNCS", 1]]) {
   await page.getByRole("radio", { name: new RegExp(title) }).check();
+  const final = page.getByRole("checkbox", { name: "Final validation" });
+  if (!(await final.isChecked())) await final.check();
   await page.locator(`iframe.studio-format-frame[title^="${title}"]`).waitFor({ timeout: 90000 });
-  await page.getByText(new RegExp(`${columns}-column body measured`)).waitFor({ timeout: 90000 });
+  await page.getByText(new RegExp(`${columns}-column body measured .* final check`)).waitFor({ timeout: 90000 });
   const frame = page.locator(".studio-format-frame");
-  const href = page.getByRole("link", { name: "Download PDF" });
+  const href = page.getByRole("link", { name: "Download final PDF" });
   await href.waitFor();
   const preview = await context.request.get(new URL(await frame.getAttribute("src"), base).href);
   const download = await context.request.get(new URL(await href.getAttribute("href"), base).href);
