@@ -92,7 +92,7 @@ export type TemplateProfile = { id: string; name: string; publisher: string; pub
   figure_rules: string; table_rules: string; keyword_label?: string };
 export type ValidationIssue = { code: string; severity: "blocking" | "advisory"; message: string };
 export type FormattingArtifact = { id: string; template: string; template_version: string; created: string; outdated: boolean;
-  revision: { version: number; fingerprint: string }; has_pdf: boolean; model_calls: number;
+  revision: { version: number; fingerprint: string }; has_pdf: boolean; model_calls: number; options?: { final?: boolean };
   measurements: { page_count?: number; columns_detected?: number | null; page_size_points?: number[] };
   validation: { status: string; label: string; blocking: number; advisory: number; issues: ValidationIssue[] } };
 export type Author = { name: string; department: string; organization: string; city: string; country: string; email: string;

@@ -198,8 +198,9 @@ export default function FormatStage({ project, update, accountReady, syncProject
             <strong className={`studio-format-badge is-${artifact.validation.status}`}>{artifact.validation.label}</strong>
             <small>{[artifact.measurements.page_count ? `${artifact.measurements.page_count} page${artifact.measurements.page_count === 1 ? "" : "s"}` : "",
               artifact.measurements.columns_detected ? `${artifact.measurements.columns_detected}-column body measured` : "",
-              `revision ${artifact.revision.version}`, final ? "final check" : "draft check"].filter(Boolean).join(" · ")}</small>
+              `revision ${artifact.revision.version}`, artifact.options?.final ? "final check" : "draft check"].filter(Boolean).join(" · ")}</small>
             {artifact.outdated && <small className="studio-status-warning">Outdated: the manuscript changed after this preview.</small>}
+            {final && !artifact.options?.final && !busy && <small className="studio-status-warning">This is the earlier draft preview; final validation has not run on it.</small>}
           </> : <small>{pdfPreview ? "No formatted document yet." : "The PDF preview needs the LaTeX sandbox, which is not configured here. LaTeX source export still works."}</small>}
         </div>
         {previewUrl ? <iframe key={artifact!.id} className="studio-format-frame" title={`${profile?.name ?? "Formatted"} preview`} src={previewUrl} />
