@@ -18,7 +18,7 @@ import math
 import re
 import unicodedata
 
-ALGORITHM_VERSION = "originality-v1"
+ALGORITHM_VERSION = "originality-v1.1"  # v1.1: a source named by its own title is bibliographic
 
 # An explicitly labelled example. Publishers and universities set their own rules; this is a screening trigger only.
 EXAMPLE_POLICY = {
@@ -400,6 +400,11 @@ def _within(spans, start, end) -> bool:
     return any(low <= start and end <= high for low, high in spans)
 
 
+def _is_title(words: list[str], doc) -> bool:
+    title = [token.text for token in tokenize(getattr(doc, "title", "") or "")]
+    return bool(words) and len(words) <= len(title) and " ".join(words) in " ".join(title)
+
+
 def _terminology(words: list[str]) -> bool:
     phrase = " ".join(words)
     if any(pattern.match(phrase) for pattern in BOILERPLATE):
@@ -427,7 +432,8 @@ def classify(match: Match, section, claims, policy) -> Match:
         "*inline*" in attributed and match.doc.kind != "section")
     if match.doc.kind == "section":
         match.category, match.severity = "repeated_content", "medium" if match.words >= 2 * policy["min_span_words"] else "low"
-    elif section_kind(section.get("title", "")) == "bibliography":
+    elif section_kind(section.get("title", "")) == "bibliography" or _is_title(words, match.doc):
+        # Naming a publication by its own title is bibliographic, not copied prose.
         match.category, match.severity = "bibliographic", "low"
     elif _mathematical(text, words):
         match.category, match.severity = "mathematical", "low"

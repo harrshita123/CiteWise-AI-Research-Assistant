@@ -191,9 +191,10 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
               <div><h4>Your manuscript</h4><blockquote>{selected.text}</blockquote></div>
               <div><h4>{selected.source.kind === "section" ? `Earlier section: ${selected.source.title}` : selected.source.title || "Source"}</h4>
                 <blockquote>{selected.source.excerpt.before}<mark>{selected.source.excerpt.matched}</mark>{selected.source.excerpt.after}</blockquote>
-                <small>{[selected.source.page ? `Page ${selected.source.page}` : "", selected.source.kind === "abstract" ? "Abstract" : ""].filter(Boolean).join(" · ")}
-                  {selected.source.url && <> · <a href={selected.source.url} target="_blank" rel="noreferrer">{selected.source.doi ? `doi:${selected.source.doi}` : "Original source"}</a></>}</small></div>
-              <footer>
+                <small className="studio-originality-meta">{selected.source.page ? <span>Page {selected.source.page}</span> : null}
+                  {selected.source.kind === "abstract" ? <span>Abstract</span> : null}
+                  {selected.source.url ? <a href={selected.source.url} target="_blank" rel="noreferrer">{selected.source.doi ? `doi:${selected.source.doi}` : "Original source"}</a> : null}</small></div>
+              <div className="studio-originality-compare-foot">
                 <p><strong>{selected.category_label}</strong> · {METHOD_LABELS[selected.method]} · {severityLabel[selected.severity]} severity · {selected.words} words
                   {selected.attributed ? " · cited" : " · not cited"}</p>
                 <p>{selected.action}</p>
@@ -205,7 +206,7 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
                     <input aria-label="Reason for dismissing" placeholder="Reason, for example licensed text" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
                     <button type="button" className="studio-button secondary" disabled={Boolean(busy) || reason.trim().length < 3} onClick={() => void decide(selected, "dismissed")}>Dismiss</button>
                   </div>}
-              </footer>
+              </div>
             </article> : rows.length > 0 && <p className="studio-muted">Select highlighted text to compare it with the source.</p>}
           </div>}
         </div>;

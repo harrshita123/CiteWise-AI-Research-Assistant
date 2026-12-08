@@ -156,6 +156,13 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(report["matches"][0]["category"], "standard_terminology")
         self.assertEqual(report["status"], "no_unresolved_issues")
 
+    def test_naming_a_source_by_its_title_is_bibliographic(self):
+        source = o.SourceDoc(id="t:0", kind="source", text="The effect of sleep deprivation on cognitive performance in students. Results follow.",
+                             source_id="s1", title="The Effect of Sleep Deprivation on Cognitive Performance in Students").prepare()
+        report = run("A study titled the effect of sleep deprivation on cognitive performance in students was reviewed.", [source])
+        self.assertEqual(report["matches"][0]["category"], "bibliographic")
+        self.assertEqual(report["status"], "no_unresolved_issues")
+
     def test_mathematical_expression(self):
         report = run("We use y = a + b x + c z + d w + e v as the form.", [doc("The model is y = a + b x + c z + d w + e v here.")])
         self.assertEqual(report["matches"][0]["category"], "mathematical")
@@ -226,7 +233,7 @@ class CorpusTests(unittest.TestCase):
         project = {"approved": ["a", "b", "c"], "candidates": [
             {"id": "a", "title": "Indexed", "paperId": "p1"}, {"id": "b", "title": "Abstract", "abstract": "Short abstract text here."},
             {"id": "c", "title": "Nothing"}, {"id": "d", "title": "Not approved", "paperId": "p9"}]}
-        papers = {"p1": {"id": "p1", "status": "ready", "publication_identity": {"title": "Indexed", "status": "verified_published"}}}
+        papers = {"p1": {"_id": "p1", "status": "ready", "publication_identity": {"title": "Indexed", "status": "verified_published"}}}
         docs, coverage = build_corpus(SimpleNamespace(vectors=vectors), "owner", project, papers)
         self.assertEqual(calls, [{"owner": "owner", "paper": "p1"}])
         self.assertEqual([row.kind for row in docs], ["source", "abstract"])
@@ -265,7 +272,7 @@ class ServiceAndEndpointTests(unittest.TestCase):
             def get(self, where, include, limit):
                 return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 2}]}
         app.state.studio_repository = SimpleNamespace(find=find)
-        app.state.paper_repository = SimpleNamespace(find=AsyncMock(return_value={"id": "p1", "status": "ready"}))
+        app.state.paper_repository = SimpleNamespace(find=AsyncMock(return_value={"_id": "p1", "status": "ready"}))
         app.state.ingestion_service = SimpleNamespace(vectors=SimpleNamespace(collection=Collection(), paper_filter=lambda o_, p: {}),
                                                       embeddings=None)
         app.state.originality_reports = Reports()

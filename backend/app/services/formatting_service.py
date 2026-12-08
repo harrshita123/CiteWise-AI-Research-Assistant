@@ -15,7 +15,8 @@ from .publication_templates import (PROFILES, RENDERER_VERSION, log_checks, manu
                                     structural_checks)
 
 
-def validation_summary(issues: list[dict], compiled: bool, sandbox: bool) -> dict:
+def validation_summary(issues: list[dict], compiled: bool, sandbox: bool, final: bool = True) -> dict:
+    """"Template validation completed" only for a final check whose actual checks all passed."""
     blocking = [row for row in issues if row["severity"] == "blocking"]
     if not sandbox:
         status, label = "compiler_unavailable", "Preview unavailable: the LaTeX sandbox is not configured"
@@ -23,6 +24,8 @@ def validation_summary(issues: list[dict], compiled: bool, sandbox: bool) -> dic
         status, label = "compile_failed", "Compilation failed"
     elif blocking:
         status, label = "blocking_issues", "Template validation found blocking issues"
+    elif not final:
+        status, label = "draft_passed", "Draft check passed. Run final validation before submission."
     else:
         status, label = "passed", "Template validation completed"
     return {"status": status, "label": label, "blocking": len(blocking), "advisory": len(issues) - len(blocking), "issues": issues}
@@ -74,7 +77,7 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
             issues += measured
         event("PDF_COMPILATION_COMPLETED", project_id=project_id, template=template, outcome="ok" if compiled else "failed",
               page_count=measurements.get("page_count"), duration_ms=round((monotonic() - began) * 1000, 2))
-    validation = validation_summary(issues, compiled, sandbox)
+    validation = validation_summary(issues, compiled, sandbox, final)
     artifact = await repository.create({
         "owner": owner, "project": project_id, "cache_key": key, "template": template, "template_version": profile["version"],
         "renderer_version": RENDERER_VERSION, "revision": revision, "options": {k: v for k, v in options.items() if k != "figures"},

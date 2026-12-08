@@ -12,7 +12,7 @@ from app.routers.orchestra import Materials, StartRun
 from app.services.orchestra_runs import execute_step, new_job, plan_job
 
 COPIED = "Regular walking with a pedometer increased daily step counts by about two thousand steps in older adults."
-PAPER = {"id": "paper", "status": "ready", "file_hash": "h", "index_updated_at": "t", "embedding_model": "m", "chunk_count": 1,
+PAPER = {"_id": "paper", "status": "ready", "file_hash": "h", "index_updated_at": "t", "embedding_model": "m", "chunk_count": 1,
          "publication_identity": {"title": "Walking trial", "status": "verified_published", "doi": "10.1/x"}}
 
 

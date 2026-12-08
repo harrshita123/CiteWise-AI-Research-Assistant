@@ -69,6 +69,20 @@ class RenderingTests(unittest.TestCase):
         self.assertIn("aliascnt.sty", files)
         self.assertIn(b"doi = {10.1371/journal.pone.0277935}", files["references.bib"])
 
+    def test_choosing_a_template_is_not_a_manuscript_change(self):
+        chosen = {**PROJECT, "publication": {**PROJECT["publication"], "template": "springer_lncs"}}
+        self.assertEqual(manuscript_revision(PROJECT, 4), manuscript_revision(chosen, 4))
+        edited = {**PROJECT, "publication": {**PROJECT["publication"], "running_title": "Walking"}}
+        self.assertNotEqual(manuscript_revision(PROJECT, 4), manuscript_revision(edited, 4))
+
+    def test_long_lncs_tables_break_across_pages_with_the_caption_above(self):
+        rows = [[f"Study {index}", "Randomised trial", "Adults aged 45 to 75", "Daily steps"] for index in range(20)]
+        project = {**PROJECT, "tables": [{"accepted": True, "title": "Studies", "caption": "", "columns": ["A", "B", "C", "D"], "rows": rows}]}
+        source = tex("springer_lncs", project)[0]
+        self.assertIn("\\usepackage{longtable}", source)
+        block = source[source.index("\\begin{longtable}"):]
+        self.assertLess(block.index("\\caption"), block.index("\\endfirsthead"))
+
     def test_both_templates_render_the_same_canonical_manuscript(self):
         ieee = canonical(PROJECT, META)
         self.assertEqual([row["title"] for row in ieee["sections"]], ["Introduction", "Discussion"])
@@ -199,7 +213,9 @@ class EndpointTests(unittest.TestCase):
              patch("app.services.formatting_service.pdf_checks", return_value=({"page_count": 2, "columns_detected": 2}, [])), \
              TestClient(self.app) as client:
             base = f"/api/v1/studio/projects/{self.project_id}/format"
-            answer = client.post(base, json={"version": 4, "template": "ieee_conference"})
+            draft = client.post(base, json={"version": 4, "template": "ieee_conference"}).json()
+            self.assertEqual(draft["validation"]["status"], "draft_passed")  # a draft check never claims full validation
+            answer = client.post(base, json={"version": 4, "template": "ieee_conference", "final": True})
             self.assertEqual(answer.status_code, 200)
             artifact = answer.json()
             self.assertEqual(artifact["validation"]["status"], "passed")

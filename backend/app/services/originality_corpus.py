@@ -47,13 +47,14 @@ def build_corpus(ingestion, owner: str, project: dict, papers: dict) -> tuple[li
         url = f"https://doi.org/{doi}" if doi else source.get("url") or source.get("landingUrl") or ""
         kind = "reference" if source["role"] == "reference" else "source"
         entry = {"source_id": source.get("id"), "title": title, "doi": doi, "role": source["role"]}
-        chunks = _chunks(vectors, owner, paper["id"]) if paper and ready_for_research(paper) else []
+        paper_id = source.get("paperId") or ""  # the owner's own paper record, looked up by this id
+        chunks = _chunks(vectors, owner, paper_id) if paper and ready_for_research(paper) else []
         if chunks:
             for row in chunks:
-                docs.append(SourceDoc(id=f"{paper['id']}:{row.get('chunk_index')}", kind=kind, text=row["text"],
-                                      source_id=source.get("id") or "", paper_id=paper["id"], title=title, doi=doi, url=url,
+                docs.append(SourceDoc(id=f"{paper_id}:{row.get('chunk_index')}", kind=kind, text=row["text"],
+                                      source_id=source.get("id") or "", paper_id=paper_id, title=title, doi=doi, url=url,
                                       page=row.get("page_number")).prepare())
-            available.append({**entry, "paper_id": paper["id"], "chunks": len(chunks), "basis": "indexed full text"})
+            available.append({**entry, "paper_id": paper_id, "chunks": len(chunks), "basis": "indexed full text"})
         elif str(source.get("abstract") or "").strip():
             docs.append(SourceDoc(id=f"abstract:{source.get('id')}", kind="abstract", text=source["abstract"],
                                   source_id=source.get("id") or "", title=title, doi=doi, url=url).prepare())

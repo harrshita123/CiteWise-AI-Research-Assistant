@@ -137,7 +137,8 @@ def _table_anchor(project, body):
 
 def manuscript_revision(project: dict, version: int | None) -> dict:
     """Identifies exactly which saved manuscript an artifact was rendered from."""
-    relevant = {key: project.get(key) for key in ("title", "topic", "sections", "claims", "approved", "publication", "tables")}
+    relevant = {key: project.get(key) for key in ("title", "topic", "sections", "claims", "approved", "tables")}
+    relevant["publication"] = {key: value for key, value in (project.get("publication") or {}).items() if key != "template"}
     digest = hashlib.sha256(json.dumps(relevant, sort_keys=True, default=str).encode()).hexdigest()
     return {"version": version, "fingerprint": digest}
 
@@ -157,6 +158,22 @@ def _cites(body: str, records: dict, style: str) -> str:
 
 def _paragraphs(body: str, records: dict, style: str) -> str:
     return "\n\n".join(_cites(part.strip(), records, style) for part in re.split(r"\n\s*\n", body) if part.strip())
+
+
+def _long_table(table: dict, width: str) -> str:
+    """A table that may break across pages (single-column layouts only); the caption stays above it."""
+    columns = len(table["columns"])
+    each = f"{max(0.08, 0.96 / columns - 0.02):.3f}"
+    spec = "".join(f"p{{{each}{width}}}" for _ in table["columns"])
+    header = " & ".join("\\textbf{" + escape(value) + "}" for value in table["columns"]) + " \\\\ \\hline"
+    rows = [" & ".join(escape(value) for value in row) + " \\\\" for row in table["rows"]]
+    caption = "\\caption{" + escape(table["title"] + (". " + table["caption"] if table["caption"] else "")) + "}"
+    return "\n".join(["{\\footnotesize", "\\begin{longtable}{" + spec + "}", caption + " \\\\", "\\hline", header, "\\endfirsthead",
+                      "\\hline", header, "\\endhead", *rows, "\\hline", "\\end{longtable}}"])
+
+
+def _long(table: dict) -> bool:
+    return len(table["rows"]) > 12 or sum(len(cell) for row in table["rows"] for cell in row) > 2400
 
 
 def _table(table: dict, wide: bool, width: str) -> str:
@@ -254,6 +271,7 @@ def render_latex(project: dict, paper_meta: dict, template_id: str, figures=(), 
                 _ieee_authors(doc["authors"]), "\\maketitle"]
     else:
         tex += ["\\usepackage[T1]{fontenc}", "\\usepackage{graphicx}", "\\usepackage{amsmath,amssymb}", "\\usepackage{array}",
+                "\\usepackage{longtable}" if any(_long(table) for table in doc["tables"]) else "",
                 "\\usepackage{url}", "\\begin{document}", "\\title{" + escape(doc["title"]) + "}",
                 "\\titlerunning{" + escape(running_title(doc)) + "}", *_lncs_authors(doc["authors"]), "\\maketitle"]
     if doc["notice"]:
@@ -275,7 +293,8 @@ def render_latex(project: dict, paper_meta: dict, template_id: str, figures=(), 
         wide = [table for table in tables if ieee and len(table["columns"]) > 3]
         tex += [_table(table, True, "\\textwidth") for table in wide]  # full-width floats go to the next page top
         tex.append(_paragraphs(section["body"], records, style))
-        tex += [_table(table, False, width) for table in tables if table not in wide]
+        tex += [_long_table(table, "\\linewidth") if not ieee and _long(table) else _table(table, False, width)
+                for table in tables if table not in wide]
     for index, (figure, content) in enumerate(figures, 1):
         wide = ieee and figure.get("span") == "full"
         name, block = _figure(index, figure, wide, "\\textwidth" if wide else width)
