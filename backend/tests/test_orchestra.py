@@ -364,7 +364,10 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         # groups (body sections; abstract with the body's opening sentences); no per-section verification.
         self.assertEqual(transport.generate_content.call_count, 6)
         self.assertEqual(claims["abstract"]["status"], "Supported")
-        self.assertEqual(job["artifacts"][-2]["data"]["batch_count"], 1)
+        self.assertEqual(job["artifacts"][-3]["data"]["batch_count"], 1)
+        # The manuscript ends with the deterministic originality check; it made none of the six model calls above.
+        self.assertEqual(job["artifacts"][-1]["role"], "originality_check")
+        self.assertEqual(job["stages"][-1], {"role": "originality_check", "attempt": 0})
         review = project["review"]
         # Each group returned one genuine excerpt and one invented one: only genuine ones are kept, and the abstract's
         # excerpt is CiteWise's own framing sentence, which is not reviewed as manuscript text.

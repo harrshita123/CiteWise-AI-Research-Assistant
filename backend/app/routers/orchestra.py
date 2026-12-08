@@ -55,7 +55,7 @@ class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1, le=2_000_000_000)
     task: Literal["outline", "literature", "section", "refine", "verify", "figure", "manuscript", "review_manuscript", "matrix",
-                  "verify_manuscript", "assist", "section_action"]
+                  "verify_manuscript", "assist", "section_action", "originality_revision"]
     section_id: str | None = Field(default=None, max_length=128)
     # One section only: regenerate or improve its generated text, expand it from unused evidence, or map and
     # check statements the author added. Replacing text the author wrote needs replace=True (explicit consent).
@@ -68,6 +68,8 @@ class StartRun(BaseModel):
     materials: Materials | None = None
     figure: Figure | None = None
     prepare_matrix: bool = False
+    # A full manuscript ends with the deterministic originality check (and bounded revision when the policy requires it).
+    originality_check: bool = True
     # A writing target, not a guarantee: the evidence decides the final length and nothing is padded.
     length: Literal["concise", "standard", "detailed"] = "concise"
     request_limit: int = Field(default=40, ge=0, le=40)
