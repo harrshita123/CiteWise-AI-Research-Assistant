@@ -1,5 +1,6 @@
 """Server-owned, restartable PaperOrchestra project workflow."""
 import asyncio
+from collections import Counter
 from copy import deepcopy
 from datetime import timedelta
 from hashlib import sha256
@@ -1610,6 +1611,7 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     target = step.get("passage")
     attempt = step["attempt"]
     event_fields = {"project_id": job["project"], "run_id": job["_id"], "attempt": attempt}
+    coverage = []
 
     def decision(reason, accepted=False, *, stage="preflight", rules=(), **details):
         diagnostics = {
@@ -1627,7 +1629,8 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         }
         event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason, diagnostics=diagnostics, **details)
         return {"kind": "originality_passage", "accepted": accepted, "reason": reason, "attempt": attempt,
-                "target": (target or {}).get("digest"), "diagnostics": diagnostics, **details}
+                "target": (target or {}).get("digest"), "diagnostics": diagnostics,
+                "evidence_checks": coverage, **details}
 
     if target is None:
         return decision("legacy_section_revision_skipped")
@@ -1651,11 +1654,14 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     if len(prepared) != len(original):
         rules = [{"claim_id": row["claim_id"], "rule_id": rule} for row in coverage for rule in row["rules"]]
         return decision("claim_evidence_incomplete", stage="evidence_preflight", rules=rules, evidence_checks=coverage)
-    windows = [claim_passages(row)[0] for row in prepared]
+    windows = [passage for row in prepared for passage in claim_passages(row)]
+    if len({row["id"] for row in windows}) > 10:
+        return decision("insufficient_bounded_evidence", stage="evidence_preflight", evidence_checks=coverage)
     support = {row["id"]: row for row in windows}
     if any(support[row["id"]] != row for row in windows):
         return decision("ambiguous_citation_window", stage="evidence_preflight", evidence_checks=coverage)
     _, evidence, cited = _evidence_batch(prepared)
+    approved_bundles = [set(cited[row["id"]]) for row in prepared if len(cited[row["id"]]) > 1]
 
     event("ORIGINALITY_CLAIMS_PREPARED", **event_fields, claim_count=len(original), passage_count=len(evidence))
     for row in evidence:
@@ -1672,7 +1678,8 @@ async def revise_originality_passage(app, job, step, project, agents, store):
                "preceding_context": body[max(0, start - 100):start],
                "following_context": body[start + len(text):start + len(text) + 100],
                "findings": [{"finding": row["text"], "numbers": sorted(revision_numbers(row["text"])),
-                             "methods": sorted(revision_terms(row["text"])), "evidence_ids": cited[row["id"]]}
+                             "methods": sorted(revision_terms(row["text"])), "evidence_ids": cited[row["id"]],
+                             "support_scope": "linked_assertions" if len(cited[row["id"]]) > 1 else "one_passage"}
                             for row in original],
                "passages": _passages({"evidence": evidence})}
     event("ORIGINALITY_PASSAGE_REVISION_STARTED", **event_fields)
@@ -1753,8 +1760,8 @@ async def revise_originality_passage(app, job, step, project, agents, store):
             if any(row.get("reason") in UNREVIEWED_REASONS for row in rows):
                 return decision("verification_incomplete", stage="evidence_verification", rules=rules)
             return decision("evidence_not_fully_supported", stage="evidence_verification", rules=rules)
-        passage_ids = {_outcome(row, evidence)["passageId"] for row in rows}
-        if len(passage_ids) != 1:
+        verified_aliases = {row["support"][0]["alias"] for row in rows}
+        if len(verified_aliases) != 1 and not any(verified_aliases <= bundle for bundle in approved_bundles):
             agents.cache_write = None
             return decision("claim_requires_distinct_citations", stage="evidence_verification",
                             rules=[{"claim_id": written["proposal_ids"].get(claim_id), "rule_id": "distinct_supporting_passages"}])
@@ -1779,11 +1786,13 @@ async def revise_originality_passage(app, job, step, project, agents, store):
                "open_issues_before": baseline["summary"]["open_issues"], "open_issues_after": updated["summary"]["open_issues"]}
     if baseline["corpus_fingerprint"] != updated["corpus_fingerprint"]:
         return decision("originality_corpus_changed", stage="originality", **metrics)
-    if metrics["open_issues_after"] > metrics["open_issues_before"] or (
-            sum(row["severity"] == "high" for row in originality_open_matches(updated))
-            > sum(row["severity"] == "high" for row in originality_open_matches(baseline))):
+    new_high, resolved_attribution = originality_issue_delta(baseline, updated, section_id)
+    metrics.update(new_high_severity_issues=new_high, attribution_issues_resolved=resolved_attribution,
+                   similarity_before=baseline["metrics"].get("adjusted_similarity"),
+                   similarity_after=updated["metrics"].get("adjusted_similarity"))
+    if metrics["open_issues_after"] > metrics["open_issues_before"] or new_high:
         return decision("originality_issues_increased", stage="originality", **metrics)
-    if after >= before:
+    if after > before or (after == before and not resolved_attribution):
         return decision("originality_matched_words_not_reduced", stage="originality", **metrics)
 
     def apply(saved):
@@ -1794,6 +1803,24 @@ async def revise_originality_passage(app, job, step, project, agents, store):
 
     await persist(app, job, apply)
     return decision("verified_improvement", accepted=True, stage="originality", **metrics)
+
+
+def originality_issue_delta(baseline, updated, section_id):
+    """Compare issue identities without offsets, which may shift after a focused replacement."""
+    def fingerprint(row):
+        source = row.get("source") or {}
+        return (row.get("section_id"), source.get("source_id"), source.get("paper_id"), source.get("page"),
+                row.get("category"), row.get("text"))
+
+    old, new = originality_open_matches(baseline), originality_open_matches(updated)
+    high_before = Counter(fingerprint(row) for row in old if row["severity"] == "high")
+    high_after = Counter(fingerprint(row) for row in new if row["severity"] == "high")
+    # Count only the same matched source and wording now explicitly attributed in the new report.
+    attributed = {fingerprint({**row, "category": "missing_attribution"}) for row in updated.get("matches", [])
+                  if row.get("attributed") and (row.get("source") or {}).get("source_id")}
+    repaired = {fingerprint(row) for row in old if row["category"] == "missing_attribution"
+                and row["section_id"] == section_id} & attributed
+    return sum((high_after - high_before).values()), len(repaired)
 
 
 async def originality_step(app, job, step):

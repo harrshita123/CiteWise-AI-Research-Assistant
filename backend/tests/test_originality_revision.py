@@ -10,9 +10,9 @@ from uuid import uuid4
 from app.routers.orchestra import Materials, StartRun
 from app.config import get_settings
 from app.services.manuscript_engine import write_generated_section
-from app.services.orchestra_runs import execute_step, new_job, plan_job
+from app.services.orchestra_runs import execute_step, new_job, originality_issue_delta, plan_job
 from app.services.passage_revision import draft_overlap, target_passages
-from app.services.revision_evidence import evidence_gaps, prepare_revision_evidence
+from app.services.revision_evidence import evidence_gaps, linked_bundle, prepare_revision_evidence
 
 COPIED = "Regular walking with a pedometer increased daily step counts by about two thousand steps in older adults."
 PAPER = {"_id": "paper", "status": "ready", "file_hash": "h", "index_updated_at": "t", "embedding_model": "m", "chunk_count": 1,
@@ -126,6 +126,34 @@ class PlanningTests(unittest.TestCase):
 
 
 class EvidencePreflightTests(unittest.TestCase):
+    def test_two_pages_cover_separate_assertions_of_the_same_experiment(self):
+        method = "Experiment A used Ridge-Match to classify acoustic signals."
+        result = "Experiment A reduced classification error for underwater acoustic signals by 12%."
+        claim = f"{method[:-1]}; {result}"
+        pages = [({"id": f"paper:{index}:hash", "sourceId": "src", "locator": str(index)}, excerpt)
+                 for index, excerpt in ((2, method), (9, result))]
+        bundle, coverage, conflicts = linked_bundle(claim, pages)
+        self.assertEqual([row["locator"] for row in bundle], ["2", "9"])
+        self.assertEqual([row["status"] for row in coverage], ["supported", "supported"])
+        self.assertEqual(conflicts, [])
+        self.assertEqual(linked_bundle(claim, [pages[0], (pages[1][0], result.replace("Experiment A", "Experiment B"))])[0], [])
+        opposing = ({**pages[1][0], "id": "paper:12:hash", "locator": "12"}, result.replace("12%", "8%"))
+        conflict_bundle, _, conflicts = linked_bundle(claim, [*pages, opposing])
+        self.assertEqual(conflict_bundle, [])
+        self.assertEqual(conflicts[0]["locator"], "12")
+        other_source = ({**pages[1][0], "sourceId": "other"}, result)
+        self.assertEqual(linked_bundle(claim, [pages[0], other_source])[0], [])
+
+    def test_attribution_repair_counts_only_for_the_same_source_and_overlap(self):
+        old = {"section_id": "intro", "category": "missing_attribution", "severity": "high", "text": COPIED,
+               "source": {"source_id": "src", "page": 3}, "review": "open"}
+        repaired = {**old, "category": "near_duplicate", "severity": "medium", "attributed": True}
+        self.assertEqual(originality_issue_delta({"matches": [old]}, {"matches": [repaired]}, "intro"), (0, 1))
+        new = {**old, "text": "Different copying"}
+        self.assertEqual(originality_issue_delta({"matches": [old]}, {"matches": [new]}, "intro"), (1, 0))
+        self.assertEqual(originality_issue_delta({"matches": [old]}, {"matches": [{**repaired, "source": {"source_id": "other"}}]},
+                                                "intro"), (0, 0))
+
     def test_value_alone_does_not_cover_the_method_conditions_or_unit(self):
         self.assertEqual(evidence_gaps(METHOD_CLAIM, METHOD_CLAIM), [])
         gaps = evidence_gaps(METHOD_CLAIM, MISSING_METHOD.replace("12%", "12 kg"))

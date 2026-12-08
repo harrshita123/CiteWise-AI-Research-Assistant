@@ -130,7 +130,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
       </div>
       <button type="button" className="studio-button secondary" disabled={!accountReady || active || Boolean(busy)} onClick={() => void check()}>
         {busy === "check" ? "Checking…" : report && report.status !== "not_checked" ? "Check again" : "Check originality"}</button>
-      {report && OPEN_STATES.has(report.status) && !active && <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy)}
+      {report && OPEN_STATES.has(report.status) && !active && state?.stopped !== "automatic_revision_disabled" && <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy)}
         onClick={() => void revise()}>{busy === "revise" ? "Starting…" : "Revise automatically"}</button>}
       <button type="button" className="studio-button secondary" disabled={active} onClick={onFormat}>Continue to Format</button>
     </div>
@@ -260,6 +260,22 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
           {project.sections.find(item => item.id === passage.section)?.title ?? "Section"}: {passage.accepted
             ? "verified revision applied"
             : `original passage kept (${passage.reason.replaceAll("_", " ")})`}
+          {Boolean(passage.attribution_issues_resolved) && <small>Attribution issues resolved: {passage.attribution_issues_resolved}</small>}
+          {Boolean(passage.diagnostics?.rules.length) && <small>
+            {passage.diagnostics?.stage.replaceAll("_", " ")} · {passage.diagnostics?.rules.map(rule => rule.rule_id.replaceAll("_", " ")).join(", ")}
+          </small>}
+          {passage.evidence_checks?.map(check => <div key={check.claim_id}>
+            <small>{check.rules.length ? "Evidence requires author review" : check.retrieval === "indexed_bundle" ? "Evidence recovered across indexed passages" : "Evidence preflight passed"}</small>
+            {check.components?.map(component => <small key={component.component}>
+              {component.component.replaceAll("_", " ")} · {component.status}
+              {component.passages.map(item => item.locator ? ` · location ${item.locator}` : "").join("")}
+              {component.rules.length ? ` · ${component.rules.map(rule => rule.replaceAll("_", " ")).join(", ")}` : ""}
+            </small>)}
+            {check.passages?.map(item => <small key={item.passage_id}>
+              {project.candidates.find(source => source.id === item.source_id)?.title ?? "Approved source"}{item.locator ? ` · location ${item.locator}` : ""}
+            </small>)}
+            {check.conflicts?.map((item, index) => <small key={`${item.passage_id}-${index}`}>Conflicting evidence at location {item.locator}</small>)}
+          </div>)}
         </li>)}</ul>}
         {row.stopped && <small>Stopped: {row.stopped === "revision_limit" ? "attempt limit reached" : row.stopped === "revision_budget" ? "model budget" : row.stopped === "automatic_revision_disabled" ? "automatic revision disabled" : row.stopped === "no_safe_passages" ? "remaining passages need review" : "author text"}</small>}
       </li>)}</ol>

@@ -13,6 +13,7 @@ from .revision_gate import numbers, terms
 
 
 PASSAGE_CHARS = 850  # The Studio writer and verifier must see the exact window checked here.
+_EXPERIMENT = re.compile(r"\b(?i:experiment|study|trial|cohort)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b")
 _CONDITION = re.compile(
     r"\b(?:under|during|using|trained on|evaluated on|tested on|measured in)\s+([^,.();]{3,90})", re.I
 )
@@ -59,6 +60,60 @@ def _windows(text):
             yield text[start:end].strip()
 
 
+def _anchors(text):
+    return {" ".join(match.group().casefold().split()) for match in _EXPERIMENT.finditer(text)}
+
+
+def linked_bundle(claim, passages, profile=("", "")):
+    """Map separate assertions to passages sharing one explicit experiment identifier."""
+    parts = [part for part, _ in assertion_parts(claim)]
+    anchor_set = _anchors(claim)
+    if len(parts) < 2 or len(anchor_set) != 1:
+        return [], [], []
+    anchor = next(iter(anchor_set))
+    eligible = [(row, excerpt) for row, excerpt in passages if _anchors(excerpt) == {anchor}]
+    if not eligible or len({row["sourceId"] for row, _ in eligible}) != 1:
+        return [], [], []
+    # Conflicting evidence on the same numeric assertion in the same experiment.
+    conflicts = []
+    for index, part in enumerate(parts, 1):
+        measures = _EXPERIMENT.sub("", part)
+        expected = numbers(measures)
+        for row, excerpt in eligible:
+            for _, quote in _numbered_extracts([{"id": "source", "text": excerpt}], 480).values():
+                observed = _EXPERIMENT.sub("", quote)
+                actual = numbers(observed)
+                if (expected and actual and not expected & actual and _anchors(quote) == {anchor}
+                        and has_proposition_overlap(measures, [observed]) and has_proposition_overlap(observed, [measures])
+                        and {unit for _, unit in _units(measures)} & {unit for _, unit in _units(observed)}):
+                    conflicts.append({"component": f"finding_{index}", "passage_id": row["id"], "locator": row["locator"]})
+    chosen, coverage = {}, []
+    for index, part in enumerate(parts, 1):
+        # Carry the explicit experiment into a dependent clause.
+        scoped_part = part if _anchors(part) else f"In {_EXPERIMENT.search(claim).group()}, {part}"
+        row, excerpt, rules = _best_window(scoped_part, profile, eligible)
+        component = {"component": f"finding_{index}", "status": "partial" if row and rules else "missing" if rules else "supported",
+                     "rules": rules, "passages": []}
+        if row:
+            component["passages"].append({"passage_id": row["id"], "source_id": row["sourceId"], "locator": row["locator"]})
+        coverage.append(component)
+        if not rules:
+            if row["id"] in chosen and chosen[row["id"]]["text"] != excerpt:
+                return [], coverage, conflicts
+            chosen[row["id"]] = {**row, "text": excerpt}
+    if conflicts or any(row["rules"] for row in coverage) or not 2 <= len(chosen) <= 3:
+        return [], coverage, conflicts
+    if evidence_gaps(claim, " ".join(row["text"] for row in chosen.values()), profile):
+        return [], coverage, conflicts
+    return list(chosen.values()), coverage, conflicts
+
+
+def _chunk_passage(chunk, paper_id, source_id):
+    return {"id": f"{paper_id}:{chunk.chunk_index}:{chunk.content_hash}", "text": chunk.text,
+            "sourceId": source_id, "locator": str(chunk.page_number if chunk.page_number > 0 else chunk.section),
+            "sourceFormat": "pdf" if chunk.page_number > 0 else "xml"}
+
+
 def _indexed_passages(ingestion, owner, snapshot, paper_id, paper, claim, stored):
     vectors = ingestion.vectors
     seen = set()
@@ -71,9 +126,7 @@ def _indexed_passages(ingestion, owner, snapshot, paper_id, paper, claim, stored
             if chunk.chunk_index in seen or (chunk.page_number <= 0 and not chunk.section):
                 continue
             seen.add(chunk.chunk_index)
-            yield {"id": f"{paper_id}:{chunk.chunk_index}:{chunk.content_hash}", "text": chunk.text,
-                   "sourceId": claim["sourceId"], "locator": str(chunk.page_number if chunk.page_number > 0 else chunk.section),
-                   "sourceFormat": "pdf" if chunk.page_number > 0 else "xml"}
+            yield _chunk_passage(chunk, paper_id, claim["sourceId"])
     context = build_context(ingestion, owner, snapshot, {paper_id: paper}, claim["text"], "", per_paper=4)
     for row in context["evidence"]:
         if row["paper_id"] == paper_id and row["source_id"] == claim["sourceId"]:
@@ -97,6 +150,7 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
         profile = profiles.get(source_id, ("", ""))
         candidates = ((row, row["text"][:PASSAGE_CHARS]) for row in stored)
         row, excerpt, gaps = _best_window(claim["text"], profile, candidates)
+        bundle = []
         if gaps:
             result["stored_rules"] = gaps
             indexed = _indexed_passages(ingestion, owner, snapshot, paper_id, papers[paper_id], claim, stored)
@@ -105,13 +159,31 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
             if alternative and len(alternative_gaps) <= len(gaps):
                 row, excerpt, gaps = alternative, alternative_text, alternative_gaps
                 result["retrieval"] = "indexed"
+        if gaps and len(_anchors(claim["text"])) == 1 and len(assertion_parts(claim["text"])) > 1:
+            linked = [*stored]
+            # Cover non-adjacent locations without requesting new embeddings.
+            for offset in range(0, min(int(papers[paper_id].get("chunk_count") or 0), 64), 16):
+                linked.extend(_chunk_passage(chunk, paper_id, source_id)
+                              for chunk in ingestion.vectors.preview(owner, paper_id, offset=offset, limit=16)
+                              if chunk.page_number > 0 or chunk.section)
+            windows = [(candidate, window) for candidate in linked for window in dict.fromkeys(_windows(candidate["text"]))
+                       if _anchors(window) == _anchors(claim["text"])]
+            bundle, components, conflicts = linked_bundle(claim["text"], windows, profile)
+            result.update(components=components, conflicts=conflicts)
+            if bundle:
+                result["retrieval"] = "indexed_bundle"
+                gaps = []
+            elif conflicts:
+                gaps = ["conflicting_experiment_evidence"]
         result["rules"] = gaps
         if not gaps:
             paper = papers[paper_id]
             metadata = paper.get("publication_identity") or {}
-            scoped = {**row, "text": excerpt, "version": version(paper),
-                      "identity": metadata.get("status"), "title": metadata.get("title") or ""}
-            prepared.append({**claim, "evidencePassages": [scoped]})
+            scoped = [{**item, "version": version(paper), "identity": metadata.get("status"),
+                       "title": metadata.get("title") or ""} for item in (bundle or [{**row, "text": excerpt}])]
+            result["passages"] = [{"passage_id": item["id"], "source_id": item["sourceId"], "locator": item["locator"]}
+                                  for item in scoped]
+            prepared.append({**claim, "evidencePassages": scoped})
     return prepared, checks
 
 
