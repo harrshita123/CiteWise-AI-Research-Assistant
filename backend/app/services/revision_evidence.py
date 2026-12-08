@@ -281,10 +281,21 @@ def review_passages(claim, passages, limit=2):
              "locator": candidates[quote][1]["locator"], "quote": quote} for quote in selected]
 
 
-def source_passages(ingestion, owner, paper_id, paper, source_id, text):
-    """Indexed passages of one approved source near the author's statement (local retrieval, no model call)."""
+def source_passages(ingestion, owner, paper_id, paper, source_id, text, include=()):
+    """Indexed passages of one approved source near the author's statement (local retrieval, no model call).
+
+    ``include`` names passages (``paper:chunk:hash``) that must be read exactly, such as the claim's current evidence;
+    one whose stored text changed is left out."""
     from .studio_writing import retrieve
     rows = {row["id"]: row for row in _bounded_index(ingestion, owner, paper_id, paper, source_id)}
+    for passage_id in include:
+        parts = str(passage_id).rsplit(":", 2)
+        if passage_id in rows or len(parts) != 3 or parts[0] != paper_id or not parts[1].isdecimal():
+            continue
+        for chunk in ingestion.vectors.preview(owner, paper_id, offset=int(parts[1]), limit=1):
+            passage = _chunk_passage(chunk, paper_id, source_id)
+            if passage["id"] == passage_id and (chunk.page_number > 0 or chunk.section):
+                rows[passage_id] = passage
     found, _, _ = retrieve(ingestion, owner, [paper], text, per_paper=6)
     for found_id, chunk in found:
         if found_id == paper_id and (chunk.page_number > 0 or chunk.section):

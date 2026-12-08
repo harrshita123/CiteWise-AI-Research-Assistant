@@ -5,6 +5,7 @@ import { decideMatch, originalityHistory, originalityReport, runOriginalityCheck
 import { attemptTimeline, GATE_CHECKS, headline, highlightSegments, matchesBySection, METHOD_LABELS, OPEN_STATES, openMatches,
   originalityStageLabel, similarityText, type OriginalityMatch, type OriginalityReport } from "./originality";
 import { isActive } from "./runSync";
+import ClaimCorrection from "./ClaimCorrection";
 import ScientificReview from "./ScientificReview";
 import { getStudioProject } from "./studioApi";
 
@@ -42,6 +43,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
   const [error, setError] = useState("");
   const [openSection, setOpenSection] = useState("");
   const [selected, setSelected] = useState<OriginalityMatch>();
+  const [rewording, setRewording] = useState<string>();
   const [reason, setReason] = useState("");
   const latest = useRef(project);
   latest.current = project;
@@ -117,6 +119,23 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
     setReport(next);
     setSelected(next.matches?.find(row => row.id === match.id));
     setReason("");
+  });
+
+  /** The generated, cited statement that contains a match, if any: it can be reworded with its evidence link kept. */
+  const statementFor = (match: OriginalityMatch) => {
+    const body = project.sections.find(row => row.id === match.section_id)?.body ?? "";
+    return project.claims.find(claim => {
+      if (claim.sectionId !== match.section_id || claim.origin !== "generated" || !claim.hash || !claim.sourceId || !claim.text) return false;
+      const start = body.indexOf(claim.text);
+      return start >= 0 && match.start < start + claim.text.length && match.end > start;
+    });
+  };
+  const reworded = () => act("reword", async () => {
+    setRewording(undefined);
+    setSelected(undefined);
+    const next = await originalityReport(id);
+    setReport(next);
+    setHistory(await originalityHistory(id).catch(() => []));
   });
 
   const top = headline(report);
@@ -233,11 +252,22 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
                 {selected.review !== "open" ? <p className="studio-muted">{selected.review === "dismissed" ? `Dismissed: ${selected.review_reason}` : "Marked resolved."}{" "}
                   <button type="button" className="studio-link" onClick={() => void decide(selected, "open")}>Reopen</button></p>
                   : !selected.permitted && <div className="studio-actions">
+                    {statementFor(selected) && <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy)}
+                      onClick={() => setRewording(selected.id)}>Reword this statement</button>}
                     <button type="button" className="studio-button secondary" disabled={Boolean(busy)} onClick={() => onWrite(section.id)}>Edit section</button>
                     <button type="button" className="studio-button secondary" disabled={Boolean(busy)} onClick={() => void decide(selected, "resolved")}>Mark resolved</button>
                     <input aria-label="Reason for dismissing" placeholder="Reason, for example licensed text" maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
                     <button type="button" className="studio-button secondary" disabled={Boolean(busy) || reason.trim().length < 3} onClick={() => void decide(selected, "dismissed")}>Dismiss</button>
                   </div>}
+                {rewording === selected.id && (() => {
+                  const claim = statementFor(selected)!;
+                  return <ClaimCorrection project={project} target={{ kind: "claims", id: claim.id }}
+                    claim={{ id: claim.id, hash: claim.hash!, text: claim.text, sourceId: claim.sourceId }}
+                    passages={claim.passageId && claim.passage ? [{ passage_id: claim.passageId, source_id: claim.sourceId,
+                      locator: claim.locator ?? "", quote: claim.passage }] : []}
+                    accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy}
+                    onApplied={() => void reworded()} onCancel={() => setRewording(undefined)} />;
+                })()}
               </div>
             </article> : rows.length > 0 && <p className="studio-muted">Select highlighted text to compare it with the source.</p>}
           </div>}

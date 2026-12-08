@@ -17,8 +17,9 @@ from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.manuscript_plan import VERIFIED_IDENTITIES
 from ..services.compile_queue import CompileQueueFull, compile_queue
-from ..services.claim_correction import (InvalidStatement, StaleProposal, apply_correction, confirm_issue, manual_correction,
-                                         open_issues, record_check_failure, record_rejection, scientific_gate)
+from ..services.claim_correction import (InvalidStatement, StaleProposal, apply_correction, confirm_issue, correct_claim,
+                                         manual_correction, open_issues, record_check_failure, record_rejection, scientific_gate)
+from ..services.manuscript_engine import claim_passages
 from ..services.orchestra_materials import version as index_version
 from ..services.originality_service import owned_project_papers
 from ..services.revision_evidence import review_passages, source_passages
@@ -389,11 +390,8 @@ async def decide_issue(project_id: UUID, issue_id: str, body: IssueDecision, req
     return {"version": version, "audit": entry, "scientific": scientific_gate(updated)}
 
 
-async def _issue_source(app, owner, project, issue_id, source_id):
-    """The open issue and one of the project's approved, indexed sources; never a source outside the project."""
-    issue = next((row for row in open_issues(project) if row["id"] == issue_id), None)
-    if issue is None:
-        raise HTTPException(409, "This issue is no longer open.")
+async def _approved_source(app, owner, project, source_id):
+    """One of the project's approved, indexed sources; never a source outside the project."""
     approved = set(project.get("approved", []))
     source = next((row for row in project.get("candidates", []) if row.get("id") == source_id and source_id in approved), None)
     if not source or not source.get("paperId"):
@@ -401,7 +399,25 @@ async def _issue_source(app, owner, project, issue_id, source_id):
     paper = (await owned_project_papers(app.paper_repository, owner, {"candidates": [source], "approved": [source_id]})).get(source["paperId"])
     if not paper or not paper.get("chunk_count"):
         raise HTTPException(422, "This source has no indexed full text to check against.")
-    return issue, source, paper
+    return source, paper
+
+
+def _target(project, issue_id=None, claim_id=None):
+    """The claim to correct, and the open scientific issue it belongs to when addressed through one."""
+    if issue_id is not None:
+        issue = next((row for row in open_issues(project) if row["id"] == issue_id), None)
+        if issue is None:
+            raise HTTPException(409, "This issue is no longer open.")
+        claim_id = issue["claimId"]
+    else:
+        issue = None
+    claim = next((row for row in project.get("claims", []) if row.get("id") == claim_id), None)
+    if claim is None:
+        raise HTTPException(409, "This statement is no longer in the manuscript.")
+    stored = issue.get("reviewPassages", []) if issue else [
+        {"passage_id": row["id"], "source_id": row.get("sourceId"), "locator": str(row.get("locator") or ""),
+         "quote": row.get("text", "")[:850]} for row in claim_passages(claim)]
+    return issue, claim, stored
 
 
 def _passage_view(row, source, paper):
@@ -410,21 +426,19 @@ def _passage_view(row, source, paper):
             "title": metadata.get("title") or source.get("title") or "", "paperId": source["paperId"]}
 
 
-@router.post("/{project_id}/scientific-issues/{issue_id}/evidence")
-async def issue_evidence(project_id: UUID, issue_id: str, body: EvidenceLookup, request: Request,
-                         user: UserResponse = Depends(get_current_user)):
-    """Exact passages of an approved source near the author's statement, with their PDF pages. No model call."""
+async def _evidence(request, user, project_id, body, issue_id=None, claim_id=None):
     check_origin(request)
     app, project = state(request), str(project_id)
     record = await app.studio_repository.find(user.id, project)
     if not record:
         raise HTTPException(404, "Project not found.")
-    issue, source, paper = await _issue_source(app, user.id, record["project"], issue_id[:64], body.source_id)
-    rows = await run_in_threadpool(source_passages, app.ingestion_service, user.id, source["paperId"], paper, source["id"], body.text)
+    _, _, stored = _target(record["project"], issue_id, claim_id)
+    source, paper = await _approved_source(app, user.id, record["project"], body.source_id)
+    rows = await run_in_threadpool(source_passages, app.ingestion_service, user.id, source["paperId"], paper, source["id"], body.text,
+                                   [row["passage_id"] for row in stored])
     ranked = review_passages(body.text, rows.values(), limit=6)
-    stored = [row for row in issue.get("reviewPassages", []) if row.get("source_id") == source["id"]]
     seen, passages = set(), []
-    for row in [*stored, *ranked]:
+    for row in [*[row for row in stored if row.get("source_id") == source["id"]], *ranked]:
         if row["passage_id"] in seen or row["passage_id"] not in rows:
             continue
         seen.add(row["passage_id"])
@@ -435,42 +449,46 @@ async def issue_evidence(project_id: UUID, issue_id: str, body: EvidenceLookup, 
     return {"source_id": source["id"], "title": _passage_view({}, source, paper)["title"], "passages": passages}
 
 
-@router.post("/{project_id}/scientific-issues/{issue_id}/correction")
-async def correct_issue(project_id: UUID, issue_id: str, body: ManualCorrection, request: Request,
-                        user: UserResponse = Depends(get_current_user)):
+async def _correct(request, user, project_id, body, issue_id=None, claim_id=None):
     """Apply the author's own corrected statement and citation once it passes the deterministic evidence rules.
 
-    The passage text is read from the index on the server; the browser only names it. A statement that fails the
-    rules is not applied, and the failed check is kept in the audit. Similarity is rechecked after a change.
+    The passage text is read from the index on the server; the browser only names it. ``apply=False`` returns the
+    resulting section without saving. A statement that fails the rules is not applied, and the failed check is kept in
+    the audit. Similarity is rechecked after a change.
     """
     check_origin(request)
     app, project = state(request), str(project_id)
     record = await current(app, user.id, project, body.version)
     updated = deepcopy(record["project"])
-    issue, source, paper = await _issue_source(app, user.id, updated, issue_id[:64], body.source_id)
-    rows = await run_in_threadpool(source_passages, app.ingestion_service, user.id, source["paperId"], paper, source["id"], body.text)
-    stored = {row["passage_id"] for row in issue.get("reviewPassages", [])}
+    issue, claim, stored = _target(updated, issue_id, claim_id)
+    source, paper = await _approved_source(app, user.id, updated, body.source_id)
+    rows = await run_in_threadpool(source_passages, app.ingestion_service, user.id, source["paperId"], paper, source["id"], body.text,
+                                   [row["passage_id"] for row in stored] + [body.passage_id])
     passage = rows.get(body.passage_id)
-    if passage is None and body.passage_id in stored:
+    if passage is None and body.passage_id in {row["passage_id"] for row in stored}:
         raise HTTPException(409, "The source index changed. Look up the evidence again.")
     if passage is None:
         raise HTTPException(422, "Choose a passage from this approved source.")
     profile = source_profiles(updated).get(source["id"], ("", ""))
+    view = _passage_view(passage, source, paper)
     try:
-        result = manual_correction(updated, issue["id"], body.claim_hash, body.text, _passage_view(passage, source, paper), profile,
-                                   apply=body.apply)
+        if issue is not None:
+            result = manual_correction(updated, issue["id"], body.claim_hash, body.text, view, profile, apply=body.apply)
+        else:
+            result = correct_claim(updated, claim["id"], body.claim_hash, body.text, view, profile, apply=body.apply)
     except InvalidStatement as exc:
-        raise HTTPException(422, "Write one complete sentence that changes the claim or its citation."
-                            if str(exc) == "nothing_changed" else "Write one complete sentence of at most 600 characters.") from None
+        message = {"nothing_changed": "Write one complete sentence that changes the claim or its citation.",
+                   "author_text": "This is your own text. Edit it directly in Write."}.get(str(exc), "Write one complete sentence of at most 600 characters.")
+        raise HTTPException(422, message) from None
     except StaleProposal:
-        event("SCIENTIFIC_CORRECTION_STALE", project_id=project, issue_id=issue["id"])
-        raise HTTPException(409, "The claim changed after you opened it. Review it again.") from None
+        event("SCIENTIFIC_CORRECTION_STALE", project_id=project, claim_id=claim["id"])
+        raise HTTPException(409, "The statement changed after you opened it. Review it again.") from None
     if result["status"] == "ready":
         return {"status": "ready", "version": record["version"], "preview": result["preview"], "scientific": scientific_gate(updated)}
     if result["status"] != "applied":
-        entry = record_check_failure(updated, issue, body.text, result)
+        entry = record_check_failure(updated, claim, body.text, result)
         version = await save_checked(app, user.id, project, record, updated)
-        event("SCIENTIFIC_CORRECTION_CHECK_FAILED", project_id=project, issue_id=issue["id"], rules=",".join(result["rules"]))
+        event("SCIENTIFIC_CORRECTION_CHECK_FAILED", project_id=project, claim_id=claim["id"], rules=",".join(result["rules"]))
         return {"status": result["status"], "rules": result["rules"], "citation": result["citation"], "version": version,
                 "audit": entry, "scientific": scientific_gate(updated)}
     version = await save_checked(app, user.id, project, record, updated)
@@ -480,10 +498,37 @@ async def correct_issue(project_id: UUID, issue_id: str, body: ManualCorrection,
                                          trigger="manual_correction", run_id=result["run_id"])
         originality = {"status": report["status"], "adjusted_similarity": report["metrics"].get("adjusted_similarity"),
                        "open_issues": report["summary"]["open_issues"]}
-    event("SCIENTIFIC_CORRECTION_APPLIED", project_id=project, issue_id=issue["id"],
+    event("SCIENTIFIC_CORRECTION_APPLIED", project_id=project, claim_id=claim["id"],
           evidence_recheck=result["audit"]["evidenceRecheck"]["status"])
     return {"status": "applied", "version": version, "audit": result["audit"],
             "scientific": scientific_gate(updated), "originality": originality}
+
+
+@router.post("/{project_id}/scientific-issues/{issue_id}/evidence")
+async def issue_evidence(project_id: UUID, issue_id: str, body: EvidenceLookup, request: Request,
+                         user: UserResponse = Depends(get_current_user)):
+    """Exact passages of an approved source near the author's statement, with their PDF pages. No model call."""
+    return await _evidence(request, user, project_id, body, issue_id=issue_id[:64])
+
+
+@router.post("/{project_id}/scientific-issues/{issue_id}/correction")
+async def correct_issue(project_id: UUID, issue_id: str, body: ManualCorrection, request: Request,
+                        user: UserResponse = Depends(get_current_user)):
+    return await _correct(request, user, project_id, body, issue_id=issue_id[:64])
+
+
+@router.post("/{project_id}/claims/{claim_id}/evidence")
+async def claim_evidence(project_id: UUID, claim_id: str, body: EvidenceLookup, request: Request,
+                         user: UserResponse = Depends(get_current_user)):
+    """Passages for rewording a cited statement behind a similarity match, with their PDF pages. No model call."""
+    return await _evidence(request, user, project_id, body, claim_id=claim_id[:80])
+
+
+@router.post("/{project_id}/claims/{claim_id}/correction")
+async def correct_statement(project_id: UUID, claim_id: str, body: ManualCorrection, request: Request,
+                            user: UserResponse = Depends(get_current_user)):
+    """Reword a cited statement (for example behind a similarity match) and keep its evidence link."""
+    return await _correct(request, user, project_id, body, claim_id=claim_id[:80])
 
 
 @router.get("/{project_id}/orchestra/runs/{run}/figure")

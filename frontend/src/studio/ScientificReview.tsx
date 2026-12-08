@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { paperFileUrl } from "../services/papersApi";
 import type { Project } from "./model";
-import { correctScientificIssue, decideScientificIssue, lookupIssueEvidence, orchestraRun, performRunAction, startOrchestra,
-  type IssuePassage, type ManualCorrectionResult, type OrchestraRun } from "./orchestraApi";
+import ClaimCorrection from "./ClaimCorrection";
+import { decideScientificIssue, orchestraRun, performRunAction, startOrchestra, type ManualCorrectionResult, type OrchestraRun } from "./orchestraApi";
 import { isActive } from "./runSync";
-import { attributionChanges, auditLabel, openScientificIssues, PROPOSAL_STATUS, ruleText, type CorrectionProposal,
-  type ScientificIssue } from "./scientificIssues";
+import { attributionChanges, auditLabel, openScientificIssues, PROPOSAL_STATUS, ruleText, type CorrectionProposal } from "./scientificIssues";
 import { getStudioProject } from "./studioApi";
 
 type Props = {
@@ -14,8 +13,6 @@ type Props = {
   /** Model-written proposals are experimental and off unless the server enables them. */
   aiCorrection?: boolean;
 };
-type Draft = { issue: ScientificIssue; text: string; sourceId: string; passages: IssuePassage[]; passageId: string;
-  preview?: ManualCorrectionResult["preview"]; failed?: string[] };
 
 const percent = (value: number | null | undefined) => typeof value === "number" ? `${value}%` : "not measured";
 const pageOf = (locator: string) => /^\d+$/.test(locator) ? Number(locator) : null;
@@ -28,7 +25,7 @@ export default function ScientificReview({ project, accountReady, syncProject, a
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState<Record<string, string>>({});
-  const [draft, setDraft] = useState<Draft>();
+  const [editing, setEditing] = useState<string>();
   const latest = useRef(project);
   latest.current = project;
   const { id } = project;
@@ -67,35 +64,12 @@ export default function ScientificReview({ project, accountReady, syncProject, a
     return <a href={`${paperFileUrl(paperId)}#page=${page}`} target="_blank" rel="noreferrer">{label ?? `Open PDF page ${page}`}</a>;
   }
 
-  function startEdit(issue: ScientificIssue) {
-    const sourceId = issue.sourceId && sources.some(row => row.id === issue.sourceId) ? issue.sourceId : sources[0]?.id ?? "";
-    const passages = issue.reviewPassages.filter(row => row.source_id === sourceId).map(row => ({
-      ...row, paper_id: source(row.source_id)?.paperId ?? "", page: pageOf(row.locator), text: row.quote }));
-    setError(""); setNotice("");
-    setDraft({ issue, text: issue.text, sourceId, passages, passageId: passages[0]?.passage_id ?? "" });
-  }
-  const findEvidence = () => act("evidence", async () => {
-    if (!draft) return;
-    const found = await lookupIssueEvidence(id, draft.issue.id, { source_id: draft.sourceId, text: draft.text.trim() });
-    setDraft({ ...draft, passages: found.passages, passageId: found.passages[0]?.passage_id ?? "", preview: undefined, failed: undefined });
-    if (!found.passages.length) setNotice("No passage of this source matches the statement. Rephrase it or choose another approved source.");
-  });
-  const submit = (apply: boolean) => act(apply ? "apply" : "check", async () => {
-    if (!draft) return;
-    const version = await syncProject(latest.current);
-    const result = await correctScientificIssue(id, draft.issue.id, { version, claim_hash: draft.issue.claimHash, text: draft.text.trim(),
-      source_id: draft.sourceId, passage_id: draft.passageId, apply });
-    if (result.status === "ready") { setDraft({ ...draft, preview: result.preview, failed: undefined }); return; }
-    await refresh();
-    if (result.status === "evidence_check_failed") {
-      setDraft({ ...draft, preview: undefined, failed: result.rules ?? [] });
-      return;
-    }
-    setDraft(undefined);
+  function applied(result: ManualCorrectionResult) {
+    setEditing(undefined);
     setNotice(`Correction applied and saved as a new manuscript version. ${result.scientific?.open ?? 0} scientific ` +
       `issue${result.scientific?.open === 1 ? "" : "s"} remain. Similarity rechecked: ${result.originality
         ? `${percent(result.originality.adjusted_similarity)}, ${result.originality.open_issues} open similarity issues` : "not available"}.`);
-  });
+  }
 
   const propose = (sectionId: string, claimId: string) => act("propose", async () => {
     const version = await syncProject(latest.current);
@@ -124,7 +98,6 @@ export default function ScientificReview({ project, accountReady, syncProject, a
 
   if (!issues.length && !proposal && !notice && !history.length) return null;
   const changes = proposal ? attributionChanges(proposal) : [];
-  const chosen = draft?.passages.find(row => row.passage_id === draft.passageId);
 
   return <section className="studio-originality-scientific" aria-labelledby="scientific-title">
     <h3 id="scientific-title">Scientific claims to review</h3>
@@ -170,53 +143,16 @@ export default function ScientificReview({ project, accountReady, syncProject, a
         {issue.reviewPassages.map(item => <blockquote key={item.passage_id + item.quote}>{item.quote}
           <small>{title(item.source_id)} · {pdfLink(item.source_id, item.locator)}</small></blockquote>)}
 
-        {draft?.issue.id === issue.id ? <form className="studio-correction" aria-label="Correct this claim" onSubmit={event => { event.preventDefault(); void submit(false); }}>
-          <label>Corrected statement
-            <textarea rows={3} maxLength={600} value={draft.text}
-              onChange={event => setDraft({ ...draft, text: event.target.value, preview: undefined, failed: undefined })} /></label>
-          <label>Cite approved source
-            <select value={draft.sourceId} onChange={event => setDraft({ ...draft, sourceId: event.target.value, passages: [], passageId: "", preview: undefined, failed: undefined })}>
-              {sources.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
-            </select></label>
-          <div className="studio-actions">
-            <button type="button" className="studio-button secondary" disabled={Boolean(busy) || !draft.text.trim() || !draft.sourceId}
-              onClick={() => void findEvidence()}>{busy === "evidence" ? "Searching…" : "Find supporting passages"}</button>
-          </div>
-          {draft.passages.length > 0 && <fieldset><legend>Supporting passage</legend>
-            {draft.passages.map(row => <label key={row.passage_id} className="studio-correction-passage">
-              <input type="radio" name={`passage-${issue.id}`} checked={draft.passageId === row.passage_id}
-                onChange={() => setDraft({ ...draft, passageId: row.passage_id, preview: undefined, failed: undefined })} />
-              <span>{row.quote}<small>{pdfLink(draft.sourceId, row.locator)}</small></span></label>)}
-          </fieldset>}
-          {draft.failed && <div role="alert" className="studio-note">
-            <p>Not applied: {draft.failed.map(ruleText).join("; ")}. The claim is unchanged and still open.</p>
-            {chosen && <p className="studio-muted">Compare with the passage on {pdfLink(draft.sourceId, chosen.locator, `page ${chosen.page ?? chosen.locator}`)}.</p>}
-          </div>}
-          {draft.preview && <div className="studio-originality-compare" aria-label="Resulting manuscript version">
-            <div><h4>Current section</h4><blockquote>{draft.preview.sectionBefore}</blockquote></div>
-            <div><h4>Section after correction</h4><blockquote>{draft.preview.sectionAfter}</blockquote></div>
-            <div className="studio-originality-compare-foot">
-              <p><strong>Evidence rules passed</strong> for the cited passage. This is an automated evidence check, not an independent
-                scientific review.</p>
-              {draft.preview.citations.map(row => <blockquote key={row.passage_id}>{row.quote}<small>{title(row.source_id)} · {pdfLink(row.source_id, row.locator)}</small></blockquote>)}
-            </div>
-          </div>}
-          <div className="studio-actions">
-            {draft.preview
-              ? <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy)} onClick={() => void submit(true)}>
-                {busy === "apply" ? "Applying…" : "Apply correction"}</button>
-              : <button type="submit" className="studio-button" disabled={!accountReady || Boolean(busy) || !draft.passageId || !draft.text.trim()}>
-                {busy === "check" ? "Checking…" : "Check against the passage"}</button>}
-            <button type="button" className="studio-button secondary" disabled={Boolean(busy)} onClick={() => setDraft(undefined)}>Discard</button>
-          </div>
-          <p className="studio-muted">Applying saves a new manuscript version, keeps the previous section in Versions and rechecks similarity.</p>
-        </form> : <div className="studio-actions">
+        {editing === issue.id ? <ClaimCorrection project={project} target={{ kind: "scientific-issues", id: issue.id }}
+          claim={{ id: issue.claimId, hash: issue.claimHash, text: issue.text, sourceId: issue.sourceId }} passages={issue.reviewPassages}
+          accountReady={accountReady} syncProject={syncProject} adoptServerCopy={adoptServerCopy} onApplied={applied}
+          onCancel={() => setEditing(undefined)} /> : <div className="studio-actions">
           <button type="button" className="studio-button" disabled={!accountReady || Boolean(busy) || isActive(run) || !sources.length}
-            onClick={() => startEdit(issue)}>Correct this claim</button>
+            onClick={() => { setError(""); setNotice(""); setEditing(issue.id); }}>Correct this claim</button>
           {aiCorrection && <button type="button" className="studio-button secondary" disabled={!accountReady || Boolean(busy) || isActive(run)}
             onClick={() => void propose(issue.sectionId, issue.claimId)}>{busy === "propose" ? "Starting…" : "Propose a correction (experimental)"}</button>}
         </div>}
-        {draft?.issue.id !== issue.id && <div className="studio-actions">
+        {editing !== issue.id && <div className="studio-actions">
           <input aria-label="What you checked in the source" placeholder="What you checked, for example page 15 of the source" maxLength={600}
             value={note[issue.id] ?? ""} onChange={event => setNote({ ...note, [issue.id]: event.target.value })} />
           <button type="button" className="studio-button secondary" disabled={!accountReady || Boolean(busy) || (note[issue.id] ?? "").trim().length < 12}

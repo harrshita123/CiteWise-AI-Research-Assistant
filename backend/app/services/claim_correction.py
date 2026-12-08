@@ -173,20 +173,32 @@ class InvalidStatement(Exception):
 
 
 def manual_correction(project, issue_id, claim_hash_value, text, passage, profile=("", ""), apply=True):
-    """Check and apply an author's own corrected statement and citation for an open scientific issue.
-
-    The statement must pass the deterministic evidence rules against the exact passage the author cites. On success the
-    same apply path as an approved proposal runs (section history, audit, evidence recheck). On failure nothing in the
-    manuscript changes and the failed check is returned. Passing is an evidence check, not independent verification.
-    """
+    """Correct the claim behind an open scientific issue; see ``correct_claim``."""
     issue = next((row for row in open_issues(project) if row["id"] == issue_id), None)
     if issue is None or issue["claimHash"] != claim_hash_value:
         raise StaleProposal("issue_not_open")
+    return correct_claim(project, issue["claimId"], claim_hash_value, text, passage, profile, apply)
+
+
+def correct_claim(project, claim_id, claim_hash_value, text, passage, profile=("", ""), apply=True):
+    """Check and apply an author's own corrected statement and citation for one generated claim.
+
+    Used for scientific issues and for statements behind similarity matches. The statement must pass the deterministic
+    evidence rules against the exact passage the author cites. ``apply=False`` returns the resulting section without
+    changing anything. On success the same apply path as an approved proposal runs (section history, audit, evidence
+    recheck) and any open scientific issue for the claim closes. On failure nothing in the manuscript changes and the
+    failed check is returned. Passing is an evidence check, not independent verification.
+    """
+    claim = next((row for row in project.get("claims", []) if row.get("id") == claim_id), None)
+    section = next((row for row in project.get("sections", []) if claim and row.get("id") == claim.get("sectionId")), None)
+    if (not claim or not section or current_hash(claim) != claim_hash_value or not claim.get("text")
+            or section.get("body", "").count(claim["text"]) != 1):
+        raise StaleProposal("claim_changed")
+    if claim.get("origin") != "generated":
+        raise InvalidStatement("author_text")  # author-written text is edited directly in the editor
     text = " ".join(str(text).split())
     if not text or len(text) > 600 or not complete_sentence(text):
         raise InvalidStatement("statement_incomplete")
-    claim = next(row for row in project["claims"] if row["id"] == issue["claimId"])
-    section = next(row for row in project["sections"] if row["id"] == issue["sectionId"])
     excerpt, gaps = check_statement(text, passage, profile)
     citation = {"source_id": passage["sourceId"], "passage_id": passage["id"], "title": passage.get("title") or "",
                 "locator": passage["locator"], "quote": excerpt}
@@ -202,7 +214,7 @@ def manual_correction(project, issue_id, claim_hash_value, text, passage, profil
     after = next(row for row in candidate["claims"] if row["id"] == claim["id"])
     if after["text"] != text:
         return {"status": "evidence_check_failed", "rules": ["revision_duplicates_text"], "citation": citation}
-    proposal = {"claim_id": claim["id"], "section": section["id"], "claim_hash": issue["claimHash"], "before": claim["text"],
+    proposal = {"claim_id": claim["id"], "section": section["id"], "claim_hash": claim_hash_value, "before": claim["text"],
                 "section_before": section["body"], "after": text,
                 "section_after": next(row for row in candidate["sections"] if row["id"] == section["id"])["body"],
                 "outcome": outcome, "key": None, "citations": [citation],
@@ -216,13 +228,15 @@ def manual_correction(project, issue_id, claim_hash_value, text, passage, profil
         return {"status": "ready", "preview": {key: entry[key] for key in
                 ("before", "after", "sectionBefore", "sectionAfter", "citations", "verification", "attribution", "evidenceRecheck")}}
     entry = apply_correction(project, proposal, run_id, profile, method="author_edit")
+    revised = next(row for row in project["claims"] if row["id"] == claim["id"])
+    revised["checkMethod"] = "deterministic_evidence_rules"  # the claim was not re-read by the semantic verifier
     return {"status": "applied", "audit": entry, "run_id": run_id}
 
 
-def record_check_failure(project, issue, text, result):
-    """Keep a failed author check in the audit; the issue stays open and the manuscript is unchanged."""
-    return audit(project, {"key": None, "status": "evidence_check_failed", "method": "author_edit", "sectionId": issue["sectionId"],
-                           "claimId": issue["claimId"], "before": issue["text"], "after": " ".join(str(text).split()),
+def record_check_failure(project, claim, text, result):
+    """Keep a failed author check in the audit; any issue stays open and the manuscript is unchanged."""
+    return audit(project, {"key": None, "status": "evidence_check_failed", "method": "author_edit", "sectionId": claim["sectionId"],
+                           "claimId": claim["id"], "before": claim["text"], "after": " ".join(str(text).split()),
                            "citations": [result["citation"]], "rules": result["rules"]})
 
 

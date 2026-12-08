@@ -10,7 +10,8 @@ from fastapi import HTTPException
 from app.config import get_settings
 from app.routers.orchestra import ManualCorrection, RunReview, correct_issue, review_correction
 from app.services.claim_correction import (InvalidStatement, StaleProposal, apply_correction, confirm_issue, keep_server_owned,
-                                           manual_correction, open_issues, record_check_failure, record_issues, scientific_gate)
+                                           correct_claim, manual_correction, open_issues, record_check_failure, record_issues,
+                                           scientific_gate)
 from test_originality_revision import PAPER, Harness, project
 
 WRONG = ("Prefix-Tuning achieves 98-99% of full fine-tuning performance with fewer than 5% of trainable parameters "
@@ -242,7 +243,7 @@ class ManualCorrectionTests(unittest.TestCase):
         self.assertEqual(result["status"], "evidence_check_failed")
         self.assertTrue(result["rules"])
         self.assertEqual(data, before)
-        entry = record_check_failure(data, issue, "LoRA retained 90%.", result)
+        entry = record_check_failure(data, data["claims"][0], "LoRA retained 90%.", result)
         self.assertEqual(entry["status"], "evidence_check_failed")
         self.assertEqual(scientific_gate(data)["open"], 1)  # still open; the failed check is only recorded
 
@@ -341,3 +342,31 @@ class StandaloneCheckTests(unittest.TestCase):
         again = asyncio.run(review_flagged_claims(test.state, "owner", "project", deepcopy(test.saved),
                                                   {"status": "no_unresolved_issues", "_id": "r2"}))
         self.assertEqual((again["recorded"], again["open"]), (0, 1))  # a clear similarity report does not close it
+
+
+class StatementCorrectionTests(unittest.TestCase):
+    def test_a_cited_statement_behind_a_similarity_match_can_be_reworded_with_its_evidence(self):
+        from app.routers.orchestra import correct_statement
+        test = harness()  # no scientific issue: the claim is only behind a similarity match
+        claim = test.saved["project"]["claims"][0]
+        app = SimpleNamespace(studio_repository=test.state.studio_repository, paper_repository=test.state.paper_repository,
+                              ingestion_service=None, originality_reports=None)
+        body = ManualCorrection(version=test.saved["version"], claim_hash="h-wrong", text=AUTHOR_TEXT, source_id="src",
+                                passage_id="paper:14:p15", apply=True)
+        with (
+            patch("app.routers.orchestra.check_origin"), patch("app.routers.orchestra.state", return_value=app),
+            patch("app.routers.orchestra.source_passages", return_value={"paper:14:p15": INDEXED}),
+        ):
+            result = asyncio.run(correct_statement("00000000-0000-0000-0000-000000000001", claim["id"], body,
+                                                   SimpleNamespace(), SimpleNamespace(id="owner")))
+        self.assertEqual(result["status"], "applied")
+        saved = test.saved["project"]
+        self.assertEqual(saved["sections"][0]["body"], AUTHOR_TEXT)
+        self.assertEqual((saved["claims"][0]["status"], saved["claims"][0]["checkMethod"]), ("Supported", "deterministic_evidence_rules"))
+        self.assertEqual(saved["corrections"][-1]["method"], "author_edit")
+
+    def test_author_written_statements_are_edited_in_the_editor_not_here(self):
+        data = deepcopy(harness().saved["project"])
+        data["claims"][0]["origin"] = "author"
+        with self.assertRaises(InvalidStatement):
+            correct_claim(data, "c1", "h-wrong", AUTHOR_TEXT, INDEXED)
