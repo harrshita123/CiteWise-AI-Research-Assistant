@@ -16,29 +16,43 @@ Measured with `backend/benchmarks/latex/measure_compile.py` inside a Colima VM l
 | `texlive/texlive:latest-medium` (current pin) | 3.2 GB | 919 MB | 0.46 s | 37 to 39 MB | 0.75 s, all succeeded |
 | `citewise-latex` from `deploy/latex/Dockerfile` | 1.8 GB | 466 MB | 0.40 s | 31 MB | 0.69 s, all succeeded |
 
-On a 1 vCPU VPS expect compile times several times longer (single-core speed and no parallelism); the 40-second
-timeout leaves a wide margin. Memory is not the constraint: one compile needs about 40 MB, and the container cap is
-384 MB. The Docker engine itself (dockerd and containerd) needs roughly 60 to 100 MB resident and the image disk space.
+The follow-up measurement used the same small ARM64 image
+(`sha256:9fc55389d95a1ff6a185aab00133bfbbd81dfbf6d3368c735a73f3dea05c11bb`) and manuscript fixture.
 
-## Recommendation for the 2 GB Vultr VPS
+| Template | Single-job runs | Median wall time | Largest single-job cgroup memory peak |
+| --- | ---: | ---: | ---: |
+| IEEE Conference | 3 of 3 passed | 0.49 s | 30.4 MiB |
+| Springer LNCS | 3 of 3 passed | 0.44 s | 30.3 MiB |
 
-1. Use the minimal image (`docker build -t citewise-latex:2026.12 deploy/latex`), push it to a registry the server can
-   pull from (or `docker save | ssh ... docker load`), and pin it by digest in `ORCHESTRA_LATEX_IMAGE`
-   (`registry/citewise-latex@sha256:...`; the application refuses unpinned images).
-2. Keep `ORCHESTRA_LATEX_CONCURRENCY=1` and `ORCHESTRA_LATEX_QUEUE=2`. With one Uvicorn worker, the embedding model
-   and an indexing job as the memory peak, one 384 MB sandbox at a time keeps the existing services safe.
-3. Check before installing (read-only, run by the owner on the server):
+These local measurements cover the container only. Measure the runtime overhead, available memory, swap activity,
+and application latency on an amd64 staging host with the production CPU and RAM profile before planning cutover.
 
-       nproc; free -m; swapon --show; df -h / ; docker --version || echo "no docker"; systemctl is-active citewise caddy
+## Staging acceptance procedure
 
-   Proceed if at least 2.5 GB of disk is free and swap is at least 1 GB. If Docker is not installed, installing it is a
-   change to production and needs approval.
-4. If the server cannot take Docker or the disk space, keep PDF compilation off on the VPS (the application reports PDF
-   export as unavailable and LaTeX source, BibTeX, DOCX and Markdown still work) and compile on a separate small worker
-   with the same image, or let authors compile the LaTeX source archive themselves. No new infrastructure is needed for
-   the source-archive route.
+1. Use isolated test data and a 1 vCPU, 2 GB amd64 staging host. Record available RAM, free disk, swap activity,
+   and idle service memory. The last production snapshot showed 737 MB available RAM, 38 GB free disk, 5.3 GB swap,
+   and no Docker installation. Treat it as a point-in-time snapshot.
+2. Build the small image for amd64 from `deploy/latex/Dockerfile` in a build environment. Test the exact
+   image and publish it to an approved registry. Pull by digest into the dedicated compiler runtime.
+   Set `ORCHESTRA_LATEX_IMAGE` to that verified `name@sha256:…` reference.
+3. Run the compiler under its own non-login service identity with a private rootless runtime. Restrict the
+   application to a compilation interface that accepts a job bundle and returns bounded PDF and log
+   artifacts. Keep the runtime socket and container CLI inaccessible to the application account. The current
+   inline adapter invokes Docker directly, so a restricted adapter or equivalent runtime authorization must be
+   implemented and verified before enabling compilation on a shared host.
+4. Use one serving process for the in-process compile queue, with `ORCHESTRA_LATEX_CONCURRENCY=1` and
+   `ORCHESTRA_LATEX_QUEUE=2`. Use a private scratch directory. Confirm that the fourth concurrent request
+   receives HTTP 429 and `Retry-After`, the 40-second timeout releases a slot and removes the container,
+   and the compiler receives only job-specific mounts. Confirm the application cannot access the runtime socket.
+5. Run `PYTHONPATH=.:tests python -m unittest test_publication_formatting.RealCompilationTests -v` from
+   `backend` with the verified image. Test both preview and PDF download with an authenticated fixture owner.
+   Confirm another account cannot fetch those files. Check resolved citations, figures, layout, temporary-file
+   cleanup, and stable backend health while a normal indexing job is active.
+6. Before an approved rollout, preserve the release config and previous artifacts. Clearing
+   `ORCHESTRA_LATEX_IMAGE` disables compilation and leaves LaTeX source, BibTeX, DOCX, and Markdown exports
+   available. Verify that rollback in staging.
 
-Nothing here has been installed on the production server.
+Production compilation remains disabled pending an approved integration and staging acceptance.
 
 ## Manual release source and rollback
 
@@ -53,6 +67,5 @@ rollback checkpoint. Change just the release-source marker to the college reposi
 Restore the backed-up marker and release configuration if the cutover fails. Switching the source marker does not
 require a deployment or a server-side GitHub credential by itself.
 
-Before enabling compilation on Vultr, validate either a rootless compiler runtime or a restricted compilation
-service through the actual application account. Avoid giving it a rootful Docker socket. Confirm the pinned image,
-network isolation, memory and timeout caps, queue behavior, authorization, and destination storage in staging.
+Before enabling compilation on Vultr, validate the restricted compilation path through the actual
+application account and repeat the staging acceptance procedure with the approved release artifacts.

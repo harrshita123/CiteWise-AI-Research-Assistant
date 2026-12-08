@@ -237,3 +237,22 @@ The first candidate reached the originality comparison but did not improve the m
 second proposal was incomplete. Both original passages, their claim mappings, and the rest of each manuscript stayed
 unchanged. No paid inference was used. These checks demonstrate safe rejection. Improvement on representative
 evidence-dense passages remains a release gate.
+
+### Focused revision follow-up
+
+The follow-up reused the same frozen manuscripts and comparison corpora. Each request targeted one verified
+claim and supplied the matched wording and approved evidence. Restructuring a sentence still requires the
+existing evidence, claim preservation, and originality checks to pass before saving.
+
+| Public-paper fixture | Saved similarity | Saved open issues | Accepted / rejected | Local calls | Time | Candidate outcome |
+| --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| Parameter-efficient adaptation | 13.2% → 13.2% | 35 → 35 | 0 / 1 | 2 | 28.4 s | The replacement failed full evidence verification. |
+| Independent urban heat literature review | 27.6% → 27.6% | 46 → 46 | 0 / 1 | 2 | 29.8 s | The replacement preserved its claim, then increased open or high-severity issues. |
+
+The saved claims and citations were preserved in both manuscripts. The second replay progressed further than
+the previous incomplete proposal. Two replays provide evidence about these passages and leave automatic
+originality improvement unvalidated for release.
+
+The historical backend count came from unittest collection. The rerun at `14ffc98` collected 935 tests,
+including 49 skipped, for 886 passing. The prior draft head at `e6e0359` collected 937 with the same 49
+skips, for 888 passing. This follow-up collected 940, with 891 passing and 49 skipped.
