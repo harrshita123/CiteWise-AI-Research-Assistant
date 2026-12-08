@@ -1627,7 +1627,7 @@ async def revise_originality_passage(app, job, step, project, agents, store):
             "unsupported_information": (True if reason == "evidence_not_fully_supported" else
                                         False if accepted or stage in {"preservation", "originality"} else None),
         }
-        event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason, diagnostics=diagnostics, **details)
+        event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason, diagnostics=diagnostics)
         return {"kind": "originality_passage", "accepted": accepted, "reason": reason, "attempt": attempt,
                 "target": (target or {}).get("digest"), "diagnostics": diagnostics,
                 "evidence_checks": coverage, **details}
@@ -1650,10 +1650,13 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     profiles = source_profiles(project)
     prepared, coverage = await run_in_threadpool(prepare_revision_evidence, app.state.ingestion_service, job["owner"],
                                                   job["snapshot"], papers, original, profiles)
-    event("ORIGINALITY_EVIDENCE_PREFLIGHT", **event_fields, evidence_checks=coverage)
+    event("ORIGINALITY_EVIDENCE_PREFLIGHT", **event_fields, evidence_checks=[
+        {key: value for key, value in row.items() if key not in {"claim_text", "review_passages"}} for row in coverage
+    ])
     if len(prepared) != len(original):
         rules = [{"claim_id": row["claim_id"], "rule_id": rule} for row in coverage for rule in row["rules"]]
-        return decision("claim_evidence_incomplete", stage="evidence_preflight", rules=rules, evidence_checks=coverage)
+        return decision("claim_evidence_incomplete", stage="evidence_preflight", rules=rules,
+                        author_action="scientific_claim_review")
     windows = [passage for row in prepared for passage in claim_passages(row)]
     if len({row["id"] for row in windows}) > 10:
         return decision("insufficient_bounded_evidence", stage="evidence_preflight", evidence_checks=coverage)

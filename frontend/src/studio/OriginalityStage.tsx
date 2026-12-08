@@ -266,8 +266,18 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
           {Boolean(passage.diagnostics?.rules.length) && <small>
             {passage.diagnostics?.stage.replaceAll("_", " ")} · {passage.diagnostics?.rules.map(rule => rule.rule_id.replaceAll("_", " ")).join(", ")}
           </small>}
+          {passage.author_action === "scientific_claim_review" && <>
+            <p>Check the scientific claim against approved sources before revising for originality. After editing, verify the revised claim and run the similarity check again.</p>
+            <button type="button" className="studio-button secondary" onClick={() => onWrite(passage.section)}>Review claim in Write</button>
+          </>}
           {passage.evidence_checks?.map(check => <div key={check.claim_id}>
             <small>{check.rules.length ? "Evidence requires author review" : check.retrieval === "indexed_bundle" ? "Evidence recovered across indexed passages" : "Evidence preflight passed"}</small>
+            {check.claim_text && <blockquote>{check.claim_text}</blockquote>}
+            {check.review_passages?.map(item => <blockquote key={item.quote}>
+              {item.quote}
+              <small>{project.candidates.find(source => source.id === item.source_id)?.title ?? "Approved source"} · location {item.locator}</small>
+            </blockquote>)}
+            {check.experiment_locations?.length ? <small>Indexed experiment locations {check.experiment_locations.join(", ")}</small> : null}
             {check.components?.map(component => <small key={component.component}>
               {component.component.replaceAll("_", " ")} · {component.status}
               {component.passages.map(item => item.locator ? ` · location ${item.locator}` : "").join("")}

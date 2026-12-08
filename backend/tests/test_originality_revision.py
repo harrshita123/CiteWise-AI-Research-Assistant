@@ -234,6 +234,13 @@ class RevisionLoopTests(unittest.TestCase):
         self.assertTrue(harness.reports.rows)
         self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED)
 
+    def test_same_table_cannot_lend_a_percentage_from_another_condition(self):
+        passage = "Mean accuracy results were as follows: incongruent = 94.8%, audio-only = 96.9%."
+        self.assertIn("conflicting_condition_value",
+                      evidence_gaps("Mean accuracy for the incongruent condition was 96.9%.", passage))
+        self.assertNotIn("conflicting_condition_value",
+                         evidence_gaps("Mean accuracy for the incongruent condition was 94.8%.", passage))
+
     def test_missing_method_after_lookup_records_a_gap_without_dispatch(self):
         harness = Harness(project(METHOD_CLAIM))
         harness.saved["project"]["claims"][0].update(passage=MISSING_METHOD, passageId="paper:4:old")
@@ -247,6 +254,10 @@ class RevisionLoopTests(unittest.TestCase):
             data = harness.run(harness.job([stage])).args[1]["data"]
         self.assertEqual(data["diagnostics"]["stage"], "evidence_preflight")
         self.assertIn({"claim_id": "c1", "rule_id": "missing_method_or_named_term"}, data["diagnostics"]["rules"])
+        self.assertEqual(data["author_action"], "scientific_claim_review")
+        check, = data["evidence_checks"]
+        self.assertEqual(check["claim_text"], METHOD_CLAIM)
+        self.assertEqual(check["review_passages"][0]["quote"], MISSING_METHOD)
         dispatch.assert_not_awaited()
         self.assertEqual(harness.saved["project"]["sections"][0]["body"], METHOD_CLAIM)
 

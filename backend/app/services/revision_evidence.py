@@ -9,14 +9,31 @@ from .manuscript_engine import claim_passages
 from .orchestra_agents import _numbered_extracts
 from .orchestra_materials import build_context, version
 from .originality import sentences
+from .pdf_processing import EXPERIMENT_HEADING
 from .revision_gate import numbers, terms
 
 
 PASSAGE_CHARS = 850  # The Studio writer and verifier must see the exact window checked here.
-_EXPERIMENT = re.compile(r"\b(?i:experiment|study|trial|cohort)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b")
+_EXPERIMENT = re.compile(rf"\b(?:{EXPERIMENT_HEADING.pattern})\b")
 _CONDITION = re.compile(
     r"\b(?:under|during|using|trained on|evaluated on|tested on|measured in)\s+([^,.();]{3,90})", re.I
 )
+
+_REPORTED_PERCENT = re.compile(r"(?<![\w-])([A-Za-z][A-Za-z-]*)\s*=\s*(\d+(?:\.\d+)?)\s*%")
+_PERCENT = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*%")
+
+
+def _mispaired_percentage(statement, excerpt):
+    """Reject an explicit competing condition/value pair in a single-percentage claim."""
+    stated = _PERCENT.findall(statement)
+    if len(stated) != 1:
+        return False
+    conditions = {}
+    for label, value in _REPORTED_PERCENT.findall(excerpt):
+        conditions.setdefault(label.casefold(), set()).add(value)
+    mentioned = [values for label, values in conditions.items()
+                 if re.search(rf"(?<![\w-]){re.escape(label)}(?![\w-])", statement, re.I)]
+    return len(mentioned) == 1 and mentioned[0] != {stated[0]}
 
 
 def _normal(text):
@@ -30,6 +47,8 @@ def evidence_gaps(claim, excerpt, profile=("", "")):
     gaps = set()
     if not numbers(statement) <= numbers(excerpt):
         gaps.add("missing_numerical_value_or_unit")
+    if _mispaired_percentage(statement, excerpt):
+        gaps.add("conflicting_condition_value")
     if not _units(statement) <= _units(excerpt):
         gaps.add("missing_measurement_unit")
     excerpt_words = re.sub(r"[^\w]+", " ", excerpt.casefold())
@@ -64,6 +83,13 @@ def _anchors(text):
     return {" ".join(match.group().casefold().split()) for match in _EXPERIMENT.finditer(text)}
 
 
+def _experiment_matches(row, excerpt, anchor):
+    # Metadata can disqualify a window, but only original text can establish
+    # the scope of an assertion in the verification pass.
+    tagged = _anchors(row.get("experiment") or "")
+    return (not tagged or tagged == {anchor}) and _anchors(excerpt) == {anchor}
+
+
 def linked_bundle(claim, passages, profile=("", "")):
     """Map separate assertions to passages sharing one explicit experiment identifier."""
     parts = [part for part, _ in assertion_parts(claim)]
@@ -71,7 +97,7 @@ def linked_bundle(claim, passages, profile=("", "")):
     if len(parts) < 2 or len(anchor_set) != 1:
         return [], [], []
     anchor = next(iter(anchor_set))
-    eligible = [(row, excerpt) for row, excerpt in passages if _anchors(excerpt) == {anchor}]
+    eligible = [(row, excerpt) for row, excerpt in passages if _experiment_matches(row, excerpt, anchor)]
     if not eligible or len({row["sourceId"] for row, _ in eligible}) != 1:
         return [], [], []
     # Conflicting evidence on the same numeric assertion in the same experiment.
@@ -111,7 +137,7 @@ def linked_bundle(claim, passages, profile=("", "")):
 def _chunk_passage(chunk, paper_id, source_id):
     return {"id": f"{paper_id}:{chunk.chunk_index}:{chunk.content_hash}", "text": chunk.text,
             "sourceId": source_id, "locator": str(chunk.page_number if chunk.page_number > 0 else chunk.section),
-            "sourceFormat": "pdf" if chunk.page_number > 0 else "xml"}
+            "sourceFormat": "pdf" if chunk.page_number > 0 else "xml", "experiment": getattr(chunk, "experiment", None)}
 
 
 def _indexed_passages(ingestion, owner, snapshot, paper_id, paper, claim, stored):
@@ -146,16 +172,21 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
         checks.append(result)
         if not stored or paper_id not in papers:
             result["rules"] = ["source_attribution_unresolved"]
+            result["claim_text"] = claim["text"]
             continue
         profile = profiles.get(source_id, ("", ""))
         candidates = ((row, row["text"][:PASSAGE_CHARS]) for row in stored)
         row, excerpt, gaps = _best_window(claim["text"], profile, candidates)
-        bundle = []
+        bundle, indexed = [], []
         if gaps:
             result["stored_rules"] = gaps
-            indexed = _indexed_passages(ingestion, owner, snapshot, paper_id, papers[paper_id], claim, stored)
-            alternatives = ((candidate, window) for candidate in indexed for window in dict.fromkeys(_windows(candidate["text"])))
-            alternative, alternative_text, alternative_gaps = _best_window(claim["text"], profile, alternatives)
+            def alternatives():
+                for candidate in _indexed_passages(ingestion, owner, snapshot, paper_id, papers[paper_id], claim, stored):
+                    indexed.append(candidate)
+                    for window in dict.fromkeys(_windows(candidate["text"])):
+                        yield candidate, window
+
+            alternative, alternative_text, alternative_gaps = _best_window(claim["text"], profile, alternatives())
             if alternative and len(alternative_gaps) <= len(gaps):
                 row, excerpt, gaps = alternative, alternative_text, alternative_gaps
                 result["retrieval"] = "indexed"
@@ -167,8 +198,14 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
                     if chunk.page_number > 0 or chunk.section:
                         passage = _chunk_passage(chunk, paper_id, source_id)
                         linked[passage["id"]] = passage
-            windows = [(candidate, window) for candidate in linked.values() for window in dict.fromkeys(_windows(candidate["text"]))
-                       if _anchors(window) == _anchors(claim["text"])]
+            anchor = next(iter(_anchors(claim["text"])))
+            windows = [(candidate, window) for candidate in linked.values()
+                       for window in dict.fromkeys(_windows(candidate["text"]))
+                       if _experiment_matches(candidate, window, anchor)]
+            context_locations = {(item["sourceId"], item["locator"]) for item in linked.values()
+                                 if _anchors(item.get("experiment") or "") == {anchor}}
+            if context_locations:
+                result["experiment_locations"] = sorted(location for _, location in context_locations)
             bundle, components, conflicts = linked_bundle(claim["text"], windows, profile)
             result.update(components=components, conflicts=conflicts)
             if bundle:
@@ -177,7 +214,10 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
             elif conflicts:
                 gaps = ["conflicting_experiment_evidence"]
         result["rules"] = gaps
-        if not gaps:
+        if gaps:
+            result["claim_text"] = claim["text"]
+            result["review_passages"] = review_passages(claim["text"], [*stored, *indexed])
+        else:
             paper = papers[paper_id]
             metadata = paper.get("publication_identity") or {}
             scoped = [{**item, "version": version(paper), "identity": metadata.get("status"),
@@ -197,3 +237,19 @@ def _best_window(claim, profile, candidates):
         if not best[0] or len(gaps) < len(best[2]):
             best = row, excerpt, gaps
     return best
+
+
+def review_passages(claim, passages):
+    """Offer bounded, exact evidence for author review without endorsing a new assertion."""
+    expected = numbers(strip_author_year(claim))
+    candidates = {}
+    for row in passages:
+        for _, quote in _numbered_extracts([{"id": "source", "text": row["text"]}], PASSAGE_CHARS).values():
+            if not has_proposition_overlap(claim, [quote]):
+                continue
+            shared = len(expected & numbers(quote))
+            rank = (shared, len(_proposition_terms(claim) & _proposition_terms(quote)))
+            candidates.setdefault(quote, (rank, row))
+    selected = sorted(candidates, key=lambda quote: candidates[quote][0], reverse=True)[:2]
+    return [{"passage_id": candidates[quote][1]["id"], "source_id": candidates[quote][1]["sourceId"],
+             "locator": candidates[quote][1]["locator"], "quote": quote} for quote in selected]

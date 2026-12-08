@@ -113,11 +113,12 @@ export const GATE_CHECKS: Record<string, string> = {
 export type GateResult = { section: string; accepted: boolean; failed: string[];
   checks: Record<string, { passed: boolean; [key: string]: number | boolean }> };
 type EvidenceLocation = { passage_id: string; source_id: string; locator: string };
-type EvidenceCheck = { claim_id: string; retrieval: string; rules: string[]; passages?: EvidenceLocation[];
+type EvidenceCheck = { claim_text?: string; review_passages?: (EvidenceLocation & { quote: string })[];
+  experiment_locations?: string[]; claim_id: string; retrieval: string; rules: string[]; passages?: EvidenceLocation[];
   components?: { component: string; status: string; rules: string[]; passages: EvidenceLocation[] }[];
   conflicts?: { component: string; passage_id: string; locator: string }[] };
 export type PassageResult = { section: string; target: string; accepted: boolean; reason: string;
-  attribution_issues_resolved?: number; evidence_checks?: EvidenceCheck[];
+  author_action?: "scientific_claim_review"; attribution_issues_resolved?: number; evidence_checks?: EvidenceCheck[];
   diagnostics?: { stage: string; rules: { claim_id?: string; rule_id: string }[] } };
 export type AttemptSummary = { passages: PassageResult[]; attempt: number; status: string; adjusted: number | null; words: number | null; openIssues: number;
   gate: GateResult[]; restored: { section: string; failed: string[]; lost?: Record<string, string[]> }[]; stopped?: string | null };
