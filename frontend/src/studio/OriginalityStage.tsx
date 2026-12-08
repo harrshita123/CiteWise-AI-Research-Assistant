@@ -151,7 +151,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
     {!active && run && run.status === "failed" && <p className="studio-note" role="status">The last revision stopped ({(run.reason ?? "unknown reason").replaceAll("_", " ")}). Completed sections and every earlier version were kept.</p>}
     {report?.outdated && <p className="studio-note" role="status">The manuscript changed after this report. Check again to update it.</p>}
     {state?.needsAuthor?.length ? <p className="studio-note" role="status">
-      {state.needsAuthor.length === 1 ? "One section contains" : `${state.needsAuthor.length} sections contain`} text you wrote, so CiteWise did not rewrite {state.needsAuthor.length === 1 ? "it" : "them"} automatically:{" "}
+      Review these sections. CiteWise could not safely revise their remaining matches automatically.{" "}
       {state.needsAuthor.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")}.</p> : null}
     {state?.restored?.length ? <p className="studio-note" role="status">
       The rewrite of {state.restored.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")} lost
@@ -164,6 +164,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
           Find sources for {project.sections.find(row => row.id === sectionId)?.title ?? "this section"}</button>)}</div>
     </div>}
     {state?.stopped === "revision_limit" && <p className="studio-note" role="status">Automatic revision reached its limit of {maxAttempts} attempts. Review the remaining matches below.</p>}
+    {state?.stopped === "no_safe_passages" && <p className="studio-note" role="status">No untried passage qualified for automatic revision. The remaining matches need your review.</p>}
     {state?.stopped === "revision_budget" && <p className="studio-note" role="status">Another automatic revision would exceed this project's model budget. Review the remaining matches below.</p>}
 
     <dl className="studio-originality-summary">
@@ -253,7 +254,13 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
           {project.sections.find(item => item.id === gate.section)?.title ?? "Section"}: {gate.accepted ? "rewrite kept every checked finding"
             : `rewrite rolled back (lost ${gate.failed.map(name => GATE_CHECKS[name] ?? name).join(", ")})`}
         </li>)}</ul>}
-        {row.stopped && <small>Stopped: {row.stopped === "revision_limit" ? "attempt limit reached" : row.stopped === "revision_budget" ? "model budget" : "author text"}</small>}
+        {row.passages.length > 0 && <ul>{row.passages.map(passage => <li key={passage.target}
+          className={passage.accepted ? "is-accepted" : "is-rejected"}>
+          {project.sections.find(item => item.id === passage.section)?.title ?? "Section"}: {passage.accepted
+            ? "verified revision applied"
+            : `original passage kept (${passage.reason.replaceAll("_", " ")})`}
+        </li>)}</ul>}
+        {row.stopped && <small>Stopped: {row.stopped === "revision_limit" ? "attempt limit reached" : row.stopped === "revision_budget" ? "model budget" : row.stopped === "no_safe_passages" ? "remaining passages need review" : "author text"}</small>}
       </li>)}</ol>
       {run && <p className="studio-muted">{run.dispatches} model calls for this run{run.created && run.updated ? ` · ${Math.max(1, Math.round((Date.parse(run.updated) - Date.parse(run.created)) / 60000))} min` : ""}.</p>}
     </section>}

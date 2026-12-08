@@ -78,7 +78,7 @@ export function originalityStageLabel(role: string | undefined, attempt: number 
   if (role === "originality_literature") return "Returning to literature review";
   if (role === "originality_outline") return "Reassessing the outline";
   if (role === "publication_format") return "Applying the publication template";
-  if (action === "originality") return "Regenerating affected sections";
+  if (action === "originality") return "Revising a matched passage";
   return "";
 }
 
@@ -111,14 +111,15 @@ export const GATE_CHECKS: Record<string, string> = {
 
 export type GateResult = { section: string; accepted: boolean; failed: string[];
   checks: Record<string, { passed: boolean; [key: string]: number | boolean }> };
-export type AttemptSummary = { attempt: number; status: string; adjusted: number | null; words: number | null; openIssues: number;
+export type PassageResult = { section: string; target: string; accepted: boolean; reason: string };
+export type AttemptSummary = { passages: PassageResult[]; attempt: number; status: string; adjusted: number | null; words: number | null; openIssues: number;
   gate: GateResult[]; restored: { section: string; failed: string[]; lost?: Record<string, string[]> }[]; stopped?: string | null };
 
 /** One row per originality check of a run, from the run's own stage artifacts. */
 export function attemptTimeline(artifacts: { role: string; data: Record<string, unknown> }[] | undefined): AttemptSummary[] {
   return (artifacts ?? []).filter(row => row.role === "originality_check" && row.data?.kind === "originality").map(row => {
     const data = row.data as Record<string, unknown>;
-    return { attempt: Number(data.attempt ?? 0), status: String(data.status ?? ""), adjusted: (data.adjusted_similarity as number | null) ?? null,
+    return { passages: (data.passage_results as PassageResult[] | undefined) ?? [], attempt: Number(data.attempt ?? 0), status: String(data.status ?? ""), adjusted: (data.adjusted_similarity as number | null) ?? null,
       words: (data.eligible_words as number | null) ?? null, openIssues: Number(data.open_issues ?? 0),
       gate: (data.quality_gate as GateResult[] | undefined) ?? [], restored: (data.restored as AttemptSummary["restored"] | undefined) ?? [],
       stopped: (data.stopped as string | null | undefined) ?? null };

@@ -35,7 +35,7 @@ test("progress labels come from the run's real stage", () => {
   assert.equal(originalityStageLabel("originality_check", 0), "Checking manuscript originality");
   assert.equal(originalityStageLabel("originality_check", 2), "Rechecking revised manuscript (revision 2)");
   assert.equal(originalityStageLabel("originality_literature", 1), "Returning to literature review");
-  assert.equal(originalityStageLabel("section", 1, "originality"), "Regenerating affected sections");
+  assert.equal(originalityStageLabel("section", 1, "originality"), "Revising a matched passage");
   assert.equal(originalityStageLabel("section", null, null), "");
 });
 

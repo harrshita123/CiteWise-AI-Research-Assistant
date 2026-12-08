@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "./model";
-import { orchestraExport, UnverifiedReferencesError } from "./orchestraApi";
+import { orchestraExport, orchestraRuns, UnverifiedReferencesError, type OrchestraRun } from "./orchestraApi";
 import { formatManuscript, formattedPdfUrl, latestFormatting, publicationTemplates } from "./originalityApi";
 import { authorProblems, emptyAuthor, type Author, type FormattingArtifact, type TemplateProfile } from "./originality";
 
@@ -21,20 +21,29 @@ function download(blob: Blob, name: string) {
 export default function FormatStage({ project, update, accountReady, syncProject, onReview }: Props) {
   const [templates, setTemplates] = useState<TemplateProfile[]>([]);
   const [pdfPreview, setPdfPreview] = useState(false);
+  const [figures, setFigures] = useState<OrchestraRun[]>([]);
   const [template, setTemplate] = useState(project.publication?.template && PREVIEWABLE.includes(project.publication.template)
     ? project.publication.template : "ieee_conference");
   const [artifact, setArtifact] = useState<FormattingArtifact | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [final, setFinal] = useState(false);
+  const editVersion = useRef(0);
   const latest = useRef(project);
   latest.current = project;
   const { id } = project;
   const publication = project.publication ?? {};
   const authors: Author[] = publication.authors?.length ? publication.authors : [];
   const profile = templates.find(row => row.id === template);
+  const wide = publication.full_width_figures ?? [];
 
-  const setPublication = (patch: Partial<NonNullable<Project["publication"]>>) => update({ publication: { ...publication, ...patch } });
+  const setPublication = (patch: Partial<NonNullable<Project["publication"]>>) => {
+    update({ publication: { ...publication, ...patch } });
+    if (Object.keys(patch).some(key => key !== "template")) {
+      editVersion.current++;
+      setArtifact(current => current ? { ...current, outdated: true } : null);
+    }
+  };
   const setAuthor = (index: number, patch: Partial<Author>) =>
     setPublication({ authors: authors.map((row, position) => position === index ? { ...row, ...patch } : row) });
 
@@ -42,8 +51,10 @@ export default function FormatStage({ project, update, accountReady, syncProject
     setBusy("format");
     setError("");
     try {
+      const renderedVersion = editVersion.current;
       const version = await syncProject(latest.current);
-      setArtifact(await formatManuscript(id, { version, template: chosen, final: asFinal, allow_unverified_draft: !asFinal }));
+      const result = await formatManuscript(id, { version, template: chosen, final: asFinal, allow_unverified_draft: !asFinal });
+      setArtifact(renderedVersion === editVersion.current ? result : { ...result, outdated: true });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The manuscript could not be formatted.");
     } finally { setBusy(""); }
@@ -54,6 +65,17 @@ export default function FormatStage({ project, update, accountReady, syncProject
     void publicationTemplates().then(result => { setTemplates(result.templates); setPdfPreview(result.pdf_preview); })
       .catch(failure => setError(failure instanceof Error ? failure.message : "Templates are unavailable."));
   }, [accountReady]);
+
+  useEffect(() => {
+    if (!accountReady) return;
+    const controller = new AbortController();
+    void orchestraRuns(id, controller.signal).then(runs => {
+      if (!controller.signal.aborted) setFigures(runs.filter(run => run.task === "figure" && run.decision === "accepted"));
+    }).catch(() => {
+      if (!controller.signal.aborted) setFigures([]);
+    });
+    return () => controller.abort();
+  }, [accountReady, id]);
 
   // Switching templates shows that template's stored document; a missing or outdated one is formatted again
   // (deterministic typesetting only, never a model call).
@@ -109,6 +131,21 @@ export default function FormatStage({ project, update, accountReady, syncProject
           </label>)}
           <small className="studio-muted">General Article, CVPR and ICLR remain available in Review &amp; Export.</small>
         </fieldset>
+        {template === "ieee_conference" && figures.length > 0 && <fieldset className="studio-format-templates">
+          <legend>Accepted figure width</legend>
+          {figures.map((figure, index) => <label key={figure.id}>
+            Figure {index + 1}
+            <select aria-label={`Figure ${index + 1} width`} value={wide.includes(figure.id) ? "full" : "column"}
+              disabled={Boolean(busy)} onChange={event => {
+                const next = wide.filter(id => id !== figure.id);
+                if (event.target.value === "full") next.push(figure.id);
+                setPublication({ full_width_figures: next });
+              }}>
+              <option value="column">Single column</option>
+              <option value="full">Full page width</option>
+            </select>
+          </label>)}
+        </fieldset>}
         {profile && <details className="studio-advanced"><summary>About this template</summary>
           <dl className="studio-format-facts">
             <div><dt>Publisher</dt><dd>{profile.publisher}</dd></div><div><dt>Type</dt><dd>{profile.publication_type}</dd></div>
