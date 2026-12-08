@@ -53,6 +53,8 @@ if ! as_compiler dockerd-rootless-setuptool.sh install --force; then
     exit 1
 fi
 as_compiler systemctl --user is-active docker.service
+measure() { sudo python3 ../deploy/latex/ci-measure-resources.py "$@"; }
+measure snapshot daemon_started "$uid"
 as_compiler docker --host "unix://$runtime/docker.sock" info \
     --format '{{json .SecurityOptions}}|{{.CgroupVersion}}|{{.CgroupDriver}}|{{.MemoryLimit}}|{{.SwapLimit}}|{{.CPUCfsQuota}}|{{.PidsLimit}}'
 sudo cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
@@ -81,6 +83,7 @@ sudo nsenter --target "$child" --net curl --fail --silent --show-error --retry 5
 time as_compiler timeout 90s docker --host "unix://$runtime/docker.sock" pull "$image"
 as_compiler docker --host "unix://$runtime/docker.sock" image inspect "$image" --format '{{.Os}}/{{.Architecture}}' |
     grep -Fx linux/amd64
+measure snapshot image_pulled "$uid"
 stop_bridge
 trap - EXIT
 
@@ -103,6 +106,7 @@ sudo install -d -m 0755 "$stage/app/services"
 sudo install -m 0644 app/__init__.py "$stage/app/"
 sudo install -m 0644 app/services/{__init__,orchestra_compiler,latex_worker,writing_errors,compile_queue}.py "$stage/app/services/"
 sudo cp -r "$FIXTURES" "$stage/fixtures"
+sudo install -m 0644 ../deploy/latex/ci-compile-rounds.py "$stage/"
 sudo install -d -m 0700 -o nobody -g nogroup "$stage/output"
 sed "s/SocketGroup=citewise/SocketGroup=nogroup/" ../deploy/latex/citewise-latex.socket |
     sudo tee /run/systemd/system/citewise-latex.socket >/dev/null
@@ -223,3 +227,51 @@ PY
 sudo test -z "$(sudo find /var/lib/citewise-latex -mindepth 1 -maxdepth 1 -name 'citewise-latex-*' -print -quit)"
 sudo systemctl show citewise-latex.service "user@$uid.service" -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec
 free -m
+
+# Resource measurements with the image already present. Page cache is dropped first so that
+# reclaimable file cache from the image pull is reported apart from anonymous memory.
+compile_rounds() {
+    sudo -u nobody env PYTHONPATH="$stage" /usr/bin/python3 "$stage/ci-compile-rounds.py" "$stage" "$image" "$@"
+}
+sampled() {
+    local label=$1 out stop
+    shift
+    out=$(mktemp "$RUNNER_TEMP/citewise-sample.XXXXXX")
+    stop="$out.stop"
+    sudo python3 ../deploy/latex/ci-measure-resources.py sample "$uid" "$out" "$stop" &
+    local sampler=$!
+    local status=0
+    "$@" || status=$?
+    sudo touch "$stop"
+    wait "$sampler"
+    printf '{"phase":"%s","exit_status":%s,"sample":%s}\n' "$label" "$status" "$(cat "$out")"
+    return "$status"
+}
+drop_caches() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; }
+drop_caches
+measure snapshot steady_idle_after_cache_drop "$uid"
+sampled first_compiles_after_cache_drop compile_rounds 1 cold_cache
+sampled steady_state_compiles compile_rounds 3 warm
+measure snapshot steady_state_end "$uid"
+
+# A constrained repeat comparable to a 1 vCPU host with about 737 MiB available: the rootless
+# daemon and its containers share 512 MiB without swap, and everything is pinned to one CPU.
+sudo systemctl set-property --runtime "user@$uid.service" MemoryMax=512M MemorySwapMax=0 AllowedCPUs=0
+sudo systemctl set-property --runtime citewise-latex.service AllowedCPUs=0
+drop_caches
+measure snapshot constrained_start "$uid"
+load_dir=$(mktemp -d "$RUNNER_TEMP/citewise-index-load.XXXXXX")
+PYTHONPATH="$PWD" taskset -c 0 python ../deploy/latex/ci-index-load.py "$load_dir" &
+load_pid=$!
+trap 'stop_load; sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
+for delay in {1..20}; do
+    if test -f "$load_dir/ready"; then break; fi
+    sleep 1
+done
+test -f "$load_dir/ready"
+# A failure here is a capacity finding for the constrained host, reported rather than hidden.
+sampled constrained_compiles_with_indexing compile_rounds 2 constrained || echo "Constrained compiles failed"
+stop_load
+trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
+measure snapshot constrained_end "$uid"
+echo "Constrained out-of-memory kills: $(sudo awk '$1 == "oom_kill" {print $2}' "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/memory.events")"
