@@ -5,10 +5,11 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "$(uname -m)" = x86_64
-image=${1/localhost:5000/10.0.2.2:5000}
+image=$1
+[[ "$image" =~ ^localhost:5000/citewise-latex@sha256:[0-9a-f]{64}$ ]]
 stage=/run/citewise-latex-ci
 compiler=citewise-latex-ci
-backend=$PWD
+
 
 if ! command -v dockerd-rootless-setuptool.sh >/dev/null || ! command -v newuidmap >/dev/null ||
     ! command -v slirp4netns >/dev/null; then
@@ -19,6 +20,9 @@ if ! command -v dockerd-rootless-setuptool.sh >/dev/null || ! command -v newuidm
         sudo tee /etc/apt/sources.list.d/citewise-docker.list >/dev/null
     sudo apt-get update -qq
     sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras uidmap dbus-user-session slirp4netns
+fi
+if ! command -v socat >/dev/null; then
+    sudo apt-get install -y --no-install-recommends socat
 fi
 sudo useradd --create-home --user-group --shell /bin/bash "$compiler"
 uid=$(id -u "$compiler")
@@ -36,13 +40,13 @@ trap 'sudo journalctl -u "user@$uid.service" -n 20 --no-pager' ERR
 sudo systemctl start "user@$uid.service"
 as_compiler systemctl --user show-environment >/dev/null
 as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d" "/home/$compiler/.config/docker"
-# The daemon can reach the existing loopback-only CI registry through slirp4netns.
+# The temporary bridge exposes only the CI registry inside the daemon namespace.
 # Compile containers still use --network=none through the production worker.
-printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false XDG_RUNTIME_DIR=%s XDG_CONFIG_HOME=/home/%s/.config XDG_DATA_HOME=/home/%s/.local/share\n' \
+printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=true XDG_RUNTIME_DIR=%s XDG_CONFIG_HOME=/home/%s/.config XDG_DATA_HOME=/home/%s/.local/share\n' \
     "$runtime" "$compiler" "$compiler" |
     as_compiler tee "/home/$compiler/.config/systemd/user/docker.service.d/registry.conf" >/dev/null
 # This daemon only pulls from the local registry and runs containers with no network.
-printf '{"bridge":"none","iptables":false,"ip6tables":false,"insecure-registries":["10.0.2.2:5000"]}\n' |
+printf '{"bridge":"none","iptables":false,"ip6tables":false}\n' |
     as_compiler tee "/home/$compiler/.config/docker/daemon.json" >/dev/null
 if ! as_compiler dockerd-rootless-setuptool.sh install --force; then
     sudo journalctl "_UID=$uid" _SYSTEMD_USER_UNIT=docker.service -n 25 --no-pager
@@ -50,7 +54,28 @@ if ! as_compiler dockerd-rootless-setuptool.sh install --force; then
 fi
 as_compiler systemctl --user is-active docker.service
 docker start citewise-ci-registry >/dev/null
-as_compiler docker --host "unix://$runtime/docker.sock" pull "$image"
+curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 3 http://127.0.0.1:5000/v2/ >/dev/null
+child=$(as_compiler cat "$runtime/dockerd-rootless/child_pid")
+[[ "$child" =~ ^[1-9][0-9]*$ ]]
+test "$(sudo readlink "/proc/$child/ns/net")" != "$(readlink /proc/self/ns/net)"
+bridge=$(sudo mktemp -d /run/citewise-registry.XXXXXX)
+
+stop_bridge() {
+    sudo systemctl stop citewise-registry-guest.service citewise-registry-host.service
+    sudo rm -f "$bridge/registry.sock"
+    sudo rmdir "$bridge"
+}
+trap stop_bridge EXIT
+sudo systemd-run --quiet --unit=citewise-registry-host socat     "UNIX-LISTEN:$bridge/registry.sock,fork,mode=0600" TCP:127.0.0.1:5000
+sudo systemd-run --quiet --unit=citewise-registry-guest nsenter --target "$child" --net socat     TCP4-LISTEN:5000,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$bridge/registry.sock"
+digest=${image##*@}
+sudo nsenter --target "$child" --net curl --fail --silent --show-error --retry 5 --retry-connrefused     --max-time 5 -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'     "http://127.0.0.1:5000/v2/citewise-latex/manifests/$digest" |
+    sha256sum | awk '{print "sha256:" $1}' | grep -Fx "$digest"
+time as_compiler timeout 90s docker --host "unix://$runtime/docker.sock" pull "$image"
+as_compiler docker --host "unix://$runtime/docker.sock" image inspect "$image" --format '{{.Os}}/{{.Architecture}}' |
+    grep -Fx linux/amd64
+stop_bridge
+trap - EXIT
 
 mkdir -p "$RUNNER_TEMP/citewise-latex-fixtures"
 export FIXTURES="$RUNNER_TEMP/citewise-latex-fixtures"
@@ -74,7 +99,9 @@ sudo cp -r "$FIXTURES" "$stage/fixtures"
 sudo install -d -m 0700 -o nobody -g nogroup "$stage/output"
 sed "s/SocketGroup=citewise/SocketGroup=nogroup/" ../deploy/latex/citewise-latex.socket |
     sudo tee /run/systemd/system/citewise-latex.socket >/dev/null
-sed -e "s/User=citewise-latex/User=$compiler/" -e "s/Group=citewise-latex/Group=$compiler/" +    -e "s@WorkingDirectory=/opt/citewise/backend@WorkingDirectory=$stage@" +    -e "s@EnvironmentFile=/etc/citewise/latex.env@EnvironmentFile=$stage/compiler.env@" ../deploy/latex/citewise-latex.service |
+sed -e "s/User=citewise-latex/User=$compiler/" -e "s/Group=citewise-latex/Group=$compiler/" \
+    -e "s@WorkingDirectory=/opt/citewise/backend@WorkingDirectory=$stage@" \
+    -e "s@EnvironmentFile=/etc/citewise/latex.env@EnvironmentFile=$stage/compiler.env@" ../deploy/latex/citewise-latex.service |
     sudo tee /run/systemd/system/citewise-latex.service >/dev/null
 sudo install -m 0600 /dev/null "$stage/compiler.env"
 printf 'DOCKER_HOST=unix://%s/docker.sock\nORCHESTRA_LATEX_IMAGE=%s\n' "$runtime" "$image" |
