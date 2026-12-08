@@ -1,6 +1,7 @@
 name: Retrieval CI
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/retrieval-ci.yml'
