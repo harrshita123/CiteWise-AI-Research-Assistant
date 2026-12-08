@@ -28,6 +28,8 @@ from .routers.orchestra import router as orchestra_router
 from .repositories.studio_projects import StudioProjectRepository
 from .repositories.orchestra_runs import OrchestraRunRepository
 from .repositories.orchestra_cache import OrchestraCache
+from .repositories.originality import OriginalityReportRepository
+from .routers.originality import router as originality_router
 from .repositories.gemini_budget import BudgetLimits, GeminiBudget
 from .providers.gemini_transport import GeminiRESTTransport
 from .providers.groq_studio import GroqRESTTransport, GroqStudioError
@@ -117,6 +119,8 @@ async def _lifespan(app: FastAPI):
                 await app.state.studio_repository.ensure_indexes()
                 app.state.orchestra_runs = OrchestraRunRepository(database["orchestra_runs"])
                 await app.state.orchestra_runs.ensure_indexes()
+                app.state.originality_reports = OriginalityReportRepository(database["originality_reports"])
+                await app.state.originality_reports.ensure_indexes()
                 app.state.orchestra_transport = app.state.orchestra_budget = app.state.orchestra_cache = None
                 app.state.studio_model_runtime = None
                 app.state.studio_model_problem = None
@@ -340,6 +344,7 @@ app.include_router(papers_router)
 app.include_router(discovery_router)
 app.include_router(studio_router)
 app.include_router(orchestra_router)
+app.include_router(originality_router)
 app.include_router(research_router)
 app.include_router(evaluation_router)
 
