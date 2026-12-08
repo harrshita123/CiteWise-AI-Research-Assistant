@@ -3,10 +3,35 @@ import re
 
 from .claim_verification import certainty_overstated, has_proposition_overlap
 from .manuscript_engine import GENERATED, claim_passages
+from .originality import PERMITTED, SourceDoc, classify, find_matches, resolve_policy
 from .revision_gate import numbers, terms
 
 PARAGRAPH = re.compile(r"\S[\s\S]*?(?=\n\s*\n|\Z)")
 NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|none|cannot)\b|n't", re.I)
+
+
+def draft_overlap(draft, title, policy):
+    """Flag exact overlap in draft claims against offered sources without losing an otherwise supportable fact."""
+    sources = {row["alias"]: row for row in draft["evidence"]}
+    documents = [SourceDoc(row["alias"], "source", row["text"], source_id=row["source_id"],
+                           title=row.get("title") or "").prepare() for row in sources.values()]
+    sections, attributions = [], []
+    for row in draft["claims"]:
+        if row["kind"] != "published_claim":
+            continue
+        sections.append({"id": row["claim_id"], "title": title, "body": row["text"]})
+        attributions.extend({"sectionId": row["claim_id"], "sourceId": sources[alias]["source_id"], "text": row["text"]}
+                            for alias in row["passages"])
+    options = resolve_policy(policy)
+    matches, _ = find_matches(sections, documents, attributions, options, exact_only=True)
+    by_id = {row["id"]: row for row in sections}
+    flags = []
+    for match in matches:
+        if match.doc.kind == "source":
+            classified = classify(match, by_id[match.section_id], attributions, options)
+            if classified.category not in PERMITTED:
+                flags.append({"claim_id": match.section_id, "rule_id": classified.category, "matched_words": match.words})
+    return flags[:24]
 
 
 def target_passages(section, claims, matches):
@@ -48,6 +73,7 @@ def target_passages(section, claims, matches):
                     focused.append({
                         "text": body[left:right], "claim_ids": [item["id"] for item in group], "start": left,
                         "end": right, "match_ids": [match["id"] for match in intersecting],
+                        "overlap_categories": sorted({match["category"] for match in intersecting if match.get("category")}),
                         "matched_ranges": [[match["start"] - left, match["end"] - left] for match in intersecting],
                     })
                     break

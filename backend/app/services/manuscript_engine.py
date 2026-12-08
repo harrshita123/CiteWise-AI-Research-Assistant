@@ -447,7 +447,8 @@ def map_author_claims(project, section_id, candidates, run_id):
     return {"mapped": len(mapped)}
 
 
-def write_generated_section(project, section_id, draft, run_id, *, kind="draft", summary=False, purpose=None, append=False):
+def write_generated_section(project, section_id, draft, run_id, *, kind="draft", summary=False, purpose=None, append=False,
+                            existing_comparison_sources=()):
     """Insert a generated draft into an empty section (or, with ``append``, after its existing text) and record
     its claim mappings. Returns a summary. Never overwrites author-written text.
     """
@@ -465,7 +466,11 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
     elsewhere = existing if summary else []
     existing = [] if summary else existing
     kept, duplicates, claims, fragments, voice, meta, off_purpose = [], 0, [], 0, 0, 0, 0
-    samples = []  # Rejected sentences with their reason (bounded), kept in the job record for diagnosis only.
+    samples, rejections, proposal_ids = [], [], {}
+
+    def reject(claim, reason, text):
+        rejections.append({"claim_id": claim.get("claim_id"), "rule_id": reason})
+        samples.append((reason, text))
     for claim in draft.get("claims", []):
         aliased, leaked = strip_known_aliases(claim["text"], set(evidence))
         text, problem = clean_generated_sentence(aliased)
@@ -474,33 +479,37 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
         if claim.get("deterministic") and claim.get("kind") == "framing":
             text, problem = " ".join(claim["text"].split()), None  # CiteWise's own framing of this manuscript
         if not text:
+            if not claim.get("deterministic"):
+                reject(claim, "empty_sentence", text)
             continue
         if problem == "source_voice":
-            samples.append(("source_voice", text))
+            reject(claim, "source_voice", text)
             voice += 1  # The writer adopted the source's first-person voice; the sentence would misattribute it.
             continue
         if problem:
-            samples.append(("meta_reference", text))
+            reject(claim, "meta_reference", text)
             meta += 1  # The sentence talks about the prompt ("the passage", a copied placeholder), not the literature.
             continue
         if not complete_sentence(text):
-            samples.append(("fragment", text))
+            reject(claim, "fragment", text)
             fragments += 1  # Incomplete sentences copied from a passage window are never saved.
             continue
         if purpose == "limitations" and claim.get("kind") != "framing" and not LIMITATION_CUE.search(text):
-            samples.append(("off_purpose", text))
+            reject(claim, "off_purpose", text)
             off_purpose += 1  # A Limitations section lists limitations, not advantages.
             continue
         if near_duplicate(text, existing) or (elsewhere and near_duplicate(text, elsewhere, .85, .95)):
-            samples.append(("duplicate_elsewhere" if not near_duplicate(text, existing) else "duplicate", text))
+            reject(claim, "duplicate_elsewhere" if not near_duplicate(text, existing) else "duplicate", text)
             duplicates += 1
             continue
         existing.append(_tokens(text))
         kept.append(text)
         sources = [evidence[alias] for alias in claim.get("passages", []) if alias in evidence]
         source = sources[0] if sources else None
+        claim_id = uuid4().hex
+        proposal_ids[claim_id] = claim.get("claim_id")
         claims.append({
-            "id": uuid4().hex, "text": text, "sectionId": section_id, "origin": GENERATED, "runId": run_id,
+            "id": claim_id, "text": text, "sectionId": section_id, "origin": GENERATED, "runId": run_id,
             "status": "Not checked" if source else ("Insufficient evidence" if claim.get("kind") == "published_claim" else "Framing"),
             "sourceId": source["source_id"] if source else "", "passageId": source["id"] if source else None,
             "passageIds": [row["id"] for row in sources], "locator": str(source.get("page") or source.get("section") or "") if source else "",
@@ -515,12 +524,16 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
         })
     unsourced = 0
     if kind == "draft":
-        unsourced = sum(row["status"] == "Insufficient evidence" for row in claims)
+        missing_evidence = [row for row in claims if row["status"] == "Insufficient evidence"]
+        unsourced = len(missing_evidence)
+        rejections.extend({"claim_id": proposal_ids[row["id"]], "rule_id": "missing_citation"} for row in missing_evidence)
         claims = [row for row in claims if row["status"] != "Insufficient evidence"]
         kept = [row["text"] for row in claims]
-    if purpose == "comparative" and not append and len({row["sourceId"] for row in claims if row["passageId"]}) < 2:
+    if purpose == "comparative" and not append and len(
+            {row["sourceId"] for row in claims if row["passageId"]}.union(existing_comparison_sources)) < 2:
         # Statements drawn from one source are not a comparison; say what is missing instead.
         off_purpose += len(claims)
+        rejections.extend({"claim_id": proposal_ids[row["id"]], "rule_id": "comparison_requires_two_sources"} for row in claims)
         claims, kept = [], []
         section["body"] = ""
         project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id]
@@ -529,7 +542,8 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
         tally(section, drafted=offered, rejected=offered)
         return {"status": "insufficient_evidence", "sentences": 0, "duplicates_removed": duplicates,
                 "fragments_removed": fragments, "source_voice_removed": voice, "meta_removed": meta,
-                "off_purpose_removed": off_purpose, "rejected_segments": draft.get("rejected_segments", 0)}
+                "off_purpose_removed": off_purpose, "rejected_segments": draft.get("rejected_segments", 0),
+                "rejection_rules": rejections[:24]}
     added = paragraphs(kept, [row["sourceId"] for row in claims] if len(claims) == len(kept) else None)
     section["body"] = (previous_body + "\n\n" + added).strip() if append and previous_body else added
     previous_state = (section.get("generated") or {}).get("state")
@@ -559,6 +573,7 @@ def write_generated_section(project, section_id, draft, run_id, *, kind="draft",
             "duplicates_removed": duplicates, "fragments_removed": fragments, "source_voice_removed": voice,
             "meta_removed": meta, "off_purpose_removed": off_purpose,
             "rejected_segments": draft.get("rejected_segments", 0),
+            "rejection_rules": rejections[:24], "proposal_ids": proposal_ids,
             "rejected_samples": [{"reason": reason, "text": text[:220]} for reason, text in samples[:24]]}
 
 

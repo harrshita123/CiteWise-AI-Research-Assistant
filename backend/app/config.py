@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     mongodb_database: str = "citewise"
     jwt_secret: str = Field(default="", min_length=32, validate_default=False)
     citewise_demo_mode: bool = False
+    orchestra_automatic_originality_revision_enabled: bool = True
     orchestra_latex_image: str = ""
     orchestra_latex_socket: str = ""
     # Optional parent folder for sandbox build directories. It must be shared with the container runtime

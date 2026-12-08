@@ -11,6 +11,7 @@ from uuid import uuid4
 from anyio import from_thread
 from starlette.concurrency import run_in_threadpool
 
+from ..config import get_settings
 from ..providers.answers import ClaimAssessment, ClaimQuote, Evidence as VerificationEvidence
 from ..providers.hosted_routes import studio_profile, studio_route_role, studio_transport_for_role
 from ..repositories.gemini_budget import GeminiAdmissionError, OUTPUT_RESERVATION
@@ -34,8 +35,10 @@ from .manuscript_plan import DETERMINISTIC, PURPOSE, is_review, section_role
 from .pdf_processing import original_page_texts
 from .studio_writing import WritingProviderError, rank_indexed_windows, section_kind
 from .verification_gates import ready_for_research
+from .originality import quoted_spans
 from .originality_service import _embedder as originality_embedder, run_check as originality_check
-from .passage_revision import preserved as passage_preserved, target_passages
+from .passage_revision import draft_overlap, eligible as revision_eligible, preserved as passage_preserved, target_passages
+from .revision_evidence import prepare_revision_evidence
 from .revision_gate import assess as assess_revision, numbers as revision_numbers, terms as revision_terms
 
 # UTF-8 bytes conservatively bound input tokens for the fixed prompt and bounded payload.
@@ -463,7 +466,11 @@ async def execute_step(app, job):
             data = {"kind": "retry_skipped", "section": step.get("section"),
                     "reason": "section_has_text" if target and target.get("body", "").strip() else "retry_limit"}
         elif step.get("action") == "originality":
-            data = await revise_originality_passage(app, job, step, saved["project"], agents, store)
+            if get_settings().orchestra_automatic_originality_revision_enabled:
+                data = await revise_originality_passage(app, job, step, saved["project"], agents, store)
+            else:
+                data = {"kind": "originality_passage", "accepted": False, "reason": "automatic_revision_disabled",
+                        "attempt": step.get("attempt"), "target": (step.get("passage") or {}).get("digest")}
             artifact_usage = agents.usage
         elif role == "figure":
             data = await run_in_threadpool(render_figure, job["request"]["figure"])
@@ -777,6 +784,9 @@ async def execute_step(app, job):
                 if progressive and role in {"section", "literature"}:
                     summary = purpose in SUMMARY_ROLES
                     review = is_review(source["idea"].get("paperType") or "Review")
+                    if job["request"]["task"] == "manuscript" and job["request"].get("originality_check", True):
+                        data["originality_flags"] = await run_in_threadpool(
+                            draft_overlap, data, section["title"], saved["project"].get("originalityPolicy"))
                     def save(project):
                         if action in {"regenerate", "improve", "expand"}:
                             snapshot_section(project, step["section"], job["_id"])  # restorable previous version
@@ -1601,10 +1611,23 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     attempt = step["attempt"]
     event_fields = {"project_id": job["project"], "run_id": job["_id"], "attempt": attempt}
 
-    def decision(reason, accepted=False, **details):
-        event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason, **details)
+    def decision(reason, accepted=False, *, stage="preflight", rules=(), **details):
+        diagnostics = {
+            "stage": stage, "category": reason, "rule_id": reason, "affected_claim_ids": (target or {}).get("claim_ids", []),
+            "rules": list(rules), "incomplete": reason in {"truncated", "missing_revision_findings", "verification_incomplete"}
+            or any(row.get("rule_id") in {"empty_sentence", "fragment"} for row in rules),
+            "citation_mapping_failed": reason in {"source_not_approved", "unknown_citation", "claim_requires_distinct_citations",
+                                                  "ambiguous_citation_window",
+                                                  "invalid_revision_citations"}
+            or any(row.get("rule_id") in {"missing_citation", "source_attribution_unresolved"} for row in rules),
+            "invalid_structure": reason in {"invalid_agent_output", "embedded_markup", "unverified_author_material",
+                                             "invalid_revision_segments"},
+            "unsupported_information": (True if reason == "evidence_not_fully_supported" else
+                                        False if accepted or stage in {"preservation", "originality"} else None),
+        }
+        event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason, diagnostics=diagnostics, **details)
         return {"kind": "originality_passage", "accepted": accepted, "reason": reason, "attempt": attempt,
-                "target": (target or {}).get("digest"), **details}
+                "target": (target or {}).get("digest"), "diagnostics": diagnostics, **details}
 
     if target is None:
         return decision("legacy_section_revision_skipped")
@@ -1615,23 +1638,37 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         return decision("passage_changed")
     start = body.index(text)
     original = [row for row in project["claims"] if row["id"] in target["claim_ids"]]
-    if len(original) != len(target["claim_ids"]):
+    if len(original) != len(target["claim_ids"]) or any(not revision_eligible(row) for row in original):
         return decision("claims_changed")
-    _, evidence, cited = _evidence_batch(original)
-    if len(evidence) > 10 or any(not ids for ids in cited.values()):
-        return decision("insufficient_bounded_evidence")
     approved = {row["id"] for row in job["snapshot"]["references"]}
-    if any(row["source_id"] not in approved for row in evidence):
+    if any(row["sourceId"] not in approved for row in original):
         return decision("source_not_approved")
+    papers = await check_source_versions(app, job)
+    profiles = source_profiles(project)
+    prepared, coverage = await run_in_threadpool(prepare_revision_evidence, app.state.ingestion_service, job["owner"],
+                                                  job["snapshot"], papers, original, profiles)
+    event("ORIGINALITY_EVIDENCE_PREFLIGHT", **event_fields, evidence_checks=coverage)
+    if len(prepared) != len(original):
+        rules = [{"claim_id": row["claim_id"], "rule_id": rule} for row in coverage for rule in row["rules"]]
+        return decision("claim_evidence_incomplete", stage="evidence_preflight", rules=rules, evidence_checks=coverage)
+    windows = [claim_passages(row)[0] for row in prepared]
+    support = {row["id"]: row for row in windows}
+    if any(support[row["id"]] != row for row in windows):
+        return decision("ambiguous_citation_window", stage="evidence_preflight", evidence_checks=coverage)
+    _, evidence, cited = _evidence_batch(prepared)
 
     event("ORIGINALITY_CLAIMS_PREPARED", **event_fields, claim_count=len(original), passage_count=len(evidence))
+    for row in evidence:
+        passage = support[row["id"]]
+        source_format = passage.get("sourceFormat")
+        locator = passage.get("locator")
+        row.update(page=locator if source_format != "xml" else None, section=locator if source_format == "xml" else None,
+                   title=passage["title"], version=passage["version"], identity=passage["identity"], source_format=source_format)
     sources = {row["alias"]: row for row in evidence}
-    support = {item["id"]: item for claim in original for item in claim_passages(claim)}
-    evidence = [{**row, "page": support[row["id"]].get("locator"), "section": None, "title": "",
-                 "source_format": support[row["id"]].get("sourceFormat")} for row in evidence]
     matched_ranges = target.get("matched_ranges", [])
     payload = {"revision_type": "originality_passage", "section": section["title"],
                "draft": text, "matched_wording": [text[left:right] for left, right in matched_ranges],
+               "overlap_categories": target.get("overlap_categories", []),
                "preceding_context": body[max(0, start - 100):start],
                "following_context": body[start + len(text):start + len(text) + 100],
                "findings": [{"finding": row["text"], "numbers": sorted(revision_numbers(row["text"])),
@@ -1641,33 +1678,50 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     event("ORIGINALITY_PASSAGE_REVISION_STARTED", **event_fields)
     try:
         raw = await dispatch(store, job, agents, "refine", payload)
+        invalid_citations = [{"claim_id": f"claim-{index}", "rule_id": "unknown_citation" if row["evidence_ids"] else "missing_citation"}
+                             for index, row in enumerate(raw["segments"], 1)
+                             if not row["evidence_ids"] or any(alias not in sources for alias in row["evidence_ids"])]
+        if invalid_citations:
+            agents.cache_write = None
+            return decision("invalid_revision_citations", stage="proposal_citations", rules=invalid_citations)
         draft = _validate_draft(raw, evidence, section_id)
     except WritingProviderError as exc:
         if exc.category not in {"invalid_agent_output", "unknown_citation", "truncated", "embedded_markup", "unverified_author_material"}:
             raise
         agents.cache_write = None
-        return decision(exc.category)
+        return decision(exc.category, stage="proposal_structure")
     if not draft["claims"] or draft["missing"]:
         agents.cache_write = None
-        return decision("missing_revision_findings", segment_count=len(draft["claims"]))
+        return decision("missing_revision_findings", stage="proposal_structure", segment_count=len(draft["claims"]))
     if draft["rejected_segments"] or len(draft["claims"]) > 6 or any(
             row["kind"] != "published_claim" or not row["passages"] for row in draft["claims"]):
         agents.cache_write = None
-        return decision("invalid_revision_segments", segment_count=len(draft["claims"]),
+        return decision("invalid_revision_segments", stage="proposal_structure", segment_count=len(draft["claims"]),
                         rejected_segments=draft["rejected_segments"])
 
     candidate = deepcopy(project)
     revised = next(row for row in candidate["sections"] if row["id"] == section_id)
     revised["body"] = ""
-    written = write_generated_section(candidate, section_id, draft, job["_id"], purpose=section_role(section["title"]))
+    original_ids = set(target["claim_ids"])
+    preserved_sources = {row["sourceId"] for row in project["claims"]
+                         if row["sectionId"] == section_id and row["id"] not in original_ids
+                         and row.get("status") == "Supported" and row.get("sourceId") in approved
+                         and row.get("text") and row["text"] in body}
+    written = write_generated_section(candidate, section_id, draft, job["_id"], purpose=section_role(section["title"]),
+                                      existing_comparison_sources=preserved_sources)
     new_claims = [row for row in candidate["claims"] if row["sectionId"] == section_id]
     if written["sentences"] != len(draft["claims"]) or len(new_claims) != len(draft["claims"]):
         agents.cache_write = None
-        return decision("revision_lost_during_manuscript_validation", segment_count=len(draft["claims"]),
+        return decision("revision_lost_during_manuscript_validation", stage="manuscript_validation",
+                        rules=written.get("rejection_rules", ()), segment_count=len(draft["claims"]),
                         written_sentences=written["sentences"])
     if revised["body"] == text:
         agents.cache_write = None
-        return decision("unchanged_proposal")
+        return decision("unchanged_proposal", stage="manuscript_validation")
+    existing_quotes = {text[left:right][1:-1] for left, right in quoted_spans(text)}
+    if any(revised["body"][left:right][1:-1] not in existing_quotes for left, right in quoted_spans(revised["body"])):
+        agents.cache_write = None
+        return decision("new_quotation_in_revision", stage="manuscript_validation")
 
     # Verify individual assertions with the existing Studio verifier before saving any manuscript text.
     candidate_claims = []
@@ -1682,37 +1736,39 @@ async def revise_originality_passage(app, job, step, project, agents, store):
                                      **({"context": context} if context else {})})
     if len(candidate_claims) > 8:
         agents.cache_write = None
-        return decision("verification_batch_limit")
+        return decision("verification_batch_limit", stage="evidence_verification")
     await _save_cache(agents)
     reviewed = await dispatch(store, job, agents, "verify", {
         "claims": candidate_claims, "passages": _passages({"evidence": evidence})})
     checked = verified_artifact({"evidence": evidence, "claims": candidate_claims}, reviewed, guard_relevance=True,
-                                tolerant=True, profiles=source_profiles(project))
+                                tolerant=True, profiles=profiles)
     checked_by_id = {row["claim_id"]: row for row in checked["claims"]}
     outcomes = {}
     for claim_id, aliases in by_id.items():
         rows = [checked_by_id[alias] for alias in aliases]
         if any(row["status"] != "Supported" or not row["support"] for row in rows):
             agents.cache_write = None
+            rules = [{"claim_id": written["proposal_ids"].get(claim_id), "rule_id": row.get("reason") or "missing_supporting_quote"}
+                     for row in rows if row["status"] != "Supported" or not row["support"]]
             if any(row.get("reason") in UNREVIEWED_REASONS for row in rows):
-                return decision("verification_incomplete")
-            return decision("evidence_not_fully_supported")
+                return decision("verification_incomplete", stage="evidence_verification", rules=rules)
+            return decision("evidence_not_fully_supported", stage="evidence_verification", rules=rules)
         passage_ids = {_outcome(row, evidence)["passageId"] for row in rows}
         if len(passage_ids) != 1:
             agents.cache_write = None
-            return decision("claim_requires_distinct_citations")
+            return decision("claim_requires_distinct_citations", stage="evidence_verification",
+                            rules=[{"claim_id": written["proposal_ids"].get(claim_id), "rule_id": "distinct_supporting_passages"}])
         outcomes[claim_id] = _outcome(rows[0], evidence)
     apply_verification(candidate, outcomes, job["_id"])
     if not await run_in_threadpool(passage_preserved, original, new_claims, originality_embedder(app.state.ingestion_service)):
-        return decision("claim_preservation")
+        return decision("claim_preservation", stage="preservation")
     replacement = revised["body"]
     revised["body"] = body[:start] + replacement + body[start + len(text):]
-    original_ids = set(target["claim_ids"])
     candidate["claims"] = [row for row in project["claims"] if row["id"] not in original_ids] + new_claims
     gate = await run_in_threadpool(assess_revision, section_id, body, project["claims"],
                                    revised["body"], candidate["claims"], originality_embedder(app.state.ingestion_service))
     if not gate["accepted"]:
-        return {**decision("quality_gate"), "checks": gate["failed"]}
+        return decision("quality_gate", stage="preservation", checks=gate["failed"])
 
     baseline = await originality_check(app.state, job["owner"], job["project"], {"project": project, "version": job["project_version"]})
     updated = await originality_check(app.state, job["owner"], job["project"],
@@ -1722,13 +1778,13 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     metrics = {"claims_preserved": len(original), "matched_words_before": before, "matched_words_after": after,
                "open_issues_before": baseline["summary"]["open_issues"], "open_issues_after": updated["summary"]["open_issues"]}
     if baseline["corpus_fingerprint"] != updated["corpus_fingerprint"]:
-        return decision("originality_corpus_changed", **metrics)
+        return decision("originality_corpus_changed", stage="originality", **metrics)
     if metrics["open_issues_after"] > metrics["open_issues_before"] or (
             sum(row["severity"] == "high" for row in originality_open_matches(updated))
             > sum(row["severity"] == "high" for row in originality_open_matches(baseline))):
-        return decision("originality_issues_increased", **metrics)
+        return decision("originality_issues_increased", stage="originality", **metrics)
     if after >= before:
-        return decision("originality_matched_words_not_reduced", **metrics)
+        return decision("originality_matched_words_not_reduced", stage="originality", **metrics)
 
     def apply(saved):
         snapshot_section(saved, section_id, job["_id"])
@@ -1737,7 +1793,7 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         saved["claims"] = [row for row in saved["claims"] if row["id"] not in original_ids] + new_claims
 
     await persist(app, job, apply)
-    return decision("verified_improvement", accepted=True, **metrics)
+    return decision("verified_improvement", accepted=True, stage="originality", **metrics)
 
 
 async def originality_step(app, job, step):
@@ -1834,7 +1890,10 @@ async def originality_step(app, job, step):
         maximum = int(policy.get("max_revision_attempts", 3))
         estimated = 2 * len(regenerable)
         budget_left = job["request_limit"] - job.get("dispatches", 0)
-        if attempt >= maximum:
+        if not get_settings().orchestra_automatic_originality_revision_enabled:
+            data["stopped"], state = "automatic_revision_disabled", "human_review_required"
+            needs_author += [section_id for section_id in regenerable if section_id not in needs_author]
+        elif attempt >= maximum:
             event("REVISION_LIMIT_REACHED", project_id=job["project"], run_id=job["_id"], attempt=attempt, maximum=maximum)
             data["stopped"], state = "revision_limit", "human_review_required"
             needs_author += [section_id for section_id in regenerable if section_id not in needs_author]
@@ -1931,7 +1990,6 @@ async def originality_outline(app, job, step):
 
 async def publication_format_step(app, job, step):
     """Format and validate with the author's chosen template once originality and evidence checks allow it (no model)."""
-    from ..config import get_settings
     from .formatting_service import format_manuscript
     from .orchestra_export import UnverifiedReferences
     record = await app.state.studio_repository.find(job["owner"], job["project"])

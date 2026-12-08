@@ -237,10 +237,13 @@ PASSAGE_REVISION_PROMPT = (
     "Replace only the selected passage in draft. Use the approved evidence to reconstruct each listed finding "
     "in a different sentence structure and wording. The matched wording is what the originality check flagged. "
     "Avoid repeating it while keeping necessary technical terms, exact values and units, populations, direction, "
-    "and uncertainty. Attribute each finding in the third person. When there are multiple sources, put related "
+    "experimental conditions and uncertainty. Attribute each finding in the third person. For an attribution issue, "
+    "identify the actual study with the approved evidence ID. When there are multiple sources, put related "
     "findings next to each other and keep each source's evidence separate. Give one complete sentence per segment "
+    "ending in sentence punctuation. Do not include bracketed references or evidence IDs in the sentence. Use the schema "
     "with the passage ID that directly supports it. Preserve every finding. If any cannot be expressed faithfully, "
-    "return no segments and name the missing evidence. Do not add quotations or manuscript framing."
+    "return no segments and name the missing evidence. Keep any necessary existing quotation accurately attributed. "
+    "Do not add quotations or manuscript framing."
 )
 LOCAL_BRIEFS = {
     "outline": "Propose three to five manuscript sections from the research idea and approved evidence. Use supplied passage IDs only. List missing evidence rather than inventing it.",

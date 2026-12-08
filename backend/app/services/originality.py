@@ -461,7 +461,7 @@ def classify(match: Match, section, claims, policy) -> Match:
 
 
 def find_matches(manuscript: list[dict], docs: list[SourceDoc], claims: list[dict], policy: dict,
-                 embed=None, semantic_threshold: float = 0.86) -> tuple[list[Match], dict]:
+                 embed=None, semantic_threshold: float = 0.86, *, exact_only=False) -> tuple[list[Match], dict]:
     """All matches between manuscript sections and the corpus. ``embed`` (optional) maps texts to unit vectors."""
     min_words = int(policy["min_span_words"])
     sections = [row for row in manuscript if row.get("body", "").strip()]
@@ -495,6 +495,8 @@ def find_matches(manuscript: list[dict], docs: list[SourceDoc], claims: list[dic
                 matches.append(Match(section["id"], tokens[position].start, tokens[position + length - 1].end, length, doc, "exact",
                                      1.0, doc.tokens[doc_position].start, doc.tokens[doc_position + length - 1].end))
     stats["exact_matches"] = len(matches)
+    if exact_only:
+        return matches, dict(stats)
 
     # Near-duplicate sentences: candidate source sentences share word shingles (inverted index), then Jaccard + TF-IDF.
     source_sentences = []

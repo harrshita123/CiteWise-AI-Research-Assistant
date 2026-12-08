@@ -8,12 +8,17 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from app.routers.orchestra import Materials, StartRun
+from app.config import get_settings
+from app.services.manuscript_engine import write_generated_section
 from app.services.orchestra_runs import execute_step, new_job, plan_job
-from app.services.passage_revision import target_passages
+from app.services.passage_revision import draft_overlap, target_passages
+from app.services.revision_evidence import evidence_gaps, prepare_revision_evidence
 
 COPIED = "Regular walking with a pedometer increased daily step counts by about two thousand steps in older adults."
 PAPER = {"_id": "paper", "status": "ready", "file_hash": "h", "index_updated_at": "t", "embedding_model": "m", "chunk_count": 1,
          "publication_identity": {"title": "Walking trial", "status": "verified_published", "doi": "10.1/x"}}
+METHOD_CLAIM = "A controlled trial found that Ridge-Match reduced error by 12% in adults under low-light conditions."
+MISSING_METHOD = "A controlled trial found that the intervention reduced error by 12% in adults."
 
 
 class Reports:
@@ -120,7 +125,101 @@ class PlanningTests(unittest.TestCase):
         self.assertNotIn("originality_check", [row["role"] for row in opted_out["stages"]])
 
 
+class EvidencePreflightTests(unittest.TestCase):
+    def test_value_alone_does_not_cover_the_method_conditions_or_unit(self):
+        self.assertEqual(evidence_gaps(METHOD_CLAIM, METHOD_CLAIM), [])
+        gaps = evidence_gaps(METHOD_CLAIM, MISSING_METHOD.replace("12%", "12 kg"))
+        self.assertTrue({"missing_numerical_value_or_unit", "missing_measurement_unit",
+                         "missing_method_or_named_term", "missing_experimental_condition"} <= set(gaps))
+
+    def test_attributed_finding_cannot_be_assigned_to_an_unrelated_author(self):
+        claim = "Rivera et al. (2021) found that controlled walking improved mobility in adults."
+        source = "Controlled walking improved mobility in adults."
+        self.assertIn("misattributed_author", evidence_gaps(claim, source, ("Walking trial 2021", "A. Song")))
+        self.assertNotIn("misattributed_author", evidence_gaps(claim, source, ("Walking trial 2021", "J. Rivera")))
+
+    def test_a_complete_adjacent_passage_keeps_the_original_source_and_locator(self):
+        claim = {**project(METHOD_CLAIM)["claims"][0], "passageId": "paper:4:old", "passage": MISSING_METHOD}
+        nearby = SimpleNamespace(chunk_index=5, page_number=3, content_hash="new", section=None, text=METHOD_CLAIM)
+        vectors = SimpleNamespace(preview=Mock(return_value=[nearby]))
+        snapshot = {"references": [{"id": "src", "paperId": "paper"}]}
+        with patch("app.services.revision_evidence.build_context") as ranked:
+            prepared, checks = prepare_revision_evidence(SimpleNamespace(vectors=vectors), "owner", snapshot, {"paper": PAPER},
+                                                         [claim], {})
+        vectors.preview.assert_called_once_with("owner", "paper", offset=3, limit=3)
+        ranked.assert_not_called()
+        passage, = prepared[0]["evidencePassages"]
+        self.assertEqual((passage["id"], passage["sourceId"], passage["locator"], passage["text"], passage["sourceFormat"],
+                          passage["identity"]), ("paper:5:new", "src", "3", METHOD_CLAIM, "pdf", "verified_published"))
+        self.assertIn("missing_method_or_named_term", checks[0]["stored_rules"])
+        self.assertEqual((checks[0]["retrieval"], checks[0]["rules"]), ("indexed", []))
+        self.assertEqual(claim["passage"], MISSING_METHOD)
+
+    def test_early_overlap_flags_copied_prose_and_respects_a_cited_quotation(self):
+        draft = {"claims": [{"claim_id": "draft-1", "kind": "published_claim", "text": COPIED, "passages": ["e1"]}],
+                 "evidence": [{"alias": "e1", "source_id": "src", "text": COPIED}]}
+        self.assertEqual(draft_overlap(draft, "Background", {})[0]["rule_id"], "cited_excessive_copy")
+        draft["claims"][0]["text"] = '"' + COPIED + '"'
+        self.assertEqual(draft_overlap(draft, "Background", {}), [])
+
+    def test_replacing_one_comparative_claim_can_retain_the_other_verified_source(self):
+        draft = {"claims": [{"claim_id": "draft-1", "kind": "published_claim", "text": COPIED, "passages": ["e1"]}],
+                 "evidence": [{"id": "paper:0:hash", "alias": "e1", "source_id": "src", "text": COPIED}]}
+        result = write_generated_section(project("", claims=[]), "intro", draft, "run", purpose="comparative")
+        self.assertEqual(result["rejection_rules"], [{"claim_id": "draft-1", "rule_id": "comparison_requires_two_sources"}])
+        result = write_generated_section(project("", claims=[]), "intro", draft, "run", purpose="comparative",
+                                         existing_comparison_sources={"other-verified-source"})
+        self.assertEqual(result["sentences"], 1)
+
+
 class RevisionLoopTests(unittest.TestCase):
+    def test_release_switch_keeps_detection_and_stops_automatic_revision(self):
+        harness = Harness(project())
+        settings = get_settings().model_copy(update={"orchestra_automatic_originality_revision_enabled": False})
+        with patch("app.services.orchestra_runs.get_settings", return_value=settings):
+            result = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
+        self.assertEqual(result.kwargs["extend"], [])
+        self.assertEqual(result.args[1]["data"]["stopped"], "automatic_revision_disabled")
+        self.assertTrue(harness.reports.rows)
+        self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED)
+
+    def test_missing_method_after_lookup_records_a_gap_without_dispatch(self):
+        harness = Harness(project(METHOD_CLAIM))
+        harness.saved["project"]["claims"][0].update(passage=MISSING_METHOD, passageId="paper:4:old")
+        harness.state.ingestion_service.vectors.preview = Mock(return_value=[])
+        stage = {"role": "section", "section": "intro", "action": "originality", "attempt": 1,
+                 "passage": {"text": METHOD_CLAIM, "claim_ids": ["c1"], "digest": "target"}}
+        with (
+            patch("app.services.revision_evidence.build_context", return_value={"evidence": []}),
+            patch("app.services.orchestra_runs.dispatch", new_callable=AsyncMock) as dispatch,
+        ):
+            data = harness.run(harness.job([stage])).args[1]["data"]
+        self.assertEqual(data["diagnostics"]["stage"], "evidence_preflight")
+        self.assertIn({"claim_id": "c1", "rule_id": "missing_method_or_named_term"}, data["diagnostics"]["rules"])
+        dispatch.assert_not_awaited()
+        self.assertEqual(harness.saved["project"]["sections"][0]["body"], METHOD_CLAIM)
+
+    def test_rejection_diagnostics_identify_the_rule_and_keep_draft_text_out(self):
+        stages = [{"role": "section", "section": "intro", "action": "originality", "attempt": 1,
+                   "passage": {"text": COPIED, "claim_ids": ["c1"], "digest": "target"}}]
+        private_fragment = "A fragment without a sentence ending"
+        for aliases, stage, rule, incomplete in [
+            (["e1"], "manuscript_validation", "fragment", True),
+            (["unknown"], "proposal_citations", "unknown_citation", False),
+        ]:
+            with self.subTest(rule=rule):
+                harness = Harness(project())
+                response = {"segments": [{"text": private_fragment, "kind": "published_claim", "evidence_ids": aliases}],
+                            "missing": []}
+                with patch("app.services.orchestra_runs.dispatch", AsyncMock(return_value=response)) as dispatch:
+                    data = harness.run(harness.job(stages)).args[1]["data"]
+                self.assertEqual(data["diagnostics"]["stage"], stage)
+                self.assertEqual(data["diagnostics"]["rules"], [{"claim_id": "claim-1", "rule_id": rule}])
+                self.assertEqual(data["diagnostics"]["incomplete"], incomplete)
+                self.assertEqual(data["diagnostics"]["citation_mapping_failed"], aliases == ["unknown"])
+                self.assertNotIn(private_fragment, str(data))
+                self.assertEqual(dispatch.await_count, 1)
+                self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED)
     def test_failure_returns_to_literature_review_and_appends_bounded_stages(self):
         harness = Harness(project())
         call = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
@@ -223,13 +322,12 @@ class RevisionLoopTests(unittest.TestCase):
         first = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
         job = harness.job([first.kwargs["extend"][2]])
         text = "In older adults, pedometer-guided walking yielded roughly two thousand additional steps per day."
-        responses = AsyncMock(side_effect=[{"segments": [{"text": text, "kind": "published_claim", "evidence_ids": ["e1"]}],
-                                           "missing": []}, {"reviews": []}])
-        def verified(draft, *_args, **_kwargs):
-            return {**draft, "claims": [{**row, "status": "Supported", "support": [{"alias": "e1", "quote": COPIED}]}
-                                        for row in draft["claims"]]}
+        responses = AsyncMock(side_effect=[
+            {"segments": [{"text": text, "kind": "published_claim", "evidence_ids": ["e1"]}], "missing": []},
+            {"reviews": [{"claim_id": "k1", "status": "supported", "source_id": "e1", "quote": COPIED,
+                          "opposing_source_id": None, "opposing_quote": None}]},
+        ])
         with patch("app.services.orchestra_runs.dispatch", responses), \
-             patch("app.services.orchestra_runs.verified_artifact", side_effect=verified), \
              patch("app.services.orchestra_runs.check_source_versions", AsyncMock(return_value={"paper": PAPER})):
             result = harness.run(job).args[1]["data"]
         self.assertTrue(result["accepted"], result)

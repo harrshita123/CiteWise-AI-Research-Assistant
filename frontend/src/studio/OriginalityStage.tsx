@@ -165,6 +165,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
     </div>}
     {state?.stopped === "revision_limit" && <p className="studio-note" role="status">Automatic revision reached its limit of {maxAttempts} attempts. Review the remaining matches below.</p>}
     {state?.stopped === "no_safe_passages" && <p className="studio-note" role="status">No untried passage qualified for automatic revision. The remaining matches need your review.</p>}
+    {state?.stopped === "automatic_revision_disabled" && <p className="studio-note" role="status">Automatic revision is disabled. Review the remaining matches before final formatting.</p>}
     {state?.stopped === "revision_budget" && <p className="studio-note" role="status">Another automatic revision would exceed this project's model budget. Review the remaining matches below.</p>}
 
     <dl className="studio-originality-summary">
@@ -260,7 +261,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
             ? "verified revision applied"
             : `original passage kept (${passage.reason.replaceAll("_", " ")})`}
         </li>)}</ul>}
-        {row.stopped && <small>Stopped: {row.stopped === "revision_limit" ? "attempt limit reached" : row.stopped === "revision_budget" ? "model budget" : row.stopped === "no_safe_passages" ? "remaining passages need review" : "author text"}</small>}
+        {row.stopped && <small>Stopped: {row.stopped === "revision_limit" ? "attempt limit reached" : row.stopped === "revision_budget" ? "model budget" : row.stopped === "automatic_revision_disabled" ? "automatic revision disabled" : row.stopped === "no_safe_passages" ? "remaining passages need review" : "author text"}</small>}
       </li>)}</ol>
       {run && <p className="studio-muted">{run.dispatches} model calls for this run{run.created && run.updated ? ` · ${Math.max(1, Math.round((Date.parse(run.updated) - Date.parse(run.created)) / 60000))} min` : ""}.</p>}
     </section>}
