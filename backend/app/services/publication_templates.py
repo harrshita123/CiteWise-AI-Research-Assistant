@@ -17,7 +17,7 @@ from .orchestra_export import (_CITATION, accepted_tables, bib_entry, draft_noti
                                table_placement, unverified_records, with_claim_citations)
 
 VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "publication_templates"
-RENDERER_VERSION = "publication-render-v1"
+RENDERER_VERSION = "publication-render-v2"
 
 PROFILES = {
     "article": {
@@ -190,7 +190,12 @@ def _paragraph(part: str, records: dict, style: str) -> str:
     if match and (expression := safe_math(match[1])) is not None:
         if "\\\\" in expression:  # multi-line: aligned rows
             return "\\begin{align}\n" + expression + "\n\\end{align}"
-        return "\\begin{equation}\n" + expression.replace("&", "") + "\n\\end{equation}"
+        expression = expression.replace("&", "")
+        if len(expression) > 60:
+            # Shrunk only when wider than the column; nothing is cut or rewritten.
+            return ("\\begin{equation}\n\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{$\\displaystyle "
+                    + expression + "$}\n\\end{equation}")
+        return "\\begin{equation}\n" + expression + "\n\\end{equation}"
     return _cites(part, records, style)
 
 
@@ -210,8 +215,50 @@ def _long_table(table: dict, width: str) -> str:
                       "\\hline", header, "\\endhead", *rows, "\\hline", "\\end{longtable}}"])
 
 
+# Rough footnotesize capacity: characters per line across the full measure and lines that fit in one float.
+_TABLE_CAPACITY = {"lncs": (85, 40), "ieee_column": (60, 58), "ieee_wide": (125, 58)}
+
+
+def _row_lines(row: list[str], columns: int, characters: int) -> int:
+    per_column = max(4, int(characters * max(0.08, 0.96 / columns - 0.02)))
+    return max([1, *(-(-len(cell) // per_column) for cell in row)])
+
+
+def _table_lines(table: dict, layout: str) -> int:
+    characters, _ = _TABLE_CAPACITY[layout]
+    columns = len(table["columns"])
+    return sum(_row_lines(row, columns, characters) for row in [table["columns"], *table["rows"]]) + 2
+
+
 def _long(table: dict) -> bool:
-    return len(table["rows"]) > 12 or sum(len(cell) for row in table["rows"] for cell in row) > 2400
+    return (len(table["rows"]) > 12 or sum(len(cell) for row in table["rows"] for cell in row) > 2400
+            or _table_lines(table, "lncs") > _TABLE_CAPACITY["lncs"][1])
+
+
+def _table_parts(table: dict, layout: str) -> list[dict]:
+    """Consecutive row groups that each fit in one float; every row is kept, in order."""
+    characters, limit = _TABLE_CAPACITY[layout]
+    columns = len(table["columns"])
+    header = _row_lines(table["columns"], columns, characters) + 2
+    parts, current, used = [], [], header
+    for row in table["rows"]:
+        lines = _row_lines(row, columns, characters)
+        if current and used + lines > limit:
+            parts.append(current)
+            current, used = [], header
+        current.append(row)
+        used += lines
+    parts.append(current)
+    return [{**table, "rows": rows} for rows in parts]
+
+
+def _split_table(table: dict, wide: bool, width: str) -> list[str]:
+    """IEEE has no page-breaking tables in two columns: a tall table continues in further numbered-alike floats."""
+    parts = _table_parts(table, "ieee_wide" if wide else "ieee_column")
+    blocks = [_table(parts[0], wide, width)]
+    for part in parts[1:]:
+        blocks += ["\\addtocounter{table}{-1}", _table({**part, "title": table["title"] + " (continued)", "caption": ""}, wide, width)]
+    return blocks
 
 
 def _table(table: dict, wide: bool, width: str) -> str:
@@ -232,7 +279,7 @@ def _figure(index: int, figure: dict, wide: bool, width: str) -> tuple[str, str]
     name = f"figures/figure-{index}.png"
     caption = escape(figure.get("caption") or figure.get("title") or f"Figure {index}")
     environment = "figure*" if wide else "figure"
-    return name, "\n".join([f"\\begin{{{environment}}}[!t]", "\\centering", f"\\includegraphics[width={width}]{{{name}}}",
+    return name, "\n".join([f"\\begin{{{environment}}}[!t]", "\\centering", f"\\includegraphics[width={width},height=0.75\\textheight,keepaspectratio]{{{name}}}",
                             "\\caption{" + caption + "}", f"\\label{{fig:{index}}}", f"\\end{{{environment}}}"])
 
 
@@ -329,10 +376,15 @@ def render_latex(project: dict, paper_meta: dict, template_id: str, figures=(), 
         tex.append("\\section{" + escape(section["title"]) + "}")
         tables = doc["tables"] if section["id"] == doc["table_after"] else []
         wide = [table for table in tables if ieee and len(table["columns"]) > 3]
-        tex += [_table(table, True, "\\textwidth") for table in wide]  # full-width floats go to the next page top
+        tex += [block for table in wide for block in _split_table(table, True, "\\textwidth")]  # next page top
         tex.append(_paragraphs(section["body"], records, style))
-        tex += [_long_table(table, "\\linewidth") if not ieee and _long(table) else _table(table, False, width)
-                for table in tables if table not in wide]
+        for table in tables:
+            if table in wide:
+                continue
+            if ieee:
+                tex += _split_table(table, False, width)
+            else:
+                tex.append(_long_table(table, "\\linewidth") if _long(table) else _table(table, False, width))
     for index, (figure, content) in enumerate(figures, 1):
         wide = ieee and figure.get("span") == "full"
         name, block = _figure(index, figure, wide, "\\textwidth" if wide else width)
@@ -431,6 +483,9 @@ def log_checks(log: str) -> list[dict]:
     return issues
 
 
+_CAPTION = re.compile(r"(?:TABLE|Table|Fig\.|Figure)\s+[0-9IVXLC]+[.:]?\s")
+
+
 def pdf_checks(pdf: bytes, profile: dict, page_limit: int | None = None) -> tuple[dict, list[dict]]:
     """Measure the compiled PDF: page count, page size and the detected column layout of body pages."""
     import pymupdf
@@ -443,7 +498,12 @@ def pdf_checks(pdf: bytes, profile: dict, page_limit: int | None = None) -> tupl
             page = document[number]
             every = [block for block in page.get_text("blocks") if str(block[4]).strip()]
             all_blocks += every
-            blocks = [block for block in every if len(str(block[4]).split()) >= 8]
+            # Float captions and table bodies (between the table rules) say nothing about the body columns.
+            rules = [item["rect"] for item in page.get_drawings()
+                     if item["rect"].height < 2 and item["rect"].width > 0.2 * page.rect.width]
+            top, bottom = (min(rule.y0 for rule in rules), max(rule.y1 for rule in rules)) if len(rules) >= 2 else (0, -1)
+            blocks = [block for block in every if len(str(block[4]).split()) >= 8 and not _CAPTION.match(str(block[4]).strip())
+                      and not top <= (block[1] + block[3]) / 2 <= bottom]
             if number == 0:
                 blocks = [block for block in blocks if block[1] > page.rect.height * 0.35]  # below the title block
             page_blocks.append(blocks)
@@ -452,6 +512,8 @@ def pdf_checks(pdf: bytes, profile: dict, page_limit: int | None = None) -> tupl
         area = (max(block[2] for block in all_blocks) - min(block[0] for block in all_blocks)) if all_blocks else 0
         detected = []
         for blocks in page_blocks:
+            # Table cells are far narrower than any text column and do not count toward the body layout.
+            blocks = [block for block in blocks if block[2] - block[0] >= 0.3 * area]
             if len(blocks) < 2 or not area:
                 continue
             narrow = sum(1 for block in blocks if block[2] - block[0] < 0.6 * area)

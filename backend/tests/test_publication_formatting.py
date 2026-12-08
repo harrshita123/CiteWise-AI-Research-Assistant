@@ -85,6 +85,31 @@ class RenderingTests(unittest.TestCase):
         block = source[source.index("\\begin{longtable}"):]
         self.assertLess(block.index("\\caption"), block.index("\\endfirsthead"))
 
+    def test_tall_tables_keep_every_row_and_never_exceed_one_float(self):
+        quote = "A quoted finding with its page locator that runs for many words in a narrow column of the table. " * 2
+        rows = [[f"Study {index}", quote, quote, quote, quote, quote] for index in range(8)]
+        table = {"accepted": True, "title": "Comparison", "caption": "Quoted from the full text.",
+                 "columns": ["Study", "Objective", "Methods", "Data", "Findings", "Limitations"], "rows": rows}
+        project = {**PROJECT, "tables": [table]}
+        lncs = tex("springer_lncs", project)[0]
+        self.assertIn("\\begin{longtable}", lncs)  # few rows but tall: breaks across pages
+        ieee = tex("ieee_conference", project)[0]
+        self.assertGreater(ieee.count("\\begin{table*}"), 1)
+        self.assertIn("Comparison (continued)", ieee)
+        self.assertEqual(ieee.count("\\addtocounter{table}{-1}"), ieee.count("\\begin{table*}") - 1)
+        for index in range(8):
+            self.assertEqual(ieee.count(f"Study {index} &"), 1)
+            self.assertEqual(lncs.count(f"Study {index} &"), 1)
+
+    def test_figures_are_bounded_and_long_equations_shrink_only_when_too_wide(self):
+        files, _ = render_latex(PROJECT, META, "springer_lncs", [({"title": "Tall", "caption": "A tall figure."}, b"png")])
+        source = files["manuscript.tex"].decode()
+        self.assertIn("height=0.75\\textheight,keepaspectratio", source)
+        long = " + ".join(f"\\alpha_{index} x_{index}" for index in range(12))
+        project = {**PROJECT, "sections": [{"id": "intro", "title": "Introduction", "body": f"$$y = {long}$$"}]}
+        source = tex("ieee_conference", project)[0]
+        self.assertIn("\\resizebox{\\ifdim\\width>\\linewidth\\linewidth\\else\\width\\fi}{!}{$\\displaystyle y = " + long + "$}", source)
+
     def test_both_templates_render_the_same_canonical_manuscript(self):
         ieee = canonical(PROJECT, META)
         self.assertEqual([row["title"] for row in ieee["sections"]], ["Introduction", "Discussion"])
@@ -512,6 +537,27 @@ class RealCompilationTests(unittest.TestCase):
         self.assertIn("Fig. 1", text)
         self.assertIn("TABLE I", text)
         self.assertIn("[1]", text)
+
+    def test_tall_tables_and_long_equations_compile_without_float_overflow(self):
+        quote = "A quoted finding with its page locator that runs for many words in a narrow column of the table. " * 2
+        table = {"accepted": True, "title": "Comparison", "caption": "Quoted from the full text.",
+                 "columns": ["Study", "Objective", "Methods", "Data", "Findings", "Limitations"],
+                 "rows": [[f"Study {index}", quote, quote, quote, quote, quote] for index in range(9)]}
+        long = " + ".join(f"\\alpha_{index} x_{index}" for index in range(14))
+        project = {**PROJECT, "tables": [table], "sections": PROJECT["sections"][:3] + [
+            {"id": "disc", "title": "Discussion", "body": BODY * 3 + f"\n\n$$y = {long}$$\n\n" + BODY}]}
+        for template in ("springer_lncs", "ieee_conference"):
+            with self.subTest(template=template):
+                pdf, log = self.compile(template, project)
+                self.assertNotIn("Float too large", log)
+                self.assertEqual([row for row in log_checks(log) if row["severity"] == "blocking"], [])
+                measured, issues = pdf_checks(pdf, PROFILES[template])
+                self.assertEqual(issues, [])
+                import pymupdf
+                with pymupdf.open(stream=pdf, filetype="pdf") as document:
+                    text = " ".join(page.get_text() for page in document)
+                for index in range(9):
+                    self.assertIn(f"Study {index}", text)
 
     def test_lncs_pdf_is_single_column_with_unicode_long_title_and_many_authors(self):
         authors = [{"name": f"Author Number{index}", "organization": f"Institute {index % 3}", "country": "UK"} for index in range(9)]
