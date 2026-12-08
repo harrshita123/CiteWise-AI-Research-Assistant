@@ -170,6 +170,13 @@ def _indexed_passages(ingestion, owner, snapshot, paper_id, paper, claim, stored
                    "locator": str(row["page"] or row["section"]), "sourceFormat": row["source_format"]}
 
 
+def _bounded_index(ingestion, owner, paper_id, paper, source_id):
+    for offset in range(0, min(int(paper.get("chunk_count") or 0), 64), 16):
+        for chunk in ingestion.vectors.preview(owner, paper_id, offset=offset, limit=16):
+            if chunk.page_number > 0 or chunk.section:
+                yield _chunk_passage(chunk, paper_id, source_id)
+
+
 def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profiles):
     """Find one independently citable window per saved claim, or report why none qualified."""
     approved = {row["id"]: row["paperId"] for row in snapshot["references"]}
@@ -187,7 +194,7 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
         profile = profiles.get(source_id, ("", ""))
         candidates = ((row, row["text"][:PASSAGE_CHARS]) for row in stored)
         row, excerpt, gaps = _best_window(claim["text"], profile, candidates)
-        bundle, indexed = [], []
+        bundle, indexed, scoped_index = [], [], None
         if gaps:
             result["stored_rules"] = gaps
             def alternatives():
@@ -203,11 +210,8 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
         if gaps and len(_anchors(claim["text"])) == 1 and len(assertion_parts(claim["text"])) > 1:
             linked = {row["id"]: row for row in stored}
             # Cover non-adjacent locations without requesting new embeddings.
-            for offset in range(0, min(int(papers[paper_id].get("chunk_count") or 0), 64), 16):
-                for chunk in ingestion.vectors.preview(owner, paper_id, offset=offset, limit=16):
-                    if chunk.page_number > 0 or chunk.section:
-                        passage = _chunk_passage(chunk, paper_id, source_id)
-                        linked[passage["id"]] = passage
+            scoped_index = list(_bounded_index(ingestion, owner, paper_id, papers[paper_id], source_id))
+            linked.update((passage["id"], passage) for passage in scoped_index)
             anchor = next(iter(_anchors(claim["text"])))
             windows = [(candidate, window) for candidate in linked.values()
                        for window in dict.fromkeys(_windows(candidate["text"]))
@@ -226,7 +230,11 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
         result["rules"] = gaps
         if gaps:
             result["claim_text"] = claim["text"]
-            result["review_passages"] = review_passages(claim["text"], [*stored, *indexed])
+            if scoped_index is None and "missing_method_or_named_term" in gaps and numbers(claim["text"]):
+                # The nearest result may have dropped methodology. Look for
+                # the same measurements elsewhere in this approved source.
+                scoped_index = list(_bounded_index(ingestion, owner, paper_id, papers[paper_id], source_id))
+            result["review_passages"] = review_passages(claim["text"], [*stored, *indexed, *(scoped_index or [])])
         else:
             paper = papers[paper_id]
             metadata = paper.get("publication_identity") or {}
@@ -256,13 +264,17 @@ def _best_window(claim, profile, candidates):
 def review_passages(claim, passages):
     """Offer bounded, exact evidence for author review without endorsing a new assertion."""
     expected = numbers(strip_author_year(claim))
+    expected_terms = terms(claim)
+    claim_terms = _proposition_terms(claim)
     candidates = {}
     for row in passages:
         for _, quote in _numbered_extracts([{"id": "source", "text": row["text"]}], PASSAGE_CHARS).values():
             if not has_proposition_overlap(claim, [quote]):
                 continue
             shared = len(expected & numbers(quote))
-            rank = (shared, len(_proposition_terms(claim) & _proposition_terms(quote)))
+            alternative_methods = terms(quote) - expected_terms
+            rank = (shared, bool(shared and any("-" not in term for term in alternative_methods)),
+                    len(claim_terms & _proposition_terms(quote)))
             candidates.setdefault(quote, (rank, row))
     selected = sorted(candidates, key=lambda quote: candidates[quote][0], reverse=True)[:2]
     return [{"passage_id": candidates[quote][1]["id"], "source_id": candidates[quote][1]["sourceId"],

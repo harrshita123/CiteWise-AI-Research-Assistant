@@ -345,3 +345,36 @@ The urban heat attempt took 12.6 seconds. No revision was accepted in the live r
 The saved manuscripts, scientific claims, values, and citations were preserved.
 The independent public fixture shows that correctly extracting values is insufficient when the indexed
 section boundary loses the experiment label. [Audiovisual Stroop source](https://doi.org/10.1371/journal.pone.0210736)
+
+### Scientific claim review and public evidence regression
+
+When revision preflight finds unsupported findings, it shows the affected statement, the validation
+rules that stopped the rewrite, and up to two exact passages from the approved source. For a numerical
+claim with a missing method, it also checks a bounded part of that source's index for the same values
+with their methodology. The findings stay in the run's audit artifacts. The author can return to Write
+to make the correction, then run evidence verification and make a fresh similarity report.
+
+The archived adaptation fixture reproduced **13.2% adjusted textual similarity and 35 open issues**.
+The preflight rejected the original attribution with `missing_method_or_named_term` and surfaced
+the conclusion on PDF page 15. The approved paper reports 98–99% of full fine-tuning performance
+with fewer than 5% of trainable parameters for LoRA and QLoRA. Its table analysis on PDF page 9
+specifically reports the values for LoRA with rank 16–32. Li and Liang report comparable performance
+using 0.1% of parameters for their separate Prefix-Tuning experiments. The manuscript stayed unchanged
+in this replay, with zero model calls and zero accepted revisions.
+[Approved PDF](https://www.journalpro.ru/pdf-article/?id=15921) · [Prefix-Tuning](https://aclanthology.org/2021.acl-long.353/)
+
+| Independent public case | Observed result |
+| --- | --- |
+| Verbatim text with a correct source mapping | Excessive copying still requires review. |
+| Quotation carrying a numbered reference from inside the source | Missing attribution still requires review. |
+| Method on PDF page 5 and result on page 7 | Experiment 1 remained attached to both passages. The preflight recovered both exact page locators. |
+| Audio-only accuracy substituted for the incongruent condition | Rejected as a conflicting condition/value pair. The incongruent result is 94.8% and the audio-only result is 96.9%. |
+| Method attributed to a PET study | Rejected for a missing named method. |
+| Quotation with a source mapping | Permitted. Adjusted overlap was 0.0%. |
+| Unsupported six-month follow-up | Withheld for lack of a supporting finding. |
+
+These cases exercise the deterministic review and evidence preflight, including a replay of the
+original Stroop PDF. They do not measure generative model accuracy. The index retains the original
+passage, page, section and experiment label separately. Existing indexes remain readable. Inspect
+affected PDFs individually before refreshing an existing index.
+[Audiovisual Stroop study](https://doi.org/10.1371/journal.pone.0210736)
