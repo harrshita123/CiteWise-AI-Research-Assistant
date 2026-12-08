@@ -23,7 +23,9 @@ sudo useradd --create-home --user-group --shell /bin/bash "$compiler"
 uid=$(id -u "$compiler")
 runtime="/run/user/$uid"
 as_compiler() {
-    sudo -H -u "$compiler" env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
+    sudo -H -u "$compiler" env XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" \
+        XDG_CONFIG_HOME="/home/$compiler/.config" XDG_DATA_HOME="/home/$compiler/.local/share" \
+        DOCKER_CONFIG="/home/$compiler/.docker" "$@"
 }
 sudo mkdir -p /etc/systemd/system/user@.service.d
 printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/citewise-ci.conf >/dev/null
