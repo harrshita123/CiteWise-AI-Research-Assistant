@@ -146,6 +146,16 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
     {state?.needsAuthor?.length ? <p className="studio-note" role="status">
       {state.needsAuthor.length === 1 ? "One section contains" : `${state.needsAuthor.length} sections contain`} text you wrote, so CiteWise did not rewrite {state.needsAuthor.length === 1 ? "it" : "them"} automatically:{" "}
       {state.needsAuthor.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")}.</p> : null}
+    {state?.restored?.length ? <p className="studio-note" role="status">
+      After evidence verification, the rewrite of {state.restored.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")} kept
+      too little supported text, so the previous version was restored for you to revise.</p> : null}
+    {Object.entries(state?.literature ?? {}).some(([, row]) => row.needs_more_sources) && <div className="studio-note" role="status">
+      <p>The literature review found fewer than two indexed sources for {Object.entries(state!.literature!).filter(([, row]) => row.needs_more_sources).length === 1 ? "one section" : "some sections"},
+        so a synthesis across studies is limited. New sources need your approval before they are used.</p>
+      <div className="studio-actions">{Object.entries(state!.literature!).filter(([, row]) => row.needs_more_sources).map(([sectionId]) =>
+        <button key={sectionId} type="button" className="studio-button secondary" onClick={() => onWrite(sectionId)}>
+          Find sources for {project.sections.find(row => row.id === sectionId)?.title ?? "this section"}</button>)}</div>
+    </div>}
     {state?.stopped === "revision_limit" && <p className="studio-note" role="status">Automatic revision reached its limit of {maxAttempts} attempts. Review the remaining matches below.</p>}
     {state?.stopped === "revision_budget" && <p className="studio-note" role="status">Another automatic revision would exceed this project's model budget. Review the remaining matches below.</p>}
 

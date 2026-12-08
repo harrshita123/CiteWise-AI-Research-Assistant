@@ -110,7 +110,9 @@ export type Project = {
   literatureReview?: LiteratureReview;
   /** Latest originality state written by the orchestrator (the report itself is stored server-side). */
   originality?: { status: string; reportId?: string; attempt?: number; runId?: string; updated?: string;
-    adjustedSimilarity?: number | null; rawSimilarity?: number | null; needsAuthor?: string[]; stopped?: string | null };
+    adjustedSimilarity?: number | null; rawSimilarity?: number | null; needsAuthor?: string[]; stopped?: string | null; restored?: string[];
+    literature?: Record<string, { matches: number; matched_sources: string[]; pages: number[]; missing_attribution: number;
+      alternative_passages: number; distinct_sources: number; needs_more_sources: boolean }> };
   /** Publication metadata entered by the author for formatted output; nothing here is generated. */
   publication?: { template?: string; authors?: { name: string; department: string; organization: string; city: string;
     country: string; email: string; orcid: string; corresponding: boolean }[]; running_title?: string;

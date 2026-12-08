@@ -1590,6 +1590,7 @@ async def _dispatch(store, job, agents, role, payload):
 
 ORIGINALITY_FIXED = DETERMINISTIC | {"results", "methods", "keywords", "references"}
 ORIGINALITY_ESTIMATED_VERIFY = 2
+ORIGINALITY_KEEP_SHARE = 0.4  # a rewrite keeping less than this share of the words is restored for the author
 
 
 def originality_open_matches(report, section_id=None):
@@ -1618,12 +1619,37 @@ async def originality_step(app, job, step):
     attempt = int(step.get("attempt") or 0)
     if repository is None:
         return {"kind": "originality", "status": "failed", "reason": "originality_unavailable", "attempt": attempt}, []
+    restored = []
+    if step.get("before"):
+        # A rewrite that verification emptied (or cut to a fraction) must not count as an improvement: the previous
+        # text and statements come back and the section goes to the author. Measured before the recheck.
+        regenerated = next((row["data"].get("regenerating") or [] for row in reversed(job["artifacts"])
+                            if row.get("role") == "originality_check"), [])
+        def restore_lost(project):
+            for section_id in regenerated:
+                section = next((row for row in project.get("sections", []) if row["id"] == section_id), None)
+                previous = next((entry for entry in reversed((project.get("sectionHistory") or {}).get(section_id, []))
+                                 if entry.get("runId") == job["_id"]), None)
+                if not section or not previous:
+                    continue
+                before_words, after_words = len(previous.get("body", "").split()), len(section.get("body", "").split())
+                if before_words and after_words < ORIGINALITY_KEEP_SHARE * before_words:
+                    section["body"] = previous.get("body", "")
+                    if previous.get("generated") is not None:
+                        section["generated"] = previous["generated"]
+                    project["claims"] = [row for row in project.get("claims", []) if row.get("sectionId") != section_id] + list(previous.get("claims") or [])
+                    restored.append({"section": section_id, "words_before": before_words, "words_after": after_words})
+            return {"restored": len(restored)}
+        await persist(app, job, restore_lost)
+        if restored:
+            event("ORIGINALITY_REVISION_RESTORED", project_id=job["project"], run_id=job["_id"], attempt=attempt, section_count=len(restored))
     record = await app.state.studio_repository.find(job["owner"], job["project"])
     report = await originality_check(app.state, job["owner"], job["project"], record, trigger="orchestrator",
                                      attempt=attempt, run_id=job["_id"])
     policy, metrics = report.get("policy") or {}, report.get("metrics") or {}
     project = record["project"]
-    data = {"kind": "originality", "report_id": report["_id"], "status": report["status"], "attempt": attempt,
+    data = {"kind": "originality", "report_id": report["_id"], "status": report["status"], "attempt": attempt, "restored": restored,
+            "eligible_words": metrics.get("eligible_words"),
             "raw_similarity": metrics.get("raw_similarity"), "adjusted_similarity": metrics.get("adjusted_similarity"),
             "open_issues": (report.get("summary") or {}).get("open_issues", 0), "affected_sections": report.get("affected_sections", []),
             "coverage": {key: (report.get("coverage") or {}).get(key) for key in
@@ -1631,7 +1657,8 @@ async def originality_step(app, job, step):
     if step.get("before"):
         previous = await repository.find(job["owner"], job["project"], step["before"])
         data["before"] = {"report_id": step["before"], "adjusted_similarity": ((previous or {}).get("metrics") or {}).get("adjusted_similarity"),
-                          "open_issues": ((previous or {}).get("summary") or {}).get("open_issues")}
+                          "open_issues": ((previous or {}).get("summary") or {}).get("open_issues"),
+                          "eligible_words": ((previous or {}).get("metrics") or {}).get("eligible_words")}
         event("ORIGINALITY_RECHECK_COMPLETED", project_id=job["project"], run_id=job["_id"], attempt=attempt, status=report["status"],
               adjusted_similarity=metrics.get("adjusted_similarity"), previous_similarity=data["before"]["adjusted_similarity"])
     extension, state = [], report["status"]
@@ -1642,7 +1669,8 @@ async def originality_step(app, job, step):
             row = sections.get(section_id)
             if not row:
                 continue
-            if section_role(row["title"]) in ORIGINALITY_FIXED or unmapped_sentences(project, row):
+            if section_role(row["title"]) in ORIGINALITY_FIXED or unmapped_sentences(project, row) or any(
+                    item["section"] == section_id for item in restored):
                 needs_author.append(section_id)  # author-written or deterministic text is never rewritten automatically
             else:
                 regenerable.append(section_id)
@@ -1669,7 +1697,8 @@ async def originality_step(app, job, step):
         data.update(regenerating=regenerable, needs_author=needs_author)
     summary = {"status": state, "reportId": report["_id"], "attempt": attempt, "runId": job["_id"], "updated": now().isoformat(),
                "adjustedSimilarity": metrics.get("adjusted_similarity"), "rawSimilarity": metrics.get("raw_similarity"),
-               "needsAuthor": data.get("needs_author", []), "stopped": data.get("stopped")}
+               "needsAuthor": data.get("needs_author", []), "stopped": data.get("stopped"),
+               "restored": [item["section"] for item in restored]}
     def record_state(project):
         project["originality"] = {**(project.get("originality") or {}), **summary}
         return {"status": state}

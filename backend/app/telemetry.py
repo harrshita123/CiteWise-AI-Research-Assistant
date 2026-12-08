@@ -54,6 +54,7 @@ _MESSAGES = {
     "MANUSCRIPT_SECTION_REGENERATED": ("ORIGINALITY REVISION", "Affected section regenerated"),
     "EVIDENCE_RECHECK_COMPLETED": ("ORIGINALITY REVISION", "Evidence verification repeated after revision"),
     "ORIGINALITY_RECHECK_COMPLETED": ("ORIGINALITY REVISION", "Originality rechecked after revision"),
+    "ORIGINALITY_REVISION_RESTORED": ("ORIGINALITY REVISION", "Emptied rewrite restored to the previous version for the author"),
     "REVISION_LIMIT_REACHED": ("ORIGINALITY REVISION", "Automatic revision limit reached; human review required"),
     "PUBLICATION_TEMPLATE_SELECTED": ("FORMATTING", "Publication template selected"),
     "MANUSCRIPT_RENDER_STARTED": ("FORMATTING", "Manuscript rendering started"),

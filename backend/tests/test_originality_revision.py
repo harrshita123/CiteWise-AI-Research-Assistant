@@ -136,6 +136,21 @@ class RevisionLoopTests(unittest.TestCase):
         self.assertEqual(call.args[1]["data"]["status"], "no_unresolved_issues")
         self.assertEqual(call.kwargs["extend"], [])
 
+    def test_a_rewrite_emptied_by_verification_is_restored_not_counted_as_improvement(self):
+        harness = Harness(project(""))
+        harness.saved["project"]["sectionHistory"] = {"intro": [{"runId": "run", "body": COPIED, "generated": {"state": "verified"},
+                                                                 "claims": [{"id": "c1", "sectionId": "intro", "text": COPIED, "sourceId": "other"}]}]}
+        job = harness.job([{"role": "originality_check", "attempt": 1, "before": "previous"}])
+        job["artifacts"] = [{"role": "originality_check", "data": {"regenerating": ["intro"]}}]
+        call = harness.run(job)
+        data = call.args[1]["data"]
+        self.assertEqual(data["restored"], [{"section": "intro", "words_before": 17, "words_after": 0}])
+        self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED)  # the previous text came back
+        self.assertEqual(data["status"], "revision_required")  # and is measured as it is, not as an empty section
+        self.assertEqual(data["needs_author"], ["intro"])
+        self.assertEqual(call.kwargs["extend"], [])  # a restored section is not rewritten again automatically
+        self.assertEqual(harness.saved["project"]["originality"]["restored"], ["intro"])
+
     def test_literature_step_preserves_a_full_version_and_reassesses_sources(self):
         harness = Harness(project())
         first = harness.run(harness.job([{"role": "originality_check", "attempt": 0}]))
