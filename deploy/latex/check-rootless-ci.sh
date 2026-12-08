@@ -57,7 +57,7 @@ as_compiler docker --host "unix://$runtime/docker.sock" info \
     --format '{{json .SecurityOptions}}|{{.CgroupVersion}}|{{.CgroupDriver}}|{{.MemoryLimit}}|{{.SwapLimit}}|{{.CPUCfsQuota}}|{{.PidsLimit}}'
 sudo cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
 docker start citewise-ci-registry >/dev/null
-curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 3 http://127.0.0.1:5000/v2/ >/dev/null
+curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 3 http://127.0.0.1:5000/v2/ >/dev/null
 child=$(as_compiler cat "$runtime/dockerd-rootless/child_pid")
 [[ "$child" =~ ^[1-9][0-9]*$ ]]
 test "$(sudo readlink "/proc/$child/ns/net")" != "$(readlink /proc/self/ns/net)"
@@ -74,7 +74,7 @@ sudo systemd-run --quiet --unit=citewise-registry-host socat \
 sudo systemd-run --quiet --unit=citewise-registry-guest nsenter --target "$child" --net socat \
     TCP4-LISTEN:5000,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$bridge/registry.sock"
 digest=${image##*@}
-sudo nsenter --target "$child" --net curl --fail --silent --show-error --retry 5 --retry-connrefused \
+sudo nsenter --target "$child" --net curl --fail --silent --show-error --retry 5 --retry-all-errors \
     --max-time 5 -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
     "http://127.0.0.1:5000/v2/citewise-latex/manifests/$digest" |
     sha256sum | awk '{print "sha256:" $1}' | grep -Fx "$digest"
