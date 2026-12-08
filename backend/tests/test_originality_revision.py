@@ -137,6 +137,12 @@ class EvidencePreflightTests(unittest.TestCase):
         self.assertEqual([row["status"] for row in coverage], ["supported", "supported"])
         self.assertEqual(conflicts, [])
         self.assertEqual(linked_bundle(claim, [pages[0], (pages[1][0], result.replace("Experiment A", "Experiment B"))])[0], [])
+        result_text = "Classification error for underwater acoustic signals fell by 12%."
+        same_experiment = ({**pages[1][0], "experiment": "Experiment A"}, result_text)
+        bundle, _, _ = linked_bundle(claim, [pages[0], same_experiment])
+        self.assertEqual([row["text"] for row in bundle], [method, result_text])
+        different_experiment = ({**pages[1][0], "experiment": "Experiment B"}, result_text)
+        self.assertEqual(linked_bundle(claim, [pages[0], different_experiment])[0], [])
         opposing = ({**pages[1][0], "id": "paper:12:hash", "locator": "12"}, result.replace("12%", "8%"))
         conflict_bundle, _, conflicts = linked_bundle(claim, [*pages, opposing])
         self.assertEqual(conflict_bundle, [])

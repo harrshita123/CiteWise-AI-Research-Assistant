@@ -392,8 +392,12 @@ def _attributed_sources(section, claims, start, end) -> set[str]:
             found.add(claim["sourceId"])
     sentence_end = body.find(". ", end)
     window = body[start:sentence_end + 1 if sentence_end >= 0 else len(body)]
-    found |= {marker["value"] for marker in citation_markers(window) if marker["kind"] == "source"}
-    if any(marker["kind"] != "source" for marker in citation_markers(window)):
+    quotes = quoted_spans(body)
+    markers = [marker for marker in citation_markers(window)
+               if not _within(quotes, start + marker["start"], start + marker["end"])]
+    found |= {marker["value"] for marker in markers if marker["kind"] == "source"}
+    # A numbered reference reproduced inside a quotation belongs to the source.
+    if any(marker["kind"] != "source" for marker in markers):
         found.add("*inline*")  # a numeric or author-year citation the text carries itself
     return found
 

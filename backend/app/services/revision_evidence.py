@@ -84,10 +84,19 @@ def _anchors(text):
 
 
 def _experiment_matches(row, excerpt, anchor):
-    # Metadata can disqualify a window, but only original text can establish
-    # the scope of an assertion in the verification pass.
     tagged = _anchors(row.get("experiment") or "")
-    return (not tagged or tagged == {anchor}) and _anchors(excerpt) == {anchor}
+    explicit = _anchors(excerpt)
+    return explicit == {anchor} and (not tagged or tagged == {anchor}) or not explicit and tagged == {anchor}
+
+
+def _scoped_gaps(claim, row, excerpt, profile):
+    anchors = _anchors(claim)
+    if len(anchors) == 1 and _experiment_matches(row, excerpt, next(iter(anchors))) and not _anchors(excerpt):
+        # The heading defines scope for retrieval. The excerpt sent to the
+        # verifier and displayed to the reader remains original source text.
+        claim = re.sub(r"^In\s+", "", claim, flags=re.I)
+        claim = _EXPERIMENT.sub("", claim).lstrip(", ")
+    return evidence_gaps(claim, excerpt, profile)
 
 
 def linked_bundle(claim, passages, profile=("", "")):
@@ -109,7 +118,7 @@ def linked_bundle(claim, passages, profile=("", "")):
             for _, quote in _numbered_extracts([{"id": "source", "text": excerpt}], 480).values():
                 observed = _EXPERIMENT.sub("", quote)
                 actual = numbers(observed)
-                if (expected and actual and not expected & actual and _anchors(quote) == {anchor}
+                if (expected and actual and not expected & actual and _experiment_matches(row, quote, anchor)
                         and has_proposition_overlap(measures, [observed]) and has_proposition_overlap(observed, [measures])
                         and {unit for _, unit in _units(measures)} & {unit for _, unit in _units(observed)}):
                     conflicts.append({"component": f"finding_{index}", "passage_id": row["id"], "locator": row["locator"]})
@@ -129,7 +138,8 @@ def linked_bundle(claim, passages, profile=("", "")):
             chosen[row["id"]] = {**row, "text": excerpt}
     if conflicts or any(row["rules"] for row in coverage) or not 2 <= len(chosen) <= 3:
         return [], coverage, conflicts
-    if evidence_gaps(claim, " ".join(row["text"] for row in chosen.values()), profile):
+    combined = " ".join(row["text"] for row in chosen.values())
+    if _scoped_gaps(claim, {"experiment": _EXPERIMENT.search(claim).group()}, combined, profile):
         return [], coverage, conflicts
     return list(chosen.values()), coverage, conflicts
 
@@ -231,7 +241,11 @@ def prepare_revision_evidence(ingestion, owner, snapshot, papers, claims, profil
 def _best_window(claim, profile, candidates):
     best = (None, "", ["missing_finding"])
     for row, excerpt in candidates:
-        gaps = evidence_gaps(claim, excerpt, profile)
+        anchors = _anchors(claim)
+        tagged = _anchors(row.get("experiment") or "")
+        if anchors and tagged and anchors != tagged:
+            continue
+        gaps = _scoped_gaps(claim, row, excerpt, profile)
         if not gaps:
             return row, excerpt, gaps
         if not best[0] or len(gaps) < len(best[2]):
