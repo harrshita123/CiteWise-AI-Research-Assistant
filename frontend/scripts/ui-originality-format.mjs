@@ -1,5 +1,6 @@
 // Browser walkthrough of the Originality Check and Format stages with an isolated test project (no model calls).
 // Usage: node scripts/ui-originality-format.mjs <base-url> <out-dir> [theme] [WxH] [project-id]
+import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 
@@ -8,7 +9,11 @@ const [width, height] = size.split("x").map(Number);
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
-await context.addInitScript(value => localStorage.setItem("citewise-theme", value), theme);
+await context.addInitScript(value => {
+  if (window === window.top && (location.protocol === "http:" || location.protocol === "https:")) {
+    localStorage.setItem("citewise-theme", value);
+  }
+}, theme);
 const page = await context.newPage();
 const problems = [];
 page.on("pageerror", error => problems.push(error.message));
@@ -40,17 +45,23 @@ if (await row.count()) {
 }
 await page.getByRole("button", { name: "Continue to Format" }).click();
 await page.waitForSelector(".studio-format");
-await page.waitForSelector(".studio-format-frame, .studio-format-empty", { timeout: 90000 });
-await page.waitForFunction(() => !document.body.innerText.includes("Formatting…"), null, { timeout: 90000 });
-await page.waitForTimeout(2500);
-await shot("format-ieee");
-await page.getByLabel(/Springer LNCS/).check();
-await page.waitForFunction(() => !document.body.innerText.includes("Formatting…") && !document.body.innerText.includes("Applying"), null, { timeout: 90000 });
-await page.waitForTimeout(2500);
-await shot("format-lncs");
+for (const [name, title, columns] of [["ieee", "IEEE Conference", 2], ["lncs", "Springer LNCS", 1]]) {
+  await page.getByRole("radio", { name: new RegExp(title) }).check();
+  await page.locator(`iframe.studio-format-frame[title^="${title}"]`).waitFor({ timeout: 90000 });
+  await page.getByText(new RegExp(`${columns}-column body measured`)).waitFor({ timeout: 90000 });
+  const frame = page.locator(".studio-format-frame");
+  const href = page.getByRole("link", { name: "Download PDF" });
+  await href.waitFor();
+  const preview = await context.request.get(new URL(await frame.getAttribute("src"), base).href);
+  const download = await context.request.get(new URL(await href.getAttribute("href"), base).href);
+  assert.ok(preview.ok() && download.ok());
+  assert.deepEqual(await preview.body(), await download.body());
+  await shot(`format-${name}`);
+}
 await page.getByRole("button", { name: "Continue to Review & Export" }).click();
 await page.waitForSelector(".studio-readiness");
 await page.waitForTimeout(1200);
 await shot("review-export");
 console.log(JSON.stringify({ captured: out, problems }, null, 1));
 await browser.close();
+assert.deepEqual(problems, []);
