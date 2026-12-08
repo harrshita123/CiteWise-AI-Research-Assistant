@@ -284,3 +284,35 @@ Those offline checks do not establish that either excerpt entails every part of 
 Initial writing already builds a structured evidence plan, groups related findings, records cited source IDs,
 and checks sentences and claims before manuscript review. The local writer receives study-design and scope
 guidance and a ledger of points already covered. The originality review remains necessary for the finished text.
+
+### Evidence-completeness follow-up
+
+The preflight checks the exact excerpt sent to the reviser against the recorded finding, numbers and units,
+named methods, conditions, scope, qualifications, and attribution. If the stored excerpt has a gap,
+the worker checks nearby chunks and then ranks passages from the same approved paper. It records
+the remaining gap and stops before inference if no single citable window qualifies. The existing
+claim verification and originality acceptance criteria still apply to proposals.
+
+| Frozen fixture | Saved similarity | Open issues | Preflight outcome | New inference calls |
+| --- | ---: | ---: | --- | ---: |
+| Parameter-efficient adaptation | 13.2% | 35 | The stored excerpt lacked the method and task names. No qualifying 850-character window was found in the bounded lookup or the offline audit of all 51 indexed chunks. | 0 |
+| Urban heat literature review | 27.6% | 46 | The stored excerpt passed preflight. | 0 |
+
+Revision results now record the validation stage, rule, affected claim, and failure flags without
+manuscript text. The historical Qwen urban heat proposal was unavailable, so its exact rejection
+rule remains unknown. A regression test reproduces a separate defect in comparative sections:
+an isolated replacement was required to contain two sources even when an unchanged, verified
+claim retained the second source. The check now accounts for that retained claim.
+
+Initial drafting flags substantial exact matches against offered passages and preserves attributed
+quotations. These flags are advisory while evidence is assessed. The full manuscript originality
+check remains the acceptance gate, so substantial overlap cannot be cleared by flagging it alone.
+
+The Qwen2.5 14B comparison remains pending. The Ollama manifest totals 8,988,124,069 bytes,
+and local free storage fluctuated around the weight size with existing swap usage. No weights were
+downloaded and no model route was activated.
+
+For a separate release option, set `ORCHESTRA_AUTOMATIC_ORIGINALITY_REVISION_ENABLED=false`
+only after approval. This keeps detection, author review, and publication formatting available,
+preserves the final originality check for release-ready PDFs, and skips automatic revision stages
+already queued. The default preserves the current configuration.
