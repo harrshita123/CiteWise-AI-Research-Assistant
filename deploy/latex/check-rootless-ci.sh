@@ -187,10 +187,28 @@ for directory in (root / "fixtures").iterdir():
         raise
     (root / "output" / f"{directory.name}.pdf").write_bytes(pdf)
     print(f"{directory.name} compiled through the restricted socket in {monotonic() - start:.3f}s")
+from app.services.writing_errors import WritingProviderError
+start = monotonic()
+looping = b"\\documentclass{article}\\begin{document}\\def\\spin{\\spin}\\spin\\end{document}\n"
+try:
+    compile_pdf({"manuscript.tex": looping}, image, service_socket="/run/citewise-latex.sock")
+except WritingProviderError as error:
+    assert error.category == "latex_timeout", error.category
+else:
+    raise SystemExit("A non-terminating document produced a PDF")
+print(f"Non-terminating document stopped with latex_timeout after {monotonic() - start:.3f}s")
+start = monotonic()
+directory = next((root / "fixtures").iterdir())
+files = {str(path.relative_to(directory)): path.read_bytes() for path in directory.rglob("*") if path.is_file()}
+assert compile_pdf(files, image, service_socket="/run/citewise-latex.sock").startswith(b"%PDF-")
+print(f"Worker recovered after the timeout: {directory.name} compiled in {monotonic() - start:.3f}s")
 PY
 stop_load
 trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
-sudo cp "$stage"/output/*.pdf "$FIXTURES/"
+# The output folder belongs to the application identity (0700), so the glob is expanded by root.
+sudo sh -c 'cp "$1"/output/*.pdf "$2"/' copy "$stage" "$FIXTURES"
+test -z "$(as_compiler env DOCKER_HOST="unix://$runtime/docker.sock" docker ps -aq --filter name=citewise-latex-)"
+echo "No compiler containers remain after the timeout"
 python - <<'PY'
 import os
 from pathlib import Path

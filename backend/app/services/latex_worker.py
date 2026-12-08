@@ -56,7 +56,7 @@ def request_compile(files, image, path):
                     raise WritingProviderError("latex_invalid_packet")
                 response = json.loads(payload)
         if error := response.get("error"):
-            if error in {"latex_compile_failed", "invalid_compiled_pdf"}:
+            if error in {"latex_compile_failed", "invalid_compiled_pdf", "latex_runtime_failed"}:
                 raise CompileFailed(error, response.get("log", ""))
             raise WritingProviderError(error)
         pdf = base64.b64decode(response["pdf"], validate=True)
