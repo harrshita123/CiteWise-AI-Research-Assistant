@@ -19,7 +19,9 @@ export type OriginalityReport = { id?: string; status: string; status_label: str
     permitted_matches: number; semantic_indicators: number; sections_over_threshold: string[]; overall_over_threshold: boolean };
   coverage?: { sources_total: number; full_text_sources: number; abstract_only_sources: number; unavailable_sources: number;
     coverage_ratio: number; scope: string; available: { title: string; basis: string }[]; abstract_only: { title: string }[];
-    unavailable: { title: string; reason: string }[] };
+    unavailable: { title: string; reason: string }[];
+    external?: { enabled: boolean; discovered: number; accessible: number; compared: number; query_basis: string;
+      unavailable: { title: string; reason: string }[]; compared_sources: { title: string; doi?: string | null }[]; error?: string } };
   affected_sections?: string[]; model_calls?: number; duration_ms?: number };
 
 export const OPEN_STATES = new Set(["revision_required", "human_review_required"]);
@@ -74,6 +76,8 @@ export const METHOD_LABELS: Record<string, string> = { exact: "Exact match", nea
 export function originalityStageLabel(role: string | undefined, attempt: number | null | undefined, action?: string | null) {
   if (role === "originality_check") return attempt ? `Rechecking revised manuscript (revision ${attempt})` : "Checking manuscript originality";
   if (role === "originality_literature") return "Returning to literature review";
+  if (role === "originality_outline") return "Reassessing the outline";
+  if (role === "publication_format") return "Applying the publication template";
   if (action === "originality") return "Regenerating affected sections";
   return "";
 }
@@ -98,4 +102,25 @@ export function authorProblems(author: Author) {
   if (author.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(author.email)) problems.push("Email is not valid");
   if (author.orcid && !/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(author.orcid)) problems.push("ORCID must look like 0000-0000-0000-0000");
   return problems;
+}
+
+export const GATE_CHECKS: Record<string, string> = {
+  completeness: "section completeness", supported_claims: "supported statements", numbers: "numbers and units",
+  method_terms: "method and named terms", attribution: "source attribution", meaning: "meaning of findings",
+};
+
+export type GateResult = { section: string; accepted: boolean; failed: string[];
+  checks: Record<string, { passed: boolean; [key: string]: number | boolean }> };
+export type AttemptSummary = { attempt: number; status: string; adjusted: number | null; words: number | null; openIssues: number;
+  gate: GateResult[]; restored: { section: string; failed: string[]; lost?: Record<string, string[]> }[]; stopped?: string | null };
+
+/** One row per originality check of a run, from the run's own stage artifacts. */
+export function attemptTimeline(artifacts: { role: string; data: Record<string, unknown> }[] | undefined): AttemptSummary[] {
+  return (artifacts ?? []).filter(row => row.role === "originality_check" && row.data?.kind === "originality").map(row => {
+    const data = row.data as Record<string, unknown>;
+    return { attempt: Number(data.attempt ?? 0), status: String(data.status ?? ""), adjusted: (data.adjusted_similarity as number | null) ?? null,
+      words: (data.eligible_words as number | null) ?? null, openIssues: Number(data.open_issues ?? 0),
+      gate: (data.quality_gate as GateResult[] | undefined) ?? [], restored: (data.restored as AttemptSummary["restored"] | undefined) ?? [],
+      stopped: (data.stopped as string | null | undefined) ?? null };
+  });
 }

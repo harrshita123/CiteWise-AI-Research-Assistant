@@ -2,17 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "./model";
 import { orchestraRun, orchestraRuns, performRunAction, startOrchestra, type OrchestraRun } from "./orchestraApi";
 import { decideMatch, originalityHistory, originalityReport, runOriginalityCheck, type ReportHistoryRow } from "./originalityApi";
-import { headline, highlightSegments, matchesBySection, METHOD_LABELS, OPEN_STATES, openMatches, originalityStageLabel,
-  similarityText, type OriginalityMatch, type OriginalityReport } from "./originality";
+import { attemptTimeline, GATE_CHECKS, headline, highlightSegments, matchesBySection, METHOD_LABELS, OPEN_STATES, openMatches,
+  originalityStageLabel, similarityText, type OriginalityMatch, type OriginalityReport } from "./originality";
 import { isActive } from "./runSync";
 import { getStudioProject } from "./studioApi";
 
 type Props = {
-  project: Project; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
+  project: Project; update: (patch: Partial<Project>) => void; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
   adoptServerCopy: (project: Project, version: number) => void; onWrite: (sectionId?: string) => void; onFormat: () => void;
 };
 
-const ORIGINALITY_ROLES = new Set(["originality_check", "originality_literature"]);
+const ORIGINALITY_ROLES = new Set(["originality_check", "originality_literature", "originality_outline"]);
 const severityLabel = { high: "High", medium: "Medium", low: "Low" } as const;
 
 function runLabel(run: OrchestraRun, project: Project) {
@@ -33,7 +33,7 @@ function followed(runs: OrchestraRun[]) {
     .sort((a, b) => String(b.updated ?? b.created ?? "").localeCompare(String(a.updated ?? a.created ?? "")))[0];
 }
 
-export default function OriginalityStage({ project, accountReady, syncProject, adoptServerCopy, onWrite, onFormat }: Props) {
+export default function OriginalityStage({ project, update, accountReady, syncProject, adoptServerCopy, onWrite, onFormat }: Props) {
   const [report, setReport] = useState<OriginalityReport>();
   const [history, setHistory] = useState<ReportHistoryRow[]>([]);
   const [run, setRun] = useState<OrchestraRun>();
@@ -119,6 +119,7 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
   const unresolved = openMatches(report);
   const state = project.originality;
   const maxAttempts = Number(report?.policy?.max_revision_attempts ?? 3);
+  const timeline = attemptTimeline(run?.artifacts as { role: string; data: Record<string, unknown> }[] | undefined);
   const sections = project.sections.filter(section => groups.has(section.id) || metrics?.sections.some(row => row.section_id === section.id));
 
   return <section className="studio-panel studio-stack studio-originality" aria-labelledby="originality-title">
@@ -133,6 +134,12 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
         onClick={() => void revise()}>{busy === "revise" ? "Starting…" : "Revise automatically"}</button>}
       <button type="button" className="studio-button secondary" disabled={active} onClick={onFormat}>Continue to Format</button>
     </div>
+    <label className="studio-check studio-originality-optin">
+      <input type="checkbox" checked={Boolean(project.originalityPolicy?.external_discovery)} disabled={active || Boolean(busy)}
+        onChange={event => update({ originalityPolicy: { ...(project.originalityPolicy ?? {}), external_discovery: event.target.checked } })} />
+      <span>Also compare with open-access publications found by a topic search
+        <small>Only the title and keywords are sent to the academic search services CiteWise already uses. Your manuscript text is never sent. Nothing is added to your sources.</small></span>
+    </label>
     {error && <p role="alert" className="studio-note">{error}</p>}
     {active && run && <div className="studio-originality-progress" role="status" aria-live="polite">
       <span className="studio-spinner" aria-hidden="true" />
@@ -147,8 +154,8 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
       {state.needsAuthor.length === 1 ? "One section contains" : `${state.needsAuthor.length} sections contain`} text you wrote, so CiteWise did not rewrite {state.needsAuthor.length === 1 ? "it" : "them"} automatically:{" "}
       {state.needsAuthor.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")}.</p> : null}
     {state?.restored?.length ? <p className="studio-note" role="status">
-      After evidence verification, the rewrite of {state.restored.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")} kept
-      too little supported text, so the previous version was restored for you to revise.</p> : null}
+      The rewrite of {state.restored.map(sectionId => project.sections.find(row => row.id === sectionId)?.title).filter(Boolean).join(", ")} lost
+      supported information, so the previous version was kept{state.status === "human_review_required" ? " for you to revise" : " and the section was revised again"}.</p> : null}
     {Object.entries(state?.literature ?? {}).some(([, row]) => row.needs_more_sources) && <div className="studio-note" role="status">
       <p>The literature review found fewer than two indexed sources for {Object.entries(state!.literature!).filter(([, row]) => row.needs_more_sources).length === 1 ? "one section" : "some sections"},
         so a synthesis across studies is limited. New sources need your approval before they are used.</p>
@@ -166,8 +173,10 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
         <small>{similarityText(metrics.matched_words_raw, metrics.eligible_words, metrics.raw_similarity)}</small></dd></div>}
       <div><dt>Unresolved issues</dt><dd><strong>{report?.summary?.open_issues ?? 0}</strong>
         <small>{report?.summary ? `${report.summary.matches} matches, ${report.summary.attributed_matches} attributed` : ""}</small></dd></div>
-      {coverage && <div><dt>Sources compared</dt><dd><strong>{coverage.full_text_sources + coverage.abstract_only_sources} of {coverage.sources_total}</strong>
+      {coverage && <div><dt>Project sources compared</dt><dd><strong>{coverage.full_text_sources + coverage.abstract_only_sources} of {coverage.sources_total}</strong>
         <small>{coverage.full_text_sources} full text · {coverage.abstract_only_sources} abstract only · {coverage.unavailable_sources} unavailable</small></dd></div>}
+      {coverage?.external && <div><dt>Open-access search</dt><dd><strong>{coverage.external.compared} compared</strong>
+        <small>{coverage.external.discovered} discovered · {coverage.external.accessible} accessible · {coverage.external.unavailable.length} not accessible</small></dd></div>}
       {report?.attempt !== undefined && report.status !== "not_checked" && <div><dt>Revision</dt><dd><strong>{report.attempt}</strong><small>of up to {maxAttempts} automatic</small></dd></div>}
     </dl>
 
@@ -230,8 +239,24 @@ export default function OriginalityStage({ project, accountReady, syncProject, a
         {coverage.available.map(row => <li key={"a" + row.title}><span>{row.title}</span><small>{row.basis}</small></li>)}
         {coverage.abstract_only.map(row => <li key={"b" + row.title}><span>{row.title}</span><small>Abstract only</small></li>)}
         {coverage.unavailable.map(row => <li key={"c" + row.title}><span>{row.title}</span><small>Not compared: {row.reason}</small></li>)}
+        {coverage.external?.compared_sources.map(row => <li key={"e" + row.title}><span>{row.title}</span><small>Open-access search · full text</small></li>)}
+        {coverage.external?.unavailable.map(row => <li key={"f" + row.title}><span>{row.title}</span><small>Open-access search · not accessible ({row.reason.replaceAll("_", " ")})</small></li>)}
       </ul>
+      <p className="studio-muted">Coverage is limited to these publications. This is not a comprehensive plagiarism database check.</p>
     </details>}
+    {timeline.length > 1 && <section className="studio-originality-timeline" aria-label="Automatic revision">
+      <h3>Automatic revision</h3>
+      <ol>{timeline.map(row => <li key={row.attempt}>
+        <strong>{row.attempt === 0 ? "First check" : `After revision ${row.attempt}`}</strong>
+        <span>{row.adjusted ?? "n/a"}% textual similarity{row.words ? ` of ${row.words} words` : ""} · {row.openIssues} open issues</span>
+        {row.gate.length > 0 && <ul>{row.gate.map(gate => <li key={gate.section} className={gate.accepted ? "is-accepted" : "is-rejected"}>
+          {project.sections.find(item => item.id === gate.section)?.title ?? "Section"}: {gate.accepted ? "rewrite kept every checked finding"
+            : `rewrite rolled back (lost ${gate.failed.map(name => GATE_CHECKS[name] ?? name).join(", ")})`}
+        </li>)}</ul>}
+        {row.stopped && <small>Stopped: {row.stopped === "revision_limit" ? "attempt limit reached" : row.stopped === "revision_budget" ? "model budget" : "author text"}</small>}
+      </li>)}</ol>
+      {run && <p className="studio-muted">{run.dispatches} model calls for this run{run.created && run.updated ? ` · ${Math.max(1, Math.round((Date.parse(run.updated) - Date.parse(run.created)) / 60000))} min` : ""}.</p>}
+    </section>}
     {history.length > 1 && <details className="studio-advanced"><summary>Revision history ({history.length})</summary>
       <table className="studio-confidence-table"><thead><tr><th scope="col">Checked</th><th scope="col">Revision</th><th scope="col">Status</th>
         <th scope="col">Similarity</th><th scope="col">Open issues</th></tr></thead>

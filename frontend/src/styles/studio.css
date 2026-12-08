@@ -439,3 +439,13 @@ span.studio-grow { flex-basis: 0; }
 .studio-originality-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--studio-muted); }
 .studio .studio-format-templates input[type="radio"], .studio .studio-check input[type="checkbox"] { width: auto; min-height: 0; flex: none; margin: 3px 0 0; padding: 0; }
 .studio-format-badge.is-draft_passed { color: var(--studio-text); }
+.studio-originality-optin { align-items: flex-start; }
+.studio-originality-optin span { display: grid; gap: 2px; }
+.studio-originality-optin small { color: var(--studio-muted); font-weight: 400; }
+.studio-originality-timeline h3 { margin: 0 0 6px; font-size: .95rem; }
+.studio-originality-timeline ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.studio-originality-timeline ol > li { display: grid; gap: 2px; padding: 8px 12px; border-inline-start: 3px solid var(--studio-edge); }
+.studio-originality-timeline ol > li > span, .studio-originality-timeline small { color: var(--studio-muted); font-size: .88rem; }
+.studio-originality-timeline ul { margin: 4px 0 0; padding-inline-start: 18px; font-size: .88rem; }
+.studio-originality-timeline .is-accepted { color: var(--cw-cyan-ink, var(--studio-accent)); }
+.studio-originality-timeline .is-rejected { color: var(--cw-warn, #a56a0b); }

@@ -113,8 +113,10 @@ export type Project = {
     adjustedSimilarity?: number | null; rawSimilarity?: number | null; needsAuthor?: string[]; stopped?: string | null; restored?: string[];
     literature?: Record<string, { matches: number; matched_sources: string[]; pages: number[]; missing_attribution: number;
       alternative_passages: number; distinct_sources: number; needs_more_sources: boolean }> };
+  /** Author choices for the originality review; external_discovery is an explicit opt-in. */
+  originalityPolicy?: { external_discovery?: boolean; external_limit?: number; max_revision_attempts?: number } | null;
   /** Publication metadata entered by the author for formatted output; nothing here is generated. */
-  publication?: { template?: string; authors?: { name: string; department: string; organization: string; city: string;
+  publication?: { template?: string; full_width_figures?: string[]; authors?: { name: string; department: string; organization: string; city: string;
     country: string; email: string; orcid: string; corresponding: boolean }[]; running_title?: string;
     disclosure_of_interests?: string; acknowledgements?: string; page_limit?: number };
 };

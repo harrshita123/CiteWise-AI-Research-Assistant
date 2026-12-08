@@ -169,7 +169,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         onGenerationChange={setGeneratingProject}
         onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")}
         onOriginality={() => changeStage("Originality Check")} />}
-      {stage === "Originality Check" && <OriginalityStage key={project.id} project={project} accountReady={sync.status === "ready"}
+      {stage === "Originality Check" && <OriginalityStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}
         onFormat={() => changeStage("Format")} />}
       {stage === "Format" && <FormatStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
