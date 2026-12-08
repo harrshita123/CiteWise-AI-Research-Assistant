@@ -22,7 +22,7 @@ flowchart TD
     I -- revision required --> J{Attempts left and<br/>budget available?}
     J -- no --> R
     J -- yes --> K[Return to literature review<br/>for affected sections]
-    K --> L[Regenerate affected generated sections]
+    K --> L[Revise matched generated passages]
     L --> G2[Verify new statements]
     G2 --> H2[References]
     H2 --> I
@@ -41,7 +41,7 @@ cancellation, resume, model accounting and the version fence work as they alread
 | --- | --- | --- |
 | Research understanding, discovery, literature review, outline, section writing, refinement, evidence verification | Existing Studio services and `orchestra_runs.py` stages | As before |
 | Plagiarism detection | `services/originality.py` (matching, classification, metrics, policy) and `services/originality_corpus.py` (corpus) | None |
-| Originality revision coordinator | `originality_step` and `originality_literature` in `orchestra_runs.py` | Only the section rewrites and the verification of their new statements |
+| Originality revision coordinator | `originality_step` and `originality_literature` in `orchestra_runs.py` | Only passage synthesis and evidence verification |
 | Research paper formatting | `services/publication_templates.py` (registry, canonical manuscript, LaTeX, validation) and `services/formatting_service.py` | None |
 | Final validation and export | `orchestra_compiler.compile_pdf_with_log`, `routers/formatting.py`, `routers/orchestra.py` export | None |
 
@@ -113,24 +113,17 @@ Insufficient source coverage, Check failed or unavailable.
 
 ## Automatic revision
 
-When the policy requires revision, the check appends to the running job:
+When the policy calls for revision, CiteWise returns to the literature and reassesses the outline. The original manuscript version is saved first. Current approved comparisons and the passages behind supported claims are reused.
 
-1. `originality_literature`: for each affected section, the matched sources and pages, how much attribution is
-   missing, alternative indexed evidence from other sources, and whether at least two sources are available for a
-   synthesis. A full manuscript version is saved first ("Before originality revision N").
-2. One `section` stage per affected **generated** section with the `originality` action: the section is snapshotted
-   (restorable), cleared and rewritten as a synthesis; the copied source wording is sent as `copied_wording` to avoid
-   and the earlier draft text is withheld. The instruction forbids synonym swapping and requires numbers, hedges and
-   attribution to be kept.
-3. `final_verify` for the new statements, then `references`.
-4. `originality_check` again on the whole manuscript, which may append another attempt.
+For each affected section, the orchestrator can propose a replacement for one matched paragraph at a time. A paragraph qualifies when its wording can be traced entirely to verified generated claims. Claim records carry the original finding, source identifier, page where available, quantities, units, and method names. The model sees the target paragraph, adjacent context, and the evidence behind the findings.
 
-Sections containing author-written text, deterministic sections (Keywords, search methods, References) and author
-results are never rewritten automatically. The loop stops for human review at the attempt limit, when only author
-text is affected, or when the remaining model budget of the job cannot cover another attempt. Newly needed sources
-are never auto-approved; the section evidence search proposes them for approval.
+CiteWise verifies the replacement's individual assertions on a working copy, checks claim and source preservation, and applies the section quality gate. The proposal must also reduce eligible matched words against the same corpus without increasing unresolved or high-severity matches. Only then does CiteWise save the changed paragraph. Other text remains intact. Rejected proposals remain outside the saved manuscript.
+
+After each attempt, CiteWise rebuilds references and rechecks the complete manuscript. It skips an unchanged passage that already failed in the run and can move on to another eligible passage within the existing attempt and request budgets. Remaining matches go to the author when automated work stops.
 
 ## Publication formatting
+
+For IEEE Conference, accepted figures can be set to single-column or full-page width. Springer LNCS uses its single-column layout. A width or author-metadata edit marks the preview out of date until the revised PDF is compiled.
 
 `services/publication_templates.py` holds the registry. Each profile records its identifier, publisher, publication
 type, template version, official source, document class, column layout, citation and bibliography styles, author

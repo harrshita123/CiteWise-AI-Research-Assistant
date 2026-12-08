@@ -39,3 +39,20 @@ timeout leaves a wide margin. Memory is not the constraint: one compile needs ab
    the source-archive route.
 
 Nothing here has been installed on the production server.
+
+## Manual release source and rollback
+
+The originality and formatting feature branch targets the [college repository](https://github.com/harrshita123/CiteWise-AI-Research-Assistant).
+Production is still running the previous application release. Its manual source marker currently points to a separate
+repository. Leave that marker in place while release gates remain open.
+
+For an approved cutover, fetch the reviewed release commit from the college repository into an authenticated operator
+checkout and record its exact frontend and backend revisions. Preserve the current release directories, Caddy
+configuration, service overrides, restricted settings backup, and `/etc/citewise/release-source.conf` in the
+rollback checkpoint. Change just the release-source marker to the college repository alongside the approved release.
+Restore the backed-up marker and release configuration if the cutover fails. Switching the source marker does not
+require a deployment or a server-side GitHub credential by itself.
+
+Before enabling compilation on Vultr, validate either a rootless compiler runtime or a restricted compilation
+service through the actual application account. Avoid giving it a rootful Docker socket. Confirm the pinned image,
+network isolation, memory and timeout caps, queue behavior, authorization, and destination storage in staging.
