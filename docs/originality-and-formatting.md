@@ -194,6 +194,32 @@ Events: `ORIGINALITY_CHECK_STARTED`, `COMPARISON_CORPUS_READY`, `EXACT_MATCH_CHE
 `MANUSCRIPT_RENDER_STARTED`, `PDF_COMPILATION_COMPLETED`, `FORMAT_VALIDATION_COMPLETED`, `EXPORT_COMPLETED`. They
 carry identifiers, counts, metrics, durations, cache outcomes and model-call counts, never manuscript or source text.
 
+## Measured results (8 December 2026, isolated test database)
+
+Deterministic check on four manuscripts written earlier by the local writer (Ollama deepseek-r1:8b), compared with
+each project's own indexed sources. No model calls; 0.7 to 1.4 s per check on a MacBook Air M3.
+
+| Project | Eligible words | Adjusted similarity | Main categories | Sources compared |
+| --- | --- | --- | --- | --- |
+| Pedometer walking interventions | 1,536 | 12.1% | 19 cited copies, 4 uncited copies | 6 full text, 1 abstract |
+| Urban green spaces and heat | 1,700 | 27.6% | 23 cited copies, 4 uncited, 3 near-duplicates | 9 full text, 1 abstract |
+| Sleep deprivation and working memory | 1,247 | 31.5% | 16 cited copies, 4 uncited; one section 100% copied | 11 full text, 1 abstract |
+| Parameter-efficient adaptation | 785 | 13.2% | 18 cited copies, 13 uncited | 15 full text, 1 abstract, 1 unavailable |
+
+Spot checks confirmed the exact matches are genuine reuse (for example, 30-word source sentences reproduced
+verbatim). One false positive class (a source named by its own title) was found and is now bibliographic.
+
+Live automatic revision (one attempt allowed) on a copy of the parameter-efficient adaptation project:
+
+| Run | Model calls | Duration | Similarity before -> after | Open issues | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 (before the restore fix) | 9 | 5.5 min | 13.2% -> 1.9% | 35 -> 6 | Misleading: verification emptied the regenerated Introduction (283 -> 0 words) |
+| 2 (with the restore fix) | 9 | 4.9 min | 13.2% -> 8.7% (785 -> 721 words) | 35 -> 16 | Introduction restored and sent to the author; attempt limit reached, human review requested |
+
+The rewrites reduced copying but also weakened support in one section (Existing Methods: 5 supported and 1 partly
+supported statement before; 1 supported and 3 partly supported after) and shortened the Abstract (101 -> 64 words).
+With the 8B local writer the loop is useful for removing verbatim reuse, but its output needs author review.
+
 ## Limitations
 
 * The corpus is limited to the project's own accessible sources. Overlap with literature the project never indexed
