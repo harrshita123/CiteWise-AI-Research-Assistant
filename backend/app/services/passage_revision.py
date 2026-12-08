@@ -15,23 +15,48 @@ def target_passages(section, claims, matches):
         text = paragraph[0].rstrip()
         start, end = paragraph.start(), paragraph.start() + len(text)
         overlaps = [item for item in matches if item["start"] < end and start < item["end"]]
-        if not overlaps or len(text) > 1800 or any(row["start"] < start or row["end"] > end for row in overlaps):
+        if not overlaps:
             continue
         records = [row for row in claims if row.get("sectionId") == section["id"] and row.get("text")
                    and row["text"] in text]
-        if not records or len(records) > 5:
+        if not records or any(body.count(row["text"]) != 1 for row in records):
             continue
-        remaining = text
-        for row in records:
-            if (row.get("origin") != GENERATED or row.get("status") != "Supported"
-                    or not row.get("sourceId") or not claim_passages(row) or body.count(row["text"]) != 1):
-                break
-            remaining = remaining.replace(row["text"], "", 1)
-        else:
-            # Any wording outside the recorded generated claims belongs to the author.
-            if not remaining.strip():
-                yield {"text": text, "claim_ids": [row["id"] for row in records], "start": start,
-                       "end": end, "match_ids": [row["id"] for row in overlaps]}
+        spans = sorted(((body.index(row["text"]), row) for row in records), key=lambda span: span[0])
+        if any(left + len(row["text"]) > right for (left, row), (right, _) in zip(spans, spans[1:])):
+            continue
+        focused = []
+        for index, (left, row) in enumerate(spans):
+            if not eligible(row):
+                continue
+            # Clause or sentence matches may straddle a claim boundary. Include only as many
+            # adjacent verified claims as needed to cover the match without touching author text.
+            right = left
+            group = []
+            for offset, claim in spans[index:index + 5]:
+                if not eligible(claim) or body[right:offset].strip():
+                    break
+                group.append(claim)
+                right = offset + len(claim["text"])
+                if right - left > 1800:
+                    break
+                intersecting = [match for match in overlaps if match["start"] < right and left < match["end"]]
+                if not intersecting:
+                    break
+                if any(match["start"] < left for match in intersecting):
+                    break
+                if all(match["end"] <= right for match in intersecting):
+                    focused.append({
+                        "text": body[left:right], "claim_ids": [item["id"] for item in group], "start": left,
+                        "end": right, "match_ids": [match["id"] for match in intersecting],
+                        "matched_ranges": [[match["start"] - left, match["end"] - left] for match in intersecting],
+                    })
+                    break
+        yield from sorted(focused, key=lambda target: (len(target["claim_ids"]), target["start"]))
+
+
+def eligible(claim):
+    return (claim.get("origin") == GENERATED and claim.get("status") == "Supported"
+            and claim.get("sourceId") and claim_passages(claim))
 
 
 def preserved(original, revised, embed=None):

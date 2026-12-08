@@ -83,6 +83,22 @@ class OllamaStudioTests(unittest.TestCase):
         self.assertEqual(ids, ["indexed-source"])
         self.assertEqual(result["segments"][0]["evidence_ids"], ids)
 
+    def test_originality_revision_uses_its_own_prompt_and_all_bounded_evidence_ids(self):
+        adapter = OllamaRESTTransport()
+        adapter.ready = True
+        passages = [{"id": f"e{i}", "text": "Field samples were weighed before the experiment."} for i in range(1, 11)]
+        context = {"revision_type": "originality_passage", "passages": passages, "matched_wording": ["were weighed"]}
+        with patch.object(adapter, "_request", return_value=reply(
+            '{"segments":[{"text":"The team weighed the field samples beforehand.","evidence_ids":["e10"],'
+            '"kind":"published_claim"}],"missing":[]}')) as request:
+            result = OrchestraAgents(adapter).run("refine", context, "operation")
+        body = request.call_args.kwargs["body"]
+        segments = body["format"]["properties"]["segments"]
+        self.assertEqual(segments["maxItems"], 6)
+        self.assertEqual(segments["items"]["properties"]["evidence_ids"]["items"]["enum"], [row["id"] for row in passages])
+        self.assertIn("Replace only the selected passage", body["messages"][0]["content"])
+        self.assertEqual(result["segments"][0]["evidence_ids"], ["e10"])
+
     def test_request_compacts_optional_context_and_keeps_evidence(self):
         adapter = OllamaRESTTransport(context_tokens=4096)
         data = {"section": "Discussion", "instructions": "Compare the study designs.",

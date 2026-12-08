@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from app.routers.orchestra import Materials, StartRun
 from app.services.orchestra_runs import execute_step, new_job, plan_job
+from app.services.passage_revision import target_passages
 
 COPIED = "Regular walking with a pedometer increased daily step counts by about two thousand steps in older adults."
 PAPER = {"_id": "paper", "status": "ready", "file_hash": "h", "index_updated_at": "t", "embedding_model": "m", "chunk_count": 1,
@@ -86,6 +87,28 @@ class Harness:
 
 
 class PlanningTests(unittest.TestCase):
+    def test_targets_the_matched_claim_inside_a_mixed_paragraph(self):
+        authored = "The author independently recorded this context. "
+        adjacent = " The trial retained its original study design."
+        data = project()
+        body = authored + COPIED + adjacent
+        section = {**data["sections"][0], "body": body}
+        claims = [*data["claims"], {**data["claims"][0], "id": "c2", "text": adjacent.strip()}]
+        match = {"id": "match", "start": len(authored) + 4, "end": len(authored) + 40}
+        target, = target_passages(section, claims, [match])
+        self.assertEqual((target["text"], target["claim_ids"], target["matched_ranges"]), (COPIED, ["c1"], [[4, 40]]))
+        match["start"] = len(authored) - 3
+        self.assertEqual(list(target_passages(section, claims, [match])), [])
+
+    def test_targets_two_claims_only_when_a_match_spans_both(self):
+        adjacent = " The trial retained its original study design."
+        data = project()
+        section = {**data["sections"][0], "body": COPIED + adjacent}
+        claims = [*data["claims"], {**data["claims"][0], "id": "c2", "text": adjacent.strip()}]
+        match = {"id": "match", "start": len(COPIED) - 10, "end": len(COPIED) + 10}
+        target, = target_passages(section, claims, [match])
+        self.assertEqual((target["text"], target["claim_ids"]), (section["body"], ["c1", "c2"]))
+
     def test_full_manuscript_ends_with_an_originality_check_and_revision_jobs_start_with_one(self):
         self.assertEqual(plan_job("originality_revision", [{"id": "a", "title": "Introduction", "body": "Text."}], None),
                          [{"role": "originality_check", "attempt": 0}])
@@ -184,7 +207,8 @@ class RevisionLoopTests(unittest.TestCase):
             outcome = harness.run(job).args[1]
         self.assertEqual(response.await_args.args[4]["draft"], COPIED)
         self.assertEqual(response.await_args.args[4]["following_context"], "\n\n" + authored)
-        self.assertEqual(outcome["data"]["reason"], "incomplete_proposal")
+        self.assertEqual(outcome["data"]["reason"], "missing_revision_findings")
+        self.assertEqual(response.await_count, 1)
         self.assertEqual(harness.saved["project"]["sections"][0]["body"], COPIED + "\n\n" + authored)
         follow_up = harness.job([{"role": "originality_check", "attempt": 1, "passage_review": True}])
         follow_up["artifacts"] = [outcome]

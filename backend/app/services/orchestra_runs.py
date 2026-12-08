@@ -1601,10 +1601,10 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     attempt = step["attempt"]
     event_fields = {"project_id": job["project"], "run_id": job["_id"], "attempt": attempt}
 
-    def decision(reason, accepted=False):
-        event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason)
+    def decision(reason, accepted=False, **details):
+        event("ORIGINALITY_PASSAGE_REVIEWED", **event_fields, accepted=accepted, reason=reason, **details)
         return {"kind": "originality_passage", "accepted": accepted, "reason": reason, "attempt": attempt,
-                "target": (target or {}).get("digest")}
+                "target": (target or {}).get("digest"), **details}
 
     if target is None:
         return decision("legacy_section_revision_skipped")
@@ -1629,13 +1629,11 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     support = {item["id"]: item for claim in original for item in claim_passages(claim)}
     evidence = [{**row, "page": support[row["id"]].get("locator"), "section": None, "title": "",
                  "source_format": support[row["id"]].get("sourceFormat")} for row in evidence]
-    payload = {"section": section["title"], "purpose": PURPOSE.get(section_role(section["title"]), ""),
-               "instructions": ("Replace only this paragraph with a synthesis of the cited findings. Keep every finding, "
-                                "quantity, unit, named method, and qualification. Cite the evidence IDs of each finding. "
-                                "Use the surrounding text only for continuity. Do not quote or reuse the copied wording. "
-                                "If evidence is inadequate, return no segments."),
-               "draft": text, "preceding_context": body[max(0, start - 180):start],
-               "following_context": body[start + len(text):start + len(text) + 180],
+    matched_ranges = target.get("matched_ranges", [])
+    payload = {"revision_type": "originality_passage", "section": section["title"],
+               "draft": text, "matched_wording": [text[left:right] for left, right in matched_ranges],
+               "preceding_context": body[max(0, start - 100):start],
+               "following_context": body[start + len(text):start + len(text) + 100],
                "findings": [{"finding": row["text"], "numbers": sorted(revision_numbers(row["text"])),
                              "methods": sorted(revision_terms(row["text"])), "evidence_ids": cited[row["id"]]}
                             for row in original],
@@ -1649,10 +1647,14 @@ async def revise_originality_passage(app, job, step, project, agents, store):
             raise
         agents.cache_write = None
         return decision(exc.category)
-    if not draft["claims"] or draft["rejected_segments"] or len(draft["claims"]) > 6 or any(
+    if not draft["claims"] or draft["missing"]:
+        agents.cache_write = None
+        return decision("missing_revision_findings", segment_count=len(draft["claims"]))
+    if draft["rejected_segments"] or len(draft["claims"]) > 6 or any(
             row["kind"] != "published_claim" or not row["passages"] for row in draft["claims"]):
         agents.cache_write = None
-        return decision("incomplete_proposal")
+        return decision("invalid_revision_segments", segment_count=len(draft["claims"]),
+                        rejected_segments=draft["rejected_segments"])
 
     candidate = deepcopy(project)
     revised = next(row for row in candidate["sections"] if row["id"] == section_id)
@@ -1661,7 +1663,11 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     new_claims = [row for row in candidate["claims"] if row["sectionId"] == section_id]
     if written["sentences"] != len(draft["claims"]) or len(new_claims) != len(draft["claims"]):
         agents.cache_write = None
-        return decision("incomplete_proposal")
+        return decision("revision_lost_during_manuscript_validation", segment_count=len(draft["claims"]),
+                        written_sentences=written["sentences"])
+    if revised["body"] == text:
+        agents.cache_write = None
+        return decision("unchanged_proposal")
 
     # Verify individual assertions with the existing Studio verifier before saving any manuscript text.
     candidate_claims = []
@@ -1688,6 +1694,8 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         rows = [checked_by_id[alias] for alias in aliases]
         if any(row["status"] != "Supported" or not row["support"] for row in rows):
             agents.cache_write = None
+            if any(row.get("reason") in UNREVIEWED_REASONS for row in rows):
+                return decision("verification_incomplete")
             return decision("evidence_not_fully_supported")
         passage_ids = {_outcome(row, evidence)["passageId"] for row in rows}
         if len(passage_ids) != 1:
@@ -1711,11 +1719,16 @@ async def revise_originality_passage(app, job, step, project, agents, store):
                                       {"project": candidate, "version": job["project_version"]},
                                       save_report=False, force=True, trigger="revision_candidate", attempt=attempt, run_id=job["_id"])
     before, after = baseline["metrics"]["matched_words_adjusted"], updated["metrics"]["matched_words_adjusted"]
-    if (baseline["corpus_fingerprint"] != updated["corpus_fingerprint"] or after >= before
-            or updated["summary"]["open_issues"] > baseline["summary"]["open_issues"]
-            or sum(row["severity"] == "high" for row in originality_open_matches(updated))
-               > sum(row["severity"] == "high" for row in originality_open_matches(baseline))):
-        return decision("originality_did_not_improve")
+    metrics = {"claims_preserved": len(original), "matched_words_before": before, "matched_words_after": after,
+               "open_issues_before": baseline["summary"]["open_issues"], "open_issues_after": updated["summary"]["open_issues"]}
+    if baseline["corpus_fingerprint"] != updated["corpus_fingerprint"]:
+        return decision("originality_corpus_changed", **metrics)
+    if metrics["open_issues_after"] > metrics["open_issues_before"] or (
+            sum(row["severity"] == "high" for row in originality_open_matches(updated))
+            > sum(row["severity"] == "high" for row in originality_open_matches(baseline))):
+        return decision("originality_issues_increased", **metrics)
+    if after >= before:
+        return decision("originality_matched_words_not_reduced", **metrics)
 
     def apply(saved):
         snapshot_section(saved, section_id, job["_id"])
@@ -1724,8 +1737,7 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         saved["claims"] = [row for row in saved["claims"] if row["id"] not in original_ids] + new_claims
 
     await persist(app, job, apply)
-    return {**decision("verified_improvement", accepted=True), "claims_preserved": len(original),
-            "matched_words_before": before, "matched_words_after": after}
+    return decision("verified_improvement", accepted=True, **metrics)
 
 
 async def originality_step(app, job, step):
