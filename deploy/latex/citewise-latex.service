@@ -16,7 +16,9 @@ RuntimeDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=yes
+# Home directories and /run/user stay empty; a drop-in exposes only the compiler account's rootless
+# Docker socket (BindPaths=/run/user/<uid>/docker.sock). Without it the worker fails its preflight.
+ProtectHome=tmpfs
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

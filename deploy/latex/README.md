@@ -85,6 +85,9 @@ its rootless runtime.
 2. Create `/etc/citewise/latex.env` as root with mode 0600. Set `DOCKER_HOST` to the private rootless Unix
    socket and `ORCHESTRA_LATEX_IMAGE` to the pre-pulled image digest. Leave the service's private scratch
    directory configured by its unit. Keep the worker environment separate from the API environment.
+   The unit hides `/home` and `/run/user` (`ProtectHome=tmpfs`), so add the drop-in
+   `/etc/systemd/system/citewise-latex.service.d/docker-socket.conf` with `[Service]` and
+   `BindPaths=/run/user/<compiler uid>/docker.sock`. Without it the worker stops with `docker_daemon_unreachable`.
 3. Reload units and start `citewise-latex.socket`. Start the service once to preflight the runtime and image.
    Verify the application identity can connect to the compiler socket and cannot connect to the Docker socket.
 4. Set the same `ORCHESTRA_LATEX_IMAGE` digest and `ORCHESTRA_LATEX_SOCKET=/run/citewise-latex.sock` in the

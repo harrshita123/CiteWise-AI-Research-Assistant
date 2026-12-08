@@ -110,6 +110,9 @@ sed -e "s/User=citewise-latex/User=$compiler/" -e "s/Group=citewise-latex/Group=
     -e "s@WorkingDirectory=/opt/citewise/backend@WorkingDirectory=$stage@" \
     -e "s@EnvironmentFile=/etc/citewise/latex.env@EnvironmentFile=$stage/compiler.env@" ../deploy/latex/citewise-latex.service |
     sudo tee /run/systemd/system/citewise-latex.service >/dev/null
+sudo install -d -m 0755 /run/systemd/system/citewise-latex.service.d
+printf '[Service]\nBindPaths=%s/docker.sock\n' "$runtime" |
+    sudo tee /run/systemd/system/citewise-latex.service.d/docker-socket.conf >/dev/null
 sudo install -m 0600 /dev/null "$stage/compiler.env"
 printf 'DOCKER_HOST=unix://%s/docker.sock\nORCHESTRA_LATEX_IMAGE=%s\n' "$runtime" "$image" |
     sudo tee "$stage/compiler.env" >/dev/null

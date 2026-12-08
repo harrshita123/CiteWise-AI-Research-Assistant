@@ -136,11 +136,17 @@ def main():
     if os.getuid() == 0 or not compiler_available(image):
         raise SystemExit("LaTeX worker requires a dedicated non-root account and a digest-pinned image")
     if not options.staging_rootful:
-        fields = ("{{json .SecurityOptions}}", "{{.CgroupVersion}}", "{{.CgroupDriver}}", "{{.MemoryLimit}}",
-                  "{{.SwapLimit}}", "{{.CPUCfsQuota}}", "{{.PidsLimit}}")
+        fields = ("{{json .ServerErrors}}", "{{json .SecurityOptions}}", "{{.CgroupVersion}}", "{{.CgroupDriver}}",
+                  "{{.MemoryLimit}}", "{{.SwapLimit}}", "{{.CPUCfsQuota}}", "{{.PidsLimit}}")
         result = subprocess.run(["docker", "info", "--format", "|".join(fields)],
                                 capture_output=True, text=True, timeout=10, check=True)
-        security, _, limits = result.stdout.strip().partition("|")
+        errors, _, rest = result.stdout.strip().partition("|")
+        # `docker info --format` exits 0 when the daemon is unreachable and reports the failure only in ServerErrors,
+        # so an unreachable daemon is named as such instead of being reported as missing capabilities.
+        if json.loads(errors or "null"):
+            raise SystemExit("LaTeX worker cannot reach the rootless Docker daemon at DOCKER_HOST"
+                             " (missing: docker_daemon_unreachable). Check that the unit exposes the daemon socket.")
+        security, _, limits = rest.partition("|")
         labels = ("cgroup_version", "cgroup_driver", "memory", "swap", "cpu_quota", "pids")
         expected = ("2", "systemd", "true", "true", "true", "true")
         actual = limits.split("|")

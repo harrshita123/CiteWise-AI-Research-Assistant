@@ -361,8 +361,10 @@ class CompileServiceTests(unittest.IsolatedAsyncioTestCase):
 
         env = {"ORCHESTRA_LATEX_IMAGE": "local/tex@sha256:" + "a" * 64,
                "ORCHESTRA_LATEX_WORKDIR": "/run/citewise-latex"}
-        for capabilities in ('["name=seccomp"]|2|systemd|true|true|true|true',
-                             '["name=rootless"]|2|systemd|true|true|false|true'):
+        unreachable = 'Cannot connect to the Docker daemon at unix:///run/user/1001/docker.sock'
+        for capabilities, reason in (('null|["name=seccomp"]|2|systemd|true|true|true|true', "missing: rootless"),
+                                     ('null|["name=rootless"]|2|systemd|true|true|false|true', "missing: cpu_quota"),
+                                     (f'["{unreachable}"]|null||||||', "docker_daemon_unreachable")):
             with (
                 self.subTest(capabilities=capabilities),
                 patch.dict("os.environ", env),
@@ -371,7 +373,7 @@ class CompileServiceTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(latex_worker, "compiler_available", return_value=True),
                 patch.object(latex_worker.subprocess, "run", return_value=SimpleNamespace(stdout=capabilities)) as docker,
             ):
-                with self.assertRaisesRegex(SystemExit, "enforced resource limits"):
+                with self.assertRaisesRegex(SystemExit, reason):
                     latex_worker.main()
                 docker.assert_called_once()
 
