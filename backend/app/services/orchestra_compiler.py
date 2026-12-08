@@ -80,7 +80,7 @@ def compile_pdf_with_log(files, image, workdir=None, *, service_socket="", rootl
                    "if [ -f manuscript.blg ]; then head -c 60000 manuscript.blg >> /out/manuscript.log; fi; "
                    "if [ $status -eq 0 ]; then cp manuscript.pdf /out/manuscript.pdf; fi; exit $status"]
         try:
-            completed = subprocess.run(command, timeout=40, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            completed = subprocess.run(command, timeout=40, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         except subprocess.TimeoutExpired:
             try:
                 subprocess.run([docker, "rm", "-f", name], timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -92,6 +92,10 @@ def compile_pdf_with_log(files, image, workdir=None, *, service_socket="", rootl
         log_file = outgoing / "manuscript.log"
         log = log_file.read_text(errors="replace")[:460_000] if log_file.is_file() and not log_file.is_symlink() else ""
         result = outgoing / "manuscript.pdf"
+        if completed.returncode in {125, 126, 127} and not log:
+            # The container never ran (for example an invisible bind-mount source): report the runtime's own error.
+            detail = (completed.stderr or b"").decode(errors="replace").strip()[-1500:]
+            raise CompileFailed("latex_runtime_failed", f"container runtime exit {completed.returncode}: {detail}")
         if completed.returncode in {124, 137}:
             raise WritingProviderError("latex_timeout" if completed.returncode == 124 else "latex_resource_limit")
         if completed.returncode or not result.is_file() or result.is_symlink() or result.stat().st_size > 8_388_608:

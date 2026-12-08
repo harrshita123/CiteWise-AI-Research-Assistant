@@ -180,7 +180,11 @@ root = Path(stage)
 for directory in (root / "fixtures").iterdir():
     start = monotonic()
     files = {str(path.relative_to(directory)): path.read_bytes() for path in directory.rglob("*") if path.is_file()}
-    pdf = compile_pdf(files, image, service_socket="/run/citewise-latex.sock")
+    try:
+        pdf = compile_pdf(files, image, service_socket="/run/citewise-latex.sock")
+    except Exception as error:
+        print(f"{directory.name} failed: {error}\n{getattr(error, 'log', '')[-3000:]}")
+        raise
     (root / "output" / f"{directory.name}.pdf").write_bytes(pdf)
     print(f"{directory.name} compiled through the restricted socket in {monotonic() - start:.3f}s")
 PY
@@ -198,6 +202,6 @@ for template in ("ieee_conference", "springer_lncs"):
     assert not issues, issues
     print(template, measured)
 PY
-sudo test -z "$(sudo find /run/citewise-latex -mindepth 1 -maxdepth 1 -name 'citewise-latex-*' -print -quit)"
+sudo test -z "$(sudo find /var/lib/citewise-latex -mindepth 1 -maxdepth 1 -name 'citewise-latex-*' -print -quit)"
 sudo systemctl show citewise-latex.service "user@$uid.service" -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec
 free -m

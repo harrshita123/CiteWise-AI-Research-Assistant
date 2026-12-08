@@ -356,6 +356,22 @@ class SandboxTests(unittest.TestCase):
 
 
 class CompileServiceTests(unittest.IsolatedAsyncioTestCase):
+    def test_a_container_that_never_started_reports_the_runtime_error(self):
+        from tempfile import TemporaryDirectory
+
+        failed = SimpleNamespace(returncode=125, stderr=b"docker: invalid mount config: bind source path does not exist")
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(orchestra_compiler, "compiler_available", return_value=True),
+            patch.object(orchestra_compiler.shutil, "which", return_value="/usr/bin/docker"),
+            patch.object(orchestra_compiler.subprocess, "run", return_value=failed),
+        ):
+            with self.assertRaises(orchestra_compiler.CompileFailed) as raised:
+                orchestra_compiler.compile_pdf_with_log({"manuscript.tex": b"x"}, "local/tex@sha256:" + "a" * 64,
+                                                        directory, rootless=True)
+        self.assertEqual(str(raised.exception), "latex_runtime_failed")
+        self.assertIn("bind source path does not exist", raised.exception.log)
+
     def test_worker_refuses_unrestricted_runtime_or_missing_limits(self):
         from app.services import latex_worker
 
