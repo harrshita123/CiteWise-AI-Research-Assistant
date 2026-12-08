@@ -206,8 +206,9 @@ export default function FormatStage({ project, update, accountReady, syncProject
           : <div className="studio-format-empty">{busy === "format" ? "Compiling…" : "The formatted PDF appears here."}</div>}
         <div className="studio-actions studio-format-downloads">
           {previewUrl && <a className="studio-button secondary" href={previewUrl} target="_blank" rel="noreferrer">Full screen</a>}
-          <a className={`studio-button${artifact?.outdated || !previewUrl ? " is-disabled" : ""}`} aria-disabled={artifact?.outdated || !previewUrl}
-            href={artifact && previewUrl && !artifact.outdated ? formattedPdfUrl(id, artifact.id, true) : undefined}>Download PDF</a>
+          {artifact && previewUrl && !artifact.outdated && artifact.validation.status === "passed"
+            ? <a className="studio-button" href={formattedPdfUrl(id, artifact.id, true)}>Download final PDF</a>
+            : previewUrl && <small>Complete final validation to download the submission PDF.</small>}
           <button type="button" className="studio-button secondary" disabled={Boolean(busy)} onClick={() => void source("archive")}>LaTeX source (ZIP)</button>
           <button type="button" className="studio-button secondary" disabled={Boolean(busy)} onClick={() => void source("bibtex")}>BibTeX</button>
         </div>

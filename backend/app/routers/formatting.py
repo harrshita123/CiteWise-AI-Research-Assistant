@@ -11,7 +11,7 @@ from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.compile_queue import CompileQueueFull
-from ..services.formatting_service import format_manuscript, public_artifact
+from ..services.formatting_service import format_manuscript, originality_gate, public_artifact
 from ..services.orchestra_compiler import compiler_available
 from ..services.writing_errors import WritingProviderError
 from ..services.orchestra_export import UnverifiedReferences
@@ -122,6 +122,11 @@ async def pdf(project_id: UUID, artifact_id: str, request: Request, download: bo
     if download and outdated:
         raise HTTPException(409, "The manuscript changed after this document was formatted. Format it again before downloading.")
     if download:
+        if artifact["validation"]["status"] != "passed":
+            raise HTTPException(409, "Complete final validation before downloading the submission PDF.")
+        gate = await originality_gate(app, user.id, project_id, record["project"])
+        if gate["code"]:
+            raise HTTPException(409, gate["message"])
         event("EXPORT_COMPLETED", project_id=project_id, format="pdf", template=artifact["template"],
               validation=artifact["validation"]["status"])
     name = f"manuscript-{artifact['template'].replace('_', '-')}.pdf"

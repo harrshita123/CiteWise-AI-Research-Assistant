@@ -220,6 +220,8 @@ class EndpointTests(unittest.TestCase):
             base = f"/api/v1/studio/projects/{self.project_id}/format"
             draft = client.post(base, json={"version": 4, "template": "ieee_conference"}).json()
             self.assertEqual(draft["validation"]["status"], "draft_passed")  # a draft check never claims full validation
+            self.assertEqual(client.get(f"{base}/{draft['id']}/pdf").status_code, 200)
+            self.assertEqual(client.get(f"{base}/{draft['id']}/pdf?download=1").status_code, 409)
             answer = client.post(base, json={"version": 4, "template": "ieee_conference", "final": True})
             self.assertEqual(answer.status_code, 200)
             artifact = answer.json()
@@ -232,6 +234,10 @@ class EndpointTests(unittest.TestCase):
             self.assertEqual(downloaded.content, preview.content)  # the download is the previewed document
             self.assertTrue(preview.headers["content-disposition"].startswith("inline"))
             self.assertEqual(client.get(f"{base}/{artifact['id']}/pdf?download=1").status_code, 200)
+            verified_report = self.report
+            self.report = {**self.report, "status": "human_review_required"}
+            self.assertEqual(client.get(f"{base}/{artifact['id']}/pdf?download=1").status_code, 409)
+            self.report = verified_report
             self.record["project"] = {**PROJECT, "title": "Edited title"}
             self.assertEqual(client.get(f"{base}/{artifact['id']}/pdf?download=1").status_code, 409)
             self.assertTrue(client.get(base).json()["artifact"]["outdated"])
