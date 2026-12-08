@@ -160,7 +160,7 @@ def escape_author(value):
                    escape(value.replace("{", "\ue000").replace("}", "\ue001")))
 
 
-def bib_entry(number, identity):
+def bib_entry(number, identity, links="note"):
     """One BibTeX entry from validated metadata only. Journal articles use @article so standard styles print
     the venue; the DOI link goes in ``note`` because ``plain``-family styles ignore ``doi`` and ``url``."""
     from .manuscript_plan import person_names
@@ -180,9 +180,12 @@ def bib_entry(number, identity):
     lines = [f"  {name} = {{{escape(value)}}}" if name != "author" else f"  author = {{{escape_author(value)}}}"
              for name, value in fields.items() if value]
     notes = ["Publication metadata not yet verified"] if identity.get("unverified") else []
-    if link:
+    # links: "note" for plain-family styles (they ignore doi and url), "url" for IEEEtran (prints url, ignores doi),
+    # "doi" for splncs04 (prints the doi field itself; a url is added only when there is no DOI).
+    if link and not (links == "doi" and lines and any(line.startswith("  doi =") for line in lines)):
         lines.append("  url = {" + link + "}")
-        notes.append("\\url{" + link + "}")
+        if links == "note":
+            notes.append("\\url{" + link + "}")
     if notes:  # BibTeX keeps only one note field
         lines.append("  note = {" + ". ".join(notes) + "}")
     return f"@{'article' if venue else 'misc'}{{ref{number},\n" + ",\n".join(lines) + "\n}"

@@ -15,7 +15,19 @@ def compiler_available(image):
                 and shutil.which("docker"))
 
 
+class CompileFailed(WritingProviderError):
+    """Compilation failed; ``log`` is the LaTeX log (bounded) so the failure can be reported precisely."""
+
+    def __init__(self, category, log=""):
+        super().__init__(category)
+        self.log = log
+
+
 def compile_pdf(files, image, workdir=None):
+    return compile_pdf_with_log(files, image, workdir)[0]
+
+
+def compile_pdf_with_log(files, image, workdir=None):
     if not compiler_available(image):
         raise WritingProviderError("latex_sandbox_unavailable")
     docker = shutil.which("docker")
@@ -47,13 +59,15 @@ def compile_pdf(files, image, workdir=None):
                    "--env", "openin_any=p", "--env", "openout_any=p", "--env", "shell_escape=f",
                    "--mount", f"type=bind,source={incoming},target=/src,readonly",
                    "--mount", f"type=bind,source={outgoing},target=/out",
-                   "--entrypoint", "/bin/sh", image, "-ec",
-                   "cp -R /src/. /tmp/ && cd /tmp && "
-                   "pdflatex -no-shell-escape -halt-on-error -interaction=nonstopmode manuscript.tex && "
-                   "if grep -q '\\\\bibdata' manuscript.aux; then bibtex manuscript; fi && "
-                   "pdflatex -no-shell-escape -halt-on-error -interaction=nonstopmode manuscript.tex && "
-                   "pdflatex -no-shell-escape -halt-on-error -interaction=nonstopmode manuscript.tex && "
-                   "cp manuscript.pdf /out/manuscript.pdf"]
+                   "--entrypoint", "/bin/sh", image, "-c",
+                   "cp -R /src/. /tmp/ && cd /tmp && { "
+                   "pdflatex -no-shell-escape -halt-on-error -interaction=nonstopmode manuscript.tex >/dev/null && "
+                   "{ if grep -q '\\\\bibdata' manuscript.aux; then bibtex manuscript >/dev/null; [ $? -le 1 ]; fi; } && "
+                   "pdflatex -no-shell-escape -halt-on-error -interaction=nonstopmode manuscript.tex >/dev/null && "
+                   "pdflatex -no-shell-escape -halt-on-error -interaction=nonstopmode manuscript.tex >/dev/null; }; "
+                   "status=$?; head -c 400000 manuscript.log > /out/manuscript.log 2>/dev/null; "
+                   "if [ -f manuscript.blg ]; then head -c 60000 manuscript.blg >> /out/manuscript.log; fi; "
+                   "if [ $status -eq 0 ]; then cp manuscript.pdf /out/manuscript.pdf; fi; exit $status"]
         try:
             completed = subprocess.run(command, timeout=40, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
@@ -64,10 +78,12 @@ def compile_pdf(files, image, workdir=None):
             raise WritingProviderError("latex_timeout") from None
         except OSError:
             raise WritingProviderError("latex_sandbox_unavailable") from None
+        log_file = outgoing / "manuscript.log"
+        log = log_file.read_text(errors="replace")[:460_000] if log_file.is_file() and not log_file.is_symlink() else ""
         result = outgoing / "manuscript.pdf"
         if completed.returncode or not result.is_file() or result.is_symlink() or result.stat().st_size > 8_388_608:
-            raise WritingProviderError("latex_compile_failed")
+            raise CompileFailed("latex_compile_failed", log)
         data = result.read_bytes()
         if not data.startswith(b"%PDF-"):
-            raise WritingProviderError("invalid_compiled_pdf")
-        return data
+            raise CompileFailed("invalid_compiled_pdf", log)
+        return data, log

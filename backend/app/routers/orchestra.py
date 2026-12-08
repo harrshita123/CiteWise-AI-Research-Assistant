@@ -16,6 +16,7 @@ from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.manuscript_plan import VERIFIED_IDENTITIES
 from ..services.orchestra_compiler import compile_pdf, compiler_available
+from ..services.publication_templates import PROFILES as PUBLICATION_PROFILES, manuscript_revision, render_latex
 from ..services.orchestra_docx import manuscript_docx
 from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, manuscript_markdown, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
@@ -27,6 +28,7 @@ from ..telemetry import event, request_id
 
 router = APIRouter(prefix="/api/v1/studio/projects", tags=["paper-orchestra"])
 Venue = Literal["article", "cvpr2025", "iclr2025"]
+ExportVenue = Literal["article", "cvpr2025", "iclr2025", "ieee_conference", "springer_lncs"]
 
 
 class Materials(BaseModel):
@@ -83,7 +85,7 @@ class RunReview(BaseModel):
 
 class ExportRequest(BaseModel):
     version: int = Field(ge=1)
-    venue: Venue = "article"
+    venue: ExportVenue = "article"
     format: Literal["archive", "latex", "bibtex", "pdf", "docx", "markdown"] = "archive"
     citation_style: Literal["numeric", "none"] = "numeric"
     figures: list[str] = Field(default_factory=list, max_length=8)
@@ -329,6 +331,11 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
         if job.get("decision") != "accepted" or not item:
             raise HTTPException(409, "Review each figure before including it.")
         figures.append((item, base64.b64decode(item["image_png"])))
+    formatted = PUBLICATION_PROFILES[body.venue]["renderer"] in {"ieee", "lncs"}
+    if formatted and body.format == "docx":
+        # A Word file is only called IEEE or LNCS formatted when it comes from a validated Word template; none is bundled.
+        raise HTTPException(422, "DOCX export is not available in IEEE or LNCS format. Export PDF or LaTeX, or choose General Article for DOCX.")
+    revision = manuscript_revision(project, saved["version"])
     try:
         if body.format == "docx":
             content = manuscript_docx(project, metadata, figures, body.disclosure, body.citation_style, body.allow_unverified_draft)
@@ -336,6 +343,9 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
         elif body.format == "markdown":
             content = manuscript_markdown(project, metadata, body.disclosure, body.citation_style, body.allow_unverified_draft)
             media, filename = "text/markdown; charset=utf-8", "manuscript.md"
+        elif formatted:
+            files, _ = render_latex(project, metadata, body.venue, figures, body.disclosure, body.citation_style,
+                                    body.allow_unverified_draft, revision)
         else:
             files = manuscript_files(project, metadata, body.venue, figures, body.disclosure, body.citation_style,
                                      body.allow_unverified_draft)
@@ -373,4 +383,5 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
                                                         "Cache-Control": "private, no-store",
                                                         "X-CiteWise-Verification": verification,
                                                         "X-CiteWise-Unverified": str(unresolved),
-                                                        "X-CiteWise-Unverified-References": str(draft_references)})
+                                                        "X-CiteWise-Unverified-References": str(draft_references),
+                                                        "X-CiteWise-Revision": f"{revision['version']}:{revision['fingerprint'][:16]}"})
