@@ -37,7 +37,8 @@ as_compiler systemctl --user show-environment >/dev/null
 as_compiler mkdir -p "/home/$compiler/.config/systemd/user/docker.service.d" "/home/$compiler/.config/docker"
 # The host network lets the daemon pull the same digest from the existing loopback-only CI registry.
 # Compile containers still use --network=none through the production worker.
-printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=host\n' |
+printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=host XDG_RUNTIME_DIR=%s XDG_CONFIG_HOME=/home/%s/.config XDG_DATA_HOME=/home/%s/.local/share\n' \
+    "$runtime" "$compiler" "$compiler" |
     as_compiler tee "/home/$compiler/.config/systemd/user/docker.service.d/registry.conf" >/dev/null
 # This daemon only pulls from the local registry and runs containers with no network.
 printf '{"bridge":"none","iptables":false,"ip6tables":false}\n' |
