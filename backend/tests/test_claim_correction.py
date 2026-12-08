@@ -315,3 +315,29 @@ class ReleaseDefaultsTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 asyncio.run(start_run("00000000-0000-0000-0000-000000000001", body, SimpleNamespace(), SimpleNamespace(id="owner")))
         self.assertEqual(raised.exception.status_code, 409)
+
+
+class StandaloneCheckTests(unittest.TestCase):
+    def test_a_review_only_originality_check_records_scientific_issues_without_a_model_call(self):
+        from app.routers.originality import review_flagged_claims
+        from app.services.originality_service import run_check
+        test = Harness(project())
+        dispatch = AsyncMock()
+
+        async def scenario():
+            report = await run_check(test.state, "owner", "project", deepcopy(test.saved))
+            self.assertEqual(report["status"], "revision_required")
+            with (
+                patch("app.routers.originality.prepare_revision_evidence", return_value=([], [deepcopy(CHECK)])),
+                patch("app.services.orchestra_runs.dispatch", dispatch),
+            ):
+                return await review_flagged_claims(test.state, "owner", "project", deepcopy(test.saved), report)
+
+        result = asyncio.run(scenario())
+        self.assertEqual((result["recorded"], result["open"]), (1, 1))
+        self.assertEqual(test.saved["version"], result["version"])
+        self.assertEqual(scientific_gate(test.saved["project"])["code"], "scientific_review_unresolved")
+        dispatch.assert_not_awaited()
+        again = asyncio.run(review_flagged_claims(test.state, "owner", "project", deepcopy(test.saved),
+                                                  {"status": "no_unresolved_issues", "_id": "r2"}))
+        self.assertEqual((again["recorded"], again["open"]), (0, 1))  # a clear similarity report does not close it

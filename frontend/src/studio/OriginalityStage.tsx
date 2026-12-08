@@ -98,7 +98,13 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
 
   const check = () => act("check", async () => {
     const version = await syncProject(latest.current);
-    setReport(await runOriginalityCheck(id, version));
+    const next = await runOriginalityCheck(id, version);
+    setReport(next);
+    if (next.scientific?.recorded) {
+      // The server recorded scientific issues in a new project version; adopt it so later saves do not conflict.
+      const saved = await getStudioProject(id);
+      adoptServerCopy(saved.project, saved.version);
+    }
     setHistory(await originalityHistory(id).catch(() => []));
   });
   const revise = () => act("revise", async () => {

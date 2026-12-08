@@ -1948,6 +1948,23 @@ def originality_issue_delta(baseline, updated, section_id):
     return sum((high_after - high_before).values()), len(repaired)
 
 
+def originality_targets(project, report):
+    """Passages behind open similarity matches, per affected section, with the claims they contain."""
+    sections = {row["id"]: row for row in project.get("sections", [])}
+    targets = {}
+    for section_id in report.get("affected_sections", []):
+        row = sections.get(section_id)
+        if row and section_role(row["title"]) not in ORIGINALITY_FIXED:
+            targets[section_id] = list(target_passages(row, project.get("claims", []), originality_open_matches(report, section_id)))
+    return targets
+
+
+def preflight_claims(project, targets):
+    """Generated claims behind flagged passages that the deterministic evidence preflight checks (bounded)."""
+    flagged = {claim_id for rows in targets.values() for target in rows for claim_id in target["claim_ids"]}
+    return [row for row in project.get("claims", []) if row["id"] in flagged and revision_eligible(row)][:ISSUE_LIMIT]
+
+
 async def originality_step(app, job, step):
     """Check the saved manuscript; when the policy requires revision and the budget allows, append the bounded
     revision stages (literature review, affected sections, verification, references, recheck)."""
@@ -2027,16 +2044,10 @@ async def originality_step(app, job, step):
         regenerable, needs_author = {}, []
         attempted = {row["data"].get("target") for row in job["artifacts"]
                      if row.get("data", {}).get("kind") == "originality_passage"}
-        targets = {}
-        for section_id in report.get("affected_sections", []):
-            row = sections.get(section_id)
-            if row and section_role(row["title"]) not in ORIGINALITY_FIXED:
-                targets[section_id] = list(target_passages(row, project.get("claims", []),
-                                                           originality_open_matches(report, section_id)))
+        targets = originality_targets(project, report)
         # Deterministic evidence preflight of the claims behind flagged passages (no model call). Its findings become
         # scientific issues for the author, kept apart from similarity matches.
-        flagged = {claim_id for rows in targets.values() for target in rows for claim_id in target["claim_ids"]}
-        checked = [row for row in project.get("claims", []) if row["id"] in flagged and revision_eligible(row)][:ISSUE_LIMIT]
+        checked = preflight_claims(project, targets)
         if checked:
             papers = await check_source_versions(app, job)
             _, scientific_checks = await run_in_threadpool(prepare_revision_evidence, app.state.ingestion_service, job["owner"],

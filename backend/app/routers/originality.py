@@ -1,7 +1,9 @@
 """Originality review of a Studio manuscript: deterministic checks, reports and recorded review decisions."""
+from copy import deepcopy
 from typing import Literal
 from uuid import UUID
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -9,7 +11,13 @@ from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.originality import EXAMPLE_POLICY, POLICY_LIMITS, STATUS_LABELS, resolve_policy
-from ..services.originality_service import public_report, run_check
+from ..services.originality_service import owned_project_papers, public_report, run_check
+from ..services.claim_correction import record_issues, scientific_gate
+from ..services.orchestra_materials import snapshot
+from ..services.orchestra_runs import originality_targets, preflight_claims, source_profiles
+from ..services.revision_evidence import prepare_revision_evidence
+from ..repositories.studio_projects import ProjectConflict, ProjectDeleted
+from ..telemetry import event
 
 router = APIRouter(prefix="/api/v1/studio/projects", tags=["originality"])
 
@@ -104,7 +112,33 @@ async def check(project_id: UUID, body: RunCheck, request: Request, user: UserRe
     overrides = body.policy.model_dump(exclude_none=True) if body.policy else None
     resolve_policy(overrides)  # validates and clamps
     report = await run_check(app, user.id, str(project_id), record, policy_overrides=overrides, force=body.force)
-    return public_report(report, record["project"])
+    scientific = await review_flagged_claims(app, user.id, str(project_id), record, report)
+    return {**public_report(report, scientific.pop("project", record["project"])), "scientific": scientific}
+
+
+async def review_flagged_claims(app, owner, project_id, record, report):
+    """Run the deterministic evidence preflight (no model call) on claims behind flagged passages and record open
+    scientific issues. Review-only releases need this here: no automatic revision run will do it."""
+    project = record["project"]
+    if report["status"] != "revision_required" or not getattr(app, "ingestion_service", None):
+        return {"recorded": 0, "open": scientific_gate(project)["open"]}
+    checked = preflight_claims(project, originality_targets(project, report))
+    if not checked:
+        return {"recorded": 0, "open": scientific_gate(project)["open"]}
+    papers = await owned_project_papers(app.paper_repository, owner, project)
+    _, checks = await run_in_threadpool(prepare_revision_evidence, app.ingestion_service, owner, snapshot(project, {}), papers,
+                                        checked, source_profiles(project))
+    updated = deepcopy(project)
+    recorded = record_issues(updated, checks, report["_id"])
+    if not recorded:
+        return {"recorded": 0, "open": scientific_gate(project)["open"]}
+    try:
+        version = await app.studio_repository.save(owner, project_id, record["version"], updated)
+    except (ProjectConflict, ProjectDeleted):
+        # The author saved in the meantime; the next check records the issues against the newer version.
+        return {"recorded": 0, "open": scientific_gate(project)["open"], "deferred": True}
+    event("SCIENTIFIC_ISSUES_RECORDED", project_id=project_id, recorded=recorded, checked=len(checked))
+    return {"recorded": recorded, "open": scientific_gate(updated)["open"], "version": version, "project": updated}
 
 
 @router.post("/{project_id}/originality/{report_id}/matches/{match_id}")
