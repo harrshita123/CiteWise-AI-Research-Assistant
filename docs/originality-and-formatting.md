@@ -256,3 +256,31 @@ originality improvement unvalidated for release.
 The historical backend count came from unittest collection. The rerun at `14ffc98` collected 935 tests,
 including 49 skipped, for 886 passing. The prior draft head at `e6e0359` collected 937 with the same 49
 skips, for 888 passing. This follow-up collected 940, with 891 passing and 49 skipped.
+
+### Local revision writer comparison
+
+Qwen3 4B Instruct replaced only the proposal writer in this replay. The manuscripts, evidence fingerprints,
+selected claims, originality policies, and all acceptance gates were held fixed. DeepSeek R1 8B remained
+the verifier where a proposal qualified for verification.
+
+| Fixture | Proposal writer | Saved similarity | Open issues | Accepted / rejected | Calls | Wall time | Proposal outcome |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Parameter-efficient adaptation | DeepSeek R1 8B | 13.2% → 13.2% | 35 → 35 | 0 / 1 | 2 | 28.4 s | Failed full evidence verification. |
+| Parameter-efficient adaptation | Qwen3 4B Instruct | 13.2% → 13.2% | 35 → 35 | 0 / 1 | 1 | 14.5 s | Returned no proposed sentence and reported one evidence gap. |
+| Urban heat literature review | DeepSeek R1 8B | 27.6% → 27.6% | 46 → 46 | 0 / 1 | 2 | 29.8 s | Preserved the targeted claim, then increased open or high-severity issues. |
+| Urban heat literature review | Qwen3 4B Instruct | 27.6% → 27.6% | 46 → 46 | 0 / 1 | 1 | 4.6 s | The one proposed sentence was filtered by manuscript validation before verification. |
+
+Each case targeted one supported abstract claim with one approved excerpt. The saved claims, values, methods,
+qualifications and citation mappings remained intact. Neither Qwen proposal reached evidence verification,
+so the shorter elapsed times reflect earlier rejection. The exact manuscript-filter predicate for the Qwen
+urban heat draft was unavailable in the retained replay metrics. The results did not qualify Qwen for separate
+revision routing. Both initial writing and revision retained their existing providers and evidence controls.
+
+The adaptation excerpt contained both recorded numerical values but did not contain all of the claim's detected
+method terms as written. That identifies a context gap worth checking against the approved paper before another
+writer comparison. The urban heat excerpt contained the detected method terminology and had proposition overlap.
+Those offline checks do not establish that either excerpt entails every part of the claim.
+
+Initial writing already builds a structured evidence plan, groups related findings, records cited source IDs,
+and checks sentences and claims before manuscript review. The local writer receives study-design and scope
+guidance and a ledger of points already covered. The originality review remains necessary for the finished text.
