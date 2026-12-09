@@ -209,6 +209,121 @@ class FairSchedulingTests(unittest.TestCase):
                 pass
 
 
+class ConcurrentUsersTests(unittest.TestCase):
+    """Several people on one shared model, with a fake model call (sleep) and no inference."""
+
+    def run_mix(self, fair):
+        gate = admission(fair=fair, owner_requests=20, queue_size=4, interactive_wait_seconds=3, background_wait_seconds=3,
+                         wait_seconds=3, interactive_grace_seconds=0.05)
+        gate.minute_requests = 200
+        call, studio_calls, question_calls = 0.12, 6, 3
+        waits, outcomes, lock = [], [], threading.Lock()
+
+        def calls(owner, kind, count, pause):
+            ollama_owner.set(owner)
+            for _ in range(count):
+                queued = time.monotonic()
+                try:
+                    with gate.dispatch(kind):
+                        with lock:
+                            waits.append((owner, kind, time.monotonic() - queued))
+                        time.sleep(call if kind == BACKGROUND else call / 3)
+                    outcome = "done"
+                except OllamaBusy:
+                    outcome = "busy"
+                with lock:
+                    outcomes.append((owner, kind, outcome))
+                time.sleep(pause)
+
+        threads = [threading.Thread(target=calls, args=("studio-owner", BACKGROUND, studio_calls, 0.01))]
+        threads += [threading.Thread(target=calls, args=(f"reader-{index}", INTERACTIVE, question_calls, 0.01))
+                    for index in range(3)]
+        threads[0].start()
+        time.sleep(call / 2)  # the manuscript job is already running when the questions arrive
+        for thread in threads[1:]:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(gate.state(), {"active": None, "waiting_interactive": 0, "waiting_background": 0})
+        return waits, outcomes
+
+    def test_a_manuscript_job_does_not_hold_back_other_peoples_questions(self):
+        waits, outcomes = self.run_mix(fair=True)
+        self.assertTrue(all(outcome == "done" for *_, outcome in outcomes), outcomes)
+        self.assertEqual(sum(kind == BACKGROUND for _, kind, _ in waits), 6)  # the manuscript job still finishes
+        longest_question_wait = max(wait for _, kind, wait in waits if kind == INTERACTIVE)
+        # A question waits at most for the call already running plus the other people's question calls ahead of it,
+        # never for the manuscript job's remaining calls.
+        self.assertLess(longest_question_wait, 0.12 + 9 * 0.04 + 0.25)
+
+    def slowest_question(self, fair, studio_jobs, studio_call=0.2, question_call=0.04):
+        gate = admission(fair=fair, owner_requests=40, queue_size=6, interactive_wait_seconds=20,
+                         background_wait_seconds=20, wait_seconds=20, interactive_grace_seconds=0.05)
+        gate.minute_requests = 400
+        latency, lock = [], threading.Lock()
+
+        def studio(owner):
+            ollama_owner.set(owner)
+            for _ in range(4):
+                with gate.dispatch(BACKGROUND):
+                    time.sleep(studio_call)
+                time.sleep(0.01)
+
+        def question(owner):
+            ollama_owner.set(owner)
+            start = time.monotonic()
+            for _ in range(3):  # assessment, answer and verification calls
+                with gate.dispatch(INTERACTIVE):
+                    time.sleep(question_call)
+            with lock:
+                latency.append(time.monotonic() - start)
+
+        jobs = [threading.Thread(target=studio, args=(f"studio-{index}",)) for index in range(studio_jobs)]
+        for thread in jobs:
+            thread.start()
+        time.sleep(studio_call / 2)
+        readers = [threading.Thread(target=question, args=(f"reader-{index}",)) for index in range(2)]
+        for thread in readers:
+            thread.start()
+            time.sleep(0.02)
+        for thread in jobs + readers:
+            thread.join(30)
+        return max(latency)
+
+    def test_a_question_does_not_wait_longer_when_more_manuscript_jobs_are_queued(self):
+        first_come = self.slowest_question(False, 2)
+        fair = self.slowest_question(True, 2)
+        # Fair: one manuscript call already running, then the two questions' own calls; never the other job's calls.
+        self.assertLess(fair, 0.2 + 6 * 0.04 + 0.2)
+        self.assertGreater(first_come, fair * 1.5)
+
+    def test_an_error_inside_a_call_releases_the_model_for_everyone_waiting(self):
+        gate = admission(fair=True)
+        failing = threading.Event()
+
+        def cancelled_call():
+            ollama_owner.set("reader-1")
+            try:
+                with gate.dispatch(INTERACTIVE):
+                    failing.wait(1)
+                    raise RuntimeError("request cancelled")
+            except RuntimeError:
+                pass
+
+        thread = threading.Thread(target=cancelled_call)
+        thread.start()
+        self.assertTrue(wait_until(lambda: gate.busy()))
+        studio = Holder(gate, "studio-owner", BACKGROUND).start()
+        self.assertTrue(wait_until(lambda: gate.state()["waiting_background"] == 1))
+        failing.set()
+        thread.join(2)
+        self.assertTrue(studio.admitted.wait(1))
+        self.assertEqual(studio.outcome, "admitted")
+        studio.finish()
+        self.assertFalse(gate.busy())
+
+
 class FairSchedulingWiringTests(unittest.TestCase):
     def test_a_queued_manuscript_call_keeps_its_full_timeout_after_admission(self):
         from unittest.mock import patch
