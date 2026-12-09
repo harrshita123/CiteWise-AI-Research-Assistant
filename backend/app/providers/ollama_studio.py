@@ -11,6 +11,7 @@ import requests
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from .gemini_transport import MAX_REPLY_BYTES, structured_schema
+from .ollama_health import READY, UNAVAILABLE, ollama_health
 from .groq_studio import compact
 from .ollama_admission import OllamaBusy, OllamaPilotDenied
 
@@ -68,6 +69,7 @@ class OllamaRESTTransport:
         self.timeout = timeout_seconds
         self.think = think
         self.ready = False
+        self.health = ollama_health(self.base_url)
         self.budget_version = _CACHE_VERSION
         self._raw_final = False
         self._generation = Lock()
@@ -174,6 +176,12 @@ class OllamaRESTTransport:
         """True while another Studio generation (for example a manuscript run) holds the local model."""
         return self._generation.locked()
 
+    def model_status(self):
+        """``ready``, ``busy`` or ``unavailable``, without an inference call. Blocking: run it in a thread."""
+        if not self.ready or self.health.state(self.model) != READY:
+            return UNAVAILABLE
+        return "busy" if self.busy() or (self.admission and self.admission.busy()) else READY
+
     def generate_prepared(self, body):
         if not self.ready:
             raise OllamaStudioError("ollama_preflight_required")
@@ -184,10 +192,17 @@ class OllamaRESTTransport:
         try:
             if monotonic() >= deadline:
                 raise OllamaStudioError("ollama_queue_timeout")
+            if self.health.state(self.model) != READY:
+                # Nothing was sent, so the run is deferred and resumes from its saved checkpoint.
+                raise OllamaStudioError("ollama_unreachable")
             with self.admission.dispatch() if self.admission else nullcontext():
                 reply = self._request("POST", "api/generate" if body.get("raw") else "api/chat", body=body, deadline=deadline)
         except OllamaBusy:
             raise OllamaStudioError("ollama_capacity") from None
+        except OllamaStudioError as exc:
+            if exc.category in {"ollama_unreachable", "ollama_timeout"}:
+                self.health.invalidate()  # check the connection again before the next dispatch
+            raise
         except OllamaPilotDenied:
             raise OllamaStudioError("ollama_pilot_admin_only") from None
         finally:

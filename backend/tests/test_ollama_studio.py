@@ -12,6 +12,13 @@ from app.services.studio_model_runtime import StudioModelRuntime
 from app.services.studio_writing import WritingProviderError, rank_indexed_windows
 
 
+def setUpModule():
+    # These tests stub the model requests; the server check is covered in test_ollama_health.
+    server = patch("app.providers.ollama_health.OllamaHealth.state", return_value="ready")
+    server.start()
+    unittest.addModuleCleanup(server.stop)
+
+
 def reply(content, reason="stop"):
     return {"model": MODEL, "done": True, "done_reason": reason,
             "message": {"content": content, "thinking": "This must never be retained."},

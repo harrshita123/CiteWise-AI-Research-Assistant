@@ -201,7 +201,9 @@ async def capabilities(request: Request, user: UserResponse = Depends(get_curren
     transport = getattr(app, "orchestra_transport", None)
     hosted = hosted_studio(app)
     drafting = hosted[1].get("manuscript_generation") if hosted else None
-    return {"upstream": UPSTREAM, "model_transport": studio_model_available(app),
+    model_status = await run_in_threadpool(transport.model_status) if callable(getattr(transport, "model_status", None)) \
+        and not drafting else "ready" if studio_model_available(app) else "unavailable"
+    return {"upstream": UPSTREAM, "model_transport": studio_model_available(app), "model_status": model_status,
             "model_provider": "DeepSeek" if drafting else getattr(transport, "name", None),
             "model": drafting.model if drafting else getattr(transport, "model", None),
             "hosted_roles": sorted(hosted[1]) if hosted else [],

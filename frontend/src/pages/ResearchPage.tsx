@@ -4,7 +4,7 @@ import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi"
 import { getPaper, listReadyPapers, paperFileUrl, Paper, PaperApiError } from "../services/papersApi";
 import ComparePapers from "../components/ComparePapers";
 import WorkspaceIcon from "../components/WorkspaceIcon";
-import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
+import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, type ModelStatus, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
 import { evidenceText } from "../utils/evidenceOutcome";
 import { matchesAnswerRequest } from "../utils/answerRequest";
 import { deadlineFromRetry, formatRetryDuration, remainingSeconds } from "../utils/providerCooldown";
@@ -78,6 +78,7 @@ export default function ResearchPage() {
   const [messages, setMessages] = useState<SavedMessage[]>([]);
   const [canAnswer, setCanAnswer] = useState(false);
   const [privateDevice, setPrivateDevice] = useState(false);
+  const [modelStatus, setModelStatus] = useState<ModelStatus>();
   const [automaticAiSuggestions, setAutomaticAiSuggestions] = useState(false);
   const [allowExternal, setAllowExternal] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -116,6 +117,7 @@ export default function ResearchPage() {
   const activeRequestRef = useRef<string | null>(null);
   const contextVersionRef = useRef(0);
   const capabilityVersionRef = useRef(0);
+  const modelStatusRef = useRef<ModelStatus | undefined>(undefined);
   const recommendationVersionRef = useRef(0);
   const suggestionRetryRef = useRef(false);
 
@@ -144,6 +146,8 @@ export default function ResearchPage() {
         if (!active || version !== capabilityVersionRef.current) return;
         setCanAnswer(capability.available);
         setPrivateDevice(Boolean(capability.privateDevice));
+        setModelStatus(capability.modelStatus);
+        modelStatusRef.current = capability.modelStatus;
         const deadline = deadlineFromRetry(capability.retryAfterSeconds);
         setRetryUntil(deadline);
         setRetryRemaining(remainingSeconds(deadline));
@@ -179,7 +183,11 @@ export default function ResearchPage() {
         setLoading(false);
       },
     );
-    return () => { active = false; window.removeEventListener("focus", refreshCapability); };
+    // While the model is unavailable or busy, check again so answers resume on their own after it reconnects.
+    const recheck = window.setInterval(() => {
+      if (modelStatusRef.current && modelStatusRef.current !== "ready") refreshCapability();
+    }, 30_000);
+    return () => { active = false; window.clearInterval(recheck); window.removeEventListener("focus", refreshCapability); };
   }, [attempt, ownerId]);
 
   useEffect(() => {
@@ -646,6 +654,11 @@ export default function ResearchPage() {
             </button>}
           </section>}
           </div>
+          {!demoMode && modelStatus === "unavailable" && <p className="research-progress research-model-status" role="status">
+            {privateDevice ? "The private AI device is not reachable right now." : "AI answers are unavailable right now."} Questions
+            will show matching passages from your paper until it reconnects; answers resume automatically.</p>}
+          {!demoMode && modelStatus === "busy" && <p className="research-progress research-model-status" role="status">
+            The AI device is busy with another request. Your question may wait before it is answered.</p>}
           <form className="research-form research-composer" aria-label="Ask your paper" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void submit(submitMode); }}>
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}

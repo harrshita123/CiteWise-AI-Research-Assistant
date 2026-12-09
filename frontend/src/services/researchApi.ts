@@ -239,8 +239,11 @@ export function retryVerification(conversationId: string, messageId: string): Pr
   return researchRequest<SavedMessage>(`/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/verify`, { method: "POST" });
 }
 
-export async function answerGenerationAvailable(): Promise<{ available: boolean; retryAfterSeconds: number; privateDevice?: boolean }> {
-  const result = await researchRequest<{ answer_generation: boolean; retry_after_seconds: number; private_device_inference?: boolean }>("/capabilities");
+export type ModelStatus = "ready" | "busy" | "unavailable";
+
+export async function answerGenerationAvailable(): Promise<{ available: boolean; retryAfterSeconds: number; privateDevice?: boolean; modelStatus: ModelStatus }> {
+  const result = await researchRequest<{ answer_generation: boolean; retry_after_seconds: number; private_device_inference?: boolean; model_status?: ModelStatus }>("/capabilities");
   return { available: result.answer_generation, retryAfterSeconds: result.retry_after_seconds,
-    privateDevice: result.private_device_inference };
+    privateDevice: result.private_device_inference,
+    modelStatus: result.model_status ?? (result.answer_generation ? "ready" : "unavailable") };
 }

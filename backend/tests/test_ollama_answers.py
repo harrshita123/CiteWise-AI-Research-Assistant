@@ -10,6 +10,13 @@ from app.providers.ollama_studio import OllamaRESTTransport, OllamaStudioError
 from app.providers.openrouter_answers import OpenRouterAnswerProvider
 
 
+def setUpModule():
+    # These tests stub the model requests; the server check is covered in test_ollama_health.
+    server = patch("app.providers.ollama_health.OllamaHealth.state", return_value="ready")
+    server.start()
+    unittest.addModuleCleanup(server.stop)
+
+
 def ollama_reply(content, prompt=120, output=30, reason="stop"):
     response = Mock(status_code=200)
     response.json.return_value = {"model": "local-qa", "message": {"role": "assistant", "content": content},
