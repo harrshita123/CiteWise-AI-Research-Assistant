@@ -102,6 +102,26 @@ class SegmentCheckTests(unittest.TestCase):
     def test_a_faithful_rewrite_passes(self):
         self.assertEqual(self.codes(self.first, self.first.masked.replace("Regular walking", "Routine walking")), set())
 
+    def test_equivalent_negative_wording_is_not_a_reversed_conclusion(self):
+        # Seen live with the local instruction model; both rewrites keep the negative meaning.
+        for before, after in (("Factors that are not likely to be causal were included.", "Factors that are unlikely to be causal were included."),
+                              ("Shear force cannot disrupt aggregates.", "Shear forces are insufficient to disrupt aggregates.")):
+            segment = r.prepare(before, 0, len(before))[0][0]
+            self.assertNotIn("possible_reversed_conclusion", self.codes(segment, after))
+        segment = r.prepare("Shear force cannot disrupt aggregates.", 0, 38)[0][0]
+        self.assertIn("possible_reversed_conclusion", self.codes(segment, "Shear force disrupts aggregates."))
+
+    def test_rules_find_a_missing_space_after_a_full_stop(self):
+        text = "Models hallucinate.Recently, retrieval helped."
+        row, = [row for row in r.local_suggestions(text) if row["category"] == "punctuation"]
+        self.assertEqual((row["original"], row["replacement"]), (".", ". "))
+
+    def test_a_plural_subject_made_singular_is_a_new_error(self):
+        # A live proofreading "fix": "these models frequently generate" -> "these model frequently generates".
+        introduced = r.compare_writing("These models frequently generate errors.", "These model frequently generates errors.")["introduced"]
+        self.assertEqual([row["category"] for row in introduced], ["agreement"])
+        self.assertEqual(r.writing_issues("These model outputs are reported."), [])
+
     def test_an_equivalent_concessive_keeps_the_contrast(self):
         # Seen live: "MPs, though less dense than water, are ..." became "despite being less dense"; the contrast stays.
         segment = r.prepare("Microplastics, though less dense than water, settle in sediments.", 0, 66)[0][0]

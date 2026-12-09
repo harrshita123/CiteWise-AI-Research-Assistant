@@ -110,6 +110,10 @@ _SENTENCE_END = re.compile(r"[.!?][\"”)\]]*\s+")
 _WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
 _FINDING = re.compile(r"\b(?:found|find|finds|show(?:s|ed|n)?|demonstrat\w*|report(?:s|ed)?|reveal\w*|increas\w*|decreas\w*|"
                       r"reduc\w*|improv\w*|lower\w*|higher|predict\w*|caus\w*|led to|result(?:s|ed)? in|outperform\w*)\b", re.I)
+# Negative wording a rewrite may use in place of "not": "not likely" -> "unlikely", "cannot" -> "is insufficient to".
+# A sentence that had negative wording must keep some, and one that had none must not gain any.
+_NEGATION = re.compile(_DETAIL_NEGATION.pattern + r"|\b(?:unlikely|unable|insufficient(?:ly)?|fail(?:s|ed)? to|lack(?:s|ed)? of|"
+                       r"absence of|no longer)\b", re.I)
 _LIMITATION = re.compile(r"\b(?:limitations?|limited|however|although|though|whereas|caution\w*|uncertain\w*|"
                          r"not generali[sz]\w*|small sample|bias(?:ed)?|only|despite|in spite of|nevertheless|nonetheless|notwithstanding)\b", re.I)
 _STOP = set("the a an and or of to in on for with by from as at is are was were be been being this that these those it its "
@@ -316,11 +320,11 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
         fail("uncertainty_removed", ", ".join(sorted(words_of(_HEDGE, original_plain))))
     if _DEFINITIVE.search(plain) and not _DEFINITIVE.search(original_plain) and _HEDGE.search(original_plain):
         fail("certainty_increased", ", ".join(sorted(words_of(_DEFINITIVE, plain))))
-    before_negations = len(_DETAIL_NEGATION.findall(original_plain))
-    after_negations = len(_DETAIL_NEGATION.findall(plain))
+    before_negations = len(_NEGATION.findall(original_plain))
+    after_negations = len(_NEGATION.findall(plain))
     if (before_negations > 0) != (after_negations > 0):
-        fail("possible_reversed_conclusion", ", ".join(sorted(words_of(_DETAIL_NEGATION, original_plain)
-                                                              ^ words_of(_DETAIL_NEGATION, plain))))
+        fail("possible_reversed_conclusion", ", ".join(sorted(words_of(_NEGATION, original_plain)
+                                                              ^ words_of(_NEGATION, plain))))
     missing_names = set(_DETAIL_ATTRIBUTION.findall(original_plain)) - set(_DETAIL_ATTRIBUTION.findall(plain))
     if missing_names:
         fail("attribution_changed", ", ".join(sorted(missing_names)))
@@ -423,6 +427,8 @@ def local_suggestions(text: str, frozen=()) -> list[dict]:
         add(match.start(), match.end(), " ", "punctuation", "error", "Extra space between words.")
     for match in re.finditer(r"\s+([,.;:!?])(?!\d)", text):
         add(match.start(), match.end(), match.group(1), "punctuation", "error", "No space belongs before punctuation.")
+    for match in re.finditer(r"(?<=[a-z]{2})([.!?])(?=[A-Z][a-z])", text):
+        add(match.start(), match.end(), match.group(1) + " ", "punctuation", "error", "Add a space after the full stop.")
     for match in re.finditer(r"([,;:])(?=[A-Za-z])", text):
         add(match.start(), match.end(), match.group(1) + " ", "punctuation", "error", "Add a space after punctuation.")
     for match in _ARTICLE.finditer(text):
@@ -534,6 +540,10 @@ _AGREEMENT = [
     (re.compile(r"\b(?:this|that|each|every|one)\s+(?:study|trial|result|finding|model|method|participant|sample)\s+"
                 r"(?:are|were|have|show|suggest)\b", re.I), "A singular subject needs a singular verb."),
     (re.compile(r"\b(?:it|he|she|this) were\b", re.I), "A singular subject takes 'was'."),
+    # "these model frequently generates": a plural determiner with a singular noun and verb.
+    (re.compile(r"\b(?:these|those|many|several|both)\s+(?!data\b|criteria\b|phenomena\b|people\b|children\b|women\b|men\b)"
+                r"[a-z]*[^s\W]\s+(?:[a-z]+ly\s+[a-z]+s|is|was|has|does)\b", re.I),
+     "A plural determiner needs a plural noun and verb."),
 ]
 _CONTRACTION = re.compile(r"\b(?:[A-Za-z]+n't|it's|that's|there's|we're|they're|we've|they've|I'm|let's|can't|won't)\b", re.I)
 _COLLOQUIAL = re.compile(r"\b(?:a lot of|lots of|kind of|sort of|stuff|things like|pretty (?:much|good)|really|huge|"
