@@ -40,6 +40,15 @@ _EXPERIMENT_SUBSECTION = re.compile(
 )
 
 
+# Standard scholarly section names. A bold line naming one is a heading even when it is set at body size.
+SECTION_NAME = re.compile(
+    r"(?:\d{1,2}(?:\.\d{1,2})*\.?\s+)?(?:abstract|summary|introduction|background|related work|literature review|"
+    r"materials and methods|methods?|methodology|study design|experimental design|participants|procedure|"
+    r"results?|findings|results and discussion|(?:general )?discussion|limitations|strengths and limitations|"
+    r"conclusions?|future work|references|bibliography|acknowledg(?:e)?ments|appendix(?: [a-z])?|"
+    r"supplementary material|supporting information|data availability|funding)", re.I)
+
+
 _SCRIPT_DIGITS = "0123456789+-"
 _SUPER = str.maketrans(_SCRIPT_DIGITS, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
 _SUB = str.maketrans(_SCRIPT_DIGITS, "₀₁₂₃₄₅₆₇₈₉₊₋")
@@ -121,7 +130,8 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
                         continue
                     key = _margin_key(text, line["bbox"][1], line["bbox"][3], page.rect.height)
                     spans = [span for span in line["spans"] if span.get("text", "").strip()]
-                    size = max((span.get("size", 0) for span in spans), default=0)
+                    # Rounded like the body size below: PDF font sizes carry float noise (11.9999 for a 12 pt heading).
+                    size = round(max((span.get("size", 0) for span in spans), default=0), 1)
                     bold = bool(spans) and all(span.get("flags", 0) & pymupdf.TEXT_FONT_BOLD for span in spans)
                     lines.append((text, key, size, bold))
                     if key:
@@ -152,8 +162,9 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
                 if parts:
                     position += 1
                 # Font-size is a layout hint, not proof of a semantic section.
-                if (bold and (EXPERIMENT_HEADING.fullmatch(normalized) or _EXPERIMENT_SUBSECTION.fullmatch(normalized))
-                        or body_size and size >= body_size * 1.2 and 3 <= len(normalized) <= 120
+                if (bold and (EXPERIMENT_HEADING.fullmatch(normalized) or _EXPERIMENT_SUBSECTION.fullmatch(normalized)
+                              or SECTION_NAME.fullmatch(normalized))
+                        or body_size and size >= round(body_size * 1.2, 1) and 3 <= len(normalized) <= 120
                         and len(normalized.split()) <= 12 and re.search(r"[A-Za-z]", normalized)
                         and not normalized.endswith((".", "?", "!"))):
                     headings.append((position, normalized))
@@ -176,20 +187,26 @@ def create_chunks(
 
     chunks = []
     section = None
+    parent = None  # the enclosing standard section, so a subheading keeps its context ("Discussion > Limitations of AV")
     experiment = None
     for page in pages:
-        boundaries = [(0, section)]
+        boundaries = [(0, section, False)]
         for position, heading in page.headings:
             if position == 0:
-                boundaries[0] = (0, heading)
+                boundaries[0] = (0, heading, True)
             elif 0 < position < len(page.text):
-                boundaries.append((position, heading))
-        for segment_index, (segment_start, section) in enumerate(boundaries):
-            if segment_index or (page.headings and page.headings[0][0] == 0):
-                if EXPERIMENT_HEADING.fullmatch(section):
+                boundaries.append((position, heading, True))
+        for segment_index, (segment_start, heading, starts_section) in enumerate(boundaries):
+            section = heading
+            if starts_section:
+                if EXPERIMENT_HEADING.fullmatch(heading):
                     experiment = section
-                elif not _EXPERIMENT_SUBSECTION.fullmatch(section):
+                elif not _EXPERIMENT_SUBSECTION.fullmatch(heading):
                     experiment = None
+                if SECTION_NAME.fullmatch(heading) or EXPERIMENT_HEADING.fullmatch(heading):
+                    parent = heading
+                elif parent and experiment is None:
+                    section = f"{parent} > {heading}"
             segment_end = boundaries[segment_index + 1][0] if segment_index + 1 < len(boundaries) else len(page.text)
             segment = page.text[segment_start:segment_end]
             offsets = tokenizer.encode(segment, add_special_tokens=False).offsets
