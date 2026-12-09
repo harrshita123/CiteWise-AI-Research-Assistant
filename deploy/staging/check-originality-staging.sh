@@ -42,7 +42,14 @@ for endpoint in ("/var/run/docker.sock", f"{sys.argv[1]}/docker.sock"):
 print("The application account cannot reach any Docker socket")
 PY
 
-# The isolated database must still be up after the compiler checks, and reachable by the application account.
+# Installing the rootless Docker packages restarts the system Docker daemon, which stops the isolated database
+# container (the registry is restarted the same way). Start it again and wait until it answers.
+docker start citewise-ci-mongo >/dev/null
+for attempt in {1..60}; do
+    docker exec citewise-ci-mongo mongosh --quiet --eval 'db.runCommand({ping: 1}).ok' 2>/dev/null | grep -qx 1 && break
+    sleep 1
+done
+# The database must be reachable by the application account.
 if ! sudo -u "$app_user" "$python" -c 'import socket; socket.create_connection(("127.0.0.1", 27017), timeout=5).close()'; then
     docker ps -a --filter name=citewise-ci-mongo
     docker logs --tail 40 citewise-ci-mongo || true
