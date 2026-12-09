@@ -9,6 +9,16 @@ from ..services.direct_counts import count_pattern, direct_counts
 from ..services.pdf_processing import TextChunk
 
 
+_METHOD_QUESTION = re.compile(
+    r"\b(?:how (?:did|was|were|do|does|is|are)\b.{0,80}?\b(?:measur|assess|record|collect|recruit|sampl|design|"
+    r"analy[sz]|monitor|follow)\w*|methods?|methodolog\w*|study design|research design|follow-?up (?:period|duration|"
+    r"time|length)s?|sample size|inclusion criteria|exclusion criteria|data collection|instruments?)\b", re.I)
+_METHOD_SECTION = re.compile(
+    r"^(?:\d[\d.]*\.?\s*)?(?:methods?|materials and methods|methodology|study design|experimental design|participants|"
+    r"procedures?|outcomes?|measures?|measurements?|data collection|statistical analys\w+)\b"
+    r"|> (?:study design|design|participants|procedures?|outcomes?|measures?|measurements?|data collection)\b", re.I)
+
+
 class VectorRepository:
     def __init__(self, directory: Path):
         client = chromadb.PersistentClient(path=str(directory), settings=Settings(anonymized_telemetry=False))
@@ -150,6 +160,12 @@ class VectorRepository:
                 passages = sorted(passages, key=lambda item: not (
                     re.search(rf"\bstudy\s+{label}\b", item.text, re.I)
                     and not other.search(item.text)))
+        if question and _METHOD_QUESTION.search(question):
+            # How a study was done is reported in its methods; prefer those sections when they share the question's
+            # terms. Section labels come from the indexed PDF structure, so this works for any field or layout.
+            question_terms = self._terms(question)
+            passages = sorted(passages, key=lambda item: not (
+                _METHOD_SECTION.search(item.section or "") and question_terms & self._terms(item.text)))
         count = count_pattern(question or "")
         if count:
             passages.sort(key=lambda passage: not direct_counts(count, passage.text))

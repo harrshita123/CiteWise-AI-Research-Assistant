@@ -24,7 +24,8 @@ def multi_study_pdf():
         [("Introduction", True), (BODY, False)],
         [("Experiment 1", True), ("Materials and methods", True), ("Group A reported 41 percent accuracy. " + BODY, False)],
         [("Experiment 2", True), ("Results", True), ("Group B reported 87 percent accuracy. " + BODY, False)],
-        [("Discussion", True), ("Limits of the button task", True), ("Both experiments used one task. " + BODY, False)],
+        [("Discussion", True), ("Limits of the button task", True), ("Both experiments used one task. " + BODY, False),
+         ("Participants", True), ("Volunteers were students. " + BODY, False)],
         [("References", True), ("1. Author A. A paper title. Journal 2020;1:1-2.", False)],
     ]
     for lines in pages:
@@ -58,6 +59,8 @@ class EvidenceContextTests(unittest.TestCase):
         discussion = self.chunk("Both experiments used one task")
         self.assertIsNone(discussion.experiment)
         self.assertEqual(discussion.section, "Discussion > Limits of the button task")
+        # A standard subsection name outside an experiment stays under its major section.
+        self.assertEqual(self.chunk("Volunteers were students").section, "Discussion > Participants")
 
     def test_answer_prompts_carry_the_location_but_not_inside_the_quote_text(self):
         source = ChunkResponse(chunk_index=3, page_number=3, text="Group B reported 87 percent accuracy.",
@@ -105,6 +108,18 @@ class ReferenceExclusionTests(unittest.TestCase):
             self.assertEqual([row.section for row in found], ["Methods"])
             both = vectors.search("owner", "paper", [1.0, 0.0], 5, question=question)
             self.assertEqual(len(both), 2)
+
+    def test_methods_sections_answer_how_a_study_was_done(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vectors = VectorRepository(Path(directory))
+            chunks = [TextChunk(0, 9, "Daily steps rose in both groups, and physical activity remained higher.", "a", "Discussion"),
+                      TextChunk(1, 4, "Physical activity was measured by accelerometry over 7 days at baseline and 12 months.",
+                                "b", "Methods > Outcomes")]
+            vectors.save("owner", "paper", chunks, [[1.0, 0.0], [0.9, 0.1]])
+            how = vectors.search("owner", "paper", [1.0, 0.0], 2, question="How did the study measure physical activity?")
+            self.assertEqual(how[0].section, "Methods > Outcomes")
+            what = vectors.search("owner", "paper", [1.0, 0.0], 2, question="What happened to physical activity?")
+            self.assertEqual(what[0].section, "Discussion")
 
 
 if __name__ == "__main__":

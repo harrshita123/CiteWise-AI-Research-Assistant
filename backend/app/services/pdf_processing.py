@@ -49,6 +49,12 @@ SECTION_NAME = re.compile(
     r"supplementary material|supporting information|data availability|funding)", re.I)
 
 
+# Top-level sections; other standard names (Participants, Procedure, Limitations) are nested under the current one.
+_MAJOR_SECTION = re.compile(
+    r"(?:\d{1,2}\.?\s+)?(?:abstract|summary|introduction|background|related work|literature review|"
+    r"materials and methods|methods?|methodology|results?|findings|results and discussion|(?:general )?discussion|"
+    r"conclusions?|future work|references|bibliography|acknowledg(?:e)?ments|appendix(?: [a-z])?|"
+    r"supplementary material|supporting information)", re.I)
 _BOLD_FONT = re.compile(r"bold|black|heavy|semibold|demibold|[-.,_]B$|[-.,_]Bd$|[-.,_]BI$", re.I)
 # A line that is only "References" starts the reference list whatever its typeface (some journals set it small).
 _REFERENCE_LIST = re.compile(r"(?:\d{1,2}\.?\s+)?(?:references|bibliography|literature cited|works cited)", re.I)
@@ -211,7 +217,7 @@ def create_chunks(
                     experiment = section
                 elif not _EXPERIMENT_SUBSECTION.fullmatch(heading):
                     experiment = None
-                if SECTION_NAME.fullmatch(heading) or EXPERIMENT_HEADING.fullmatch(heading):
+                if _MAJOR_SECTION.fullmatch(heading) or EXPERIMENT_HEADING.fullmatch(heading):
                     parent = heading
                 elif parent and experiment is None:
                     section = f"{parent} > {heading}"
