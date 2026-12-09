@@ -198,7 +198,7 @@ class QuestionRecommendationService:
                 or re.search(r"\b(?:and|or|but|nor|of|with|for|by|to|in|on|at|the|a|an|such as|respect)$", topic, re.I)
                 or re.search(r"\b\w$|-(?:based|driven|related|like|oriented)$", topic)
                 or re.search(r"\bwith respect to\b|\bthe success of\b", topic, re.I)
-                or any(len(word) >= 6 and word.isupper() for word in words)
+                or any(len(word) >= 6 and word.isalpha() and word.isupper() for word in words)
                 or sum(bool(re.fullmatch(r"[A-Z][a-z]{2,}", word)) for word in words) >= 3
                 or re.fullmatch(r"[A-Z][a-z]+(?: (?:and|&) [A-Z][a-z]+)?", topic)):
             return None
