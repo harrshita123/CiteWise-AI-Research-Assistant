@@ -120,6 +120,18 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
     return () => controller.abort();
   }, [accountReady, id]);
 
+  // While the model is unreachable or busy, check again so writing becomes available after it reconnects.
+  const modelStatus = capabilities?.model_status;
+  useEffect(() => {
+    if (!accountReady || !modelStatus || modelStatus === "ready") return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void orchestraCapabilities(controller.signal).then(config => { if (!controller.signal.aborted) setCapabilities(config); })
+        .catch(() => { /* keep the last known status */ });
+    }, 30_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [accountReady, modelStatus]);
+
   useEffect(() => { onRunChange(run); }, [onRunChange, run]);
 
   useEffect(() => {
@@ -176,7 +188,8 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
   const instructions = style.trim() ? `Writing style: ${style.trim()}` : "";
   const lengthTarget = (["concise", "standard", "detailed"].includes(length) ? length : "concise") as "concise" | "standard" | "detailed";
   const empty = project.sections.filter(section => !section.body.trim());
-  const canGenerate = accountReady && Boolean(capabilities?.model_transport) && empty.length > 0 && !active && !busy;
+  const modelReachable = Boolean(capabilities?.model_transport) && capabilities?.model_status !== "unavailable";
+  const canGenerate = accountReady && modelReachable && empty.length > 0 && !active && !busy;
   const progress = run ? sectionProgress(run) : undefined;
   const verification = project.verification;
 
@@ -214,6 +227,9 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
     </div>
     {!accountReady && <p role="status">Connect account storage to generate and save your manuscript.</p>}
     {capabilities && !capabilities.model_transport && <p role="status">AI writing is unavailable in this workspace. You can still write and export your manuscript.</p>}
+    {capabilities?.model_transport && capabilities.model_status === "unavailable" && <p role="status">The AI writing model is not reachable right now.
+      Your completed sections are saved, and writing can continue when it reconnects. You can still edit and export your manuscript.</p>}
+    {capabilities?.model_status === "busy" && !active && <p role="status">The AI writing model is busy with another request. A new run may wait before it starts.</p>}
     {!project.sections.length && <p>Your outline is empty. Prepare your research first.</p>}
     {run && <div className="studio-progress" role="status" aria-live="polite">
       <strong>{progressLabel(run, project)}</strong>

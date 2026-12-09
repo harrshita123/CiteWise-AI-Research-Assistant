@@ -13,7 +13,7 @@ from .config import get_settings
 from .telemetry import MongoConnectionTelemetry, RequestTelemetry, configure_logging, event, exception_fields, stage
 from .repositories.users import UserRepository
 from .repositories.sessions import SessionRepository
-from .security import ACTIVITY_HEADER, SessionRefresh
+from .security import ACTIVITY_HEADER, OriginGuard, SessionRefresh
 from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .repositories.papers import PaperRepository
@@ -331,6 +331,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="CiteWise API", version="0.1.0", lifespan=lifespan)
 
+# Added first, so it runs inside the CORS layer: browser writes from other origins are refused on every API route.
+app.add_middleware(OriginGuard, allowed_origins=settings.cors_origins)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

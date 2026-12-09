@@ -37,6 +37,11 @@ class OllamaAdmission:
         if self.owner_requests and ollama_owner.get() is None:
             raise OllamaPilotDenied
 
+    def busy(self):
+        """True while a generation holds the local model (other requests would wait or be refused)."""
+        with self._condition:
+            return self._active is not None
+
     @contextmanager
     def dispatch(self):
         self.check_access()

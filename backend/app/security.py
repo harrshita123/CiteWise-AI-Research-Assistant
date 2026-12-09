@@ -12,6 +12,7 @@ from jwt import InvalidTokenError
 from pwdlib import PasswordHash
 
 from .config import Settings, get_settings
+from .telemetry import event
 
 password_hash = PasswordHash.recommended()
 dummy_password_hash = password_hash.hash("citewise-dummy-password")
@@ -176,3 +177,45 @@ class SessionRefresh:
             await send(message)
 
         await self.app(scope, receive, with_cookie)
+
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def cross_site_write(method, path, origin, fetch_site, allowed_origins):
+    """True for a state-changing API request that a browser sent from a page outside the allowed origins.
+
+    SameSite=Lax keeps the session cookie off cross-site requests, but a "same-site" page (any other host under the
+    same registrable domain, which for a shared DNS name like sslip.io can be anyone's) still sends it, and a form or
+    a request without a body needs no CORS preflight. Browsers send ``Origin`` on every such request, so a write is
+    refused when ``Origin`` names another site, or when it is missing but ``Sec-Fetch-Site`` says the request came
+    from another origin. Clients that send neither (scripts, health checks) are unaffected; they hold no browser cookie
+    an attacker could borrow.
+    """
+    if method not in UNSAFE_METHODS or not path.startswith("/api/"):
+        return False
+    if origin is not None:
+        return origin not in allowed_origins
+    return fetch_site in {"cross-site", "same-site"}
+
+
+class OriginGuard:
+    """Refuses browser writes from other origins for every API route, before authentication or body parsing."""
+
+    def __init__(self, app, allowed_origins):
+        self.app = app
+        self.allowed_origins = frozenset(allowed_origins)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = {key: value for key, value in scope.get("headers", []) if key in (b"origin", b"sec-fetch-site")}
+            origin, fetch_site = headers.get(b"origin"), headers.get(b"sec-fetch-site")
+            if cross_site_write(scope["method"], scope["path"], origin.decode("latin-1") if origin is not None else None,
+                                fetch_site.decode("latin-1") if fetch_site is not None else None, self.allowed_origins):
+                event("request_origin_rejected", component="SECURITY", method=scope["method"], path=scope["path"],
+                      fetch_site=fetch_site.decode("latin-1") if fetch_site is not None else None, status=403)
+                response = Response('{"detail":"This request origin is not allowed."}', status_code=403,
+                                    media_type="application/json")
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)

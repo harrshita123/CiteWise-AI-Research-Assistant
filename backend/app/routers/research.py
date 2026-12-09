@@ -1461,14 +1461,19 @@ def _follow_up_uses_pdf(question: str, resolved_question: str, conversation: dic
 async def research_capabilities(
     request: Request,
     user: UserResponse = Depends(get_current_user),
-    ) -> dict[str, bool | int]:
+    ) -> dict[str, bool | int | str]:
     if getattr(request.app.state, "demo_mode", False):
-        return {"answer_generation": True, "retry_after_seconds": 0}
+        return {"answer_generation": True, "model_status": "ready", "retry_after_seconds": 0}
     provider = getattr(request.app.state, "answer_provider", None)
     if provider is None:
-        return {"answer_generation": False, "retry_after_seconds": 0}
+        return {"answer_generation": False, "model_status": "unavailable", "retry_after_seconds": 0}
     available = getattr(provider, "available", None)
-    return {"answer_generation": await run_in_threadpool(available) if available else True,
+    configured = await run_in_threadpool(available) if available else True
+    # A local server is checked for a response and the installed model (cached briefly, no inference); a hosted
+    # provider reports its configuration.
+    status = await run_in_threadpool(provider.model_status) if configured and isinstance(provider, OllamaAnswerProvider) \
+        else "ready" if configured else "unavailable"
+    return {"answer_generation": status != "unavailable", "model_status": status,
             **({"private_device_inference": True} if _shared_ollama(provider) else {}),
             "retry_after_seconds": _cooldown_seconds(request, provider)
             if isinstance(provider, OpenRouterAnswerProvider) else 0}

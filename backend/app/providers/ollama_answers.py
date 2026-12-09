@@ -18,6 +18,7 @@ import requests
 
 from .answers import AnswerRateLimitError, Evidence, EvidenceAssessment, ExternalAnswer
 from .ollama_admission import OllamaBusy
+from .ollama_health import READY, UNAVAILABLE, OllamaUnavailable, ollama_health
 from .ollama_studio import _DEEPSEEK_MARKERS, ollama_url
 from .openrouter_answers import OpenRouterAnswerProvider
 from .openrouter_routing import ModelRoute, OutputLimits
@@ -85,6 +86,7 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
                          rerank_enabled=False, vision_enabled=False, research_dispatch_limit=8)
         self.admission = admission
         self.model = model
+        self.health = ollama_health(self.ollama_url)
         self.route_fingerprint = "ollama-qa-atomic-claims-v2"
         self.context_tokens = context_tokens
         self.key_id = None
@@ -114,7 +116,14 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
             return session.post(f"{self.ollama_url}/{path}", json=body, timeout=(3, timeout), allow_redirects=False)
 
     def available(self):
+        # Configuration only: this is called on the event loop. ``model_status`` checks the server.
         return bool(self.model)
+
+    def model_status(self):
+        """``ready``, ``busy`` or ``unavailable``, without an inference call. Blocking: run it in a thread."""
+        if self.health.state(self.model) != READY:
+            return UNAVAILABLE
+        return "busy" if self.admission and self.admission.busy() else READY
 
     def _routing_preferences(self, *, structured=False):
         return {}  # No paid routing, provider pools or price ceilings on a local server.
@@ -280,6 +289,13 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
         schema = (body.get("response_format") or {}).get("json_schema", {}).get("schema") or self._prompt_schema(body)
         if schema:
             request["format"] = self._bounded(schema)  # grammar-constrained JSON output
+        # Fail at once, as a connection error, when the server or model is known to be unavailable, instead of
+        # waiting out the request timeout behind a tunnel that accepts connections but does not answer.
+        try:
+            self.health.require(self.model)
+        except OllamaUnavailable as exc:
+            self._finish_attempt(record, "transport_failed", error_type=type(exc).__name__)
+            raise
         endpoint_path = "api/chat"
         if self._uses_raw_final():
             begin, user_marker, answer_marker = _DEEPSEEK_MARKERS
@@ -298,6 +314,8 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
         except OllamaBusy:
             raise AnswerRateLimitError("60", limit_source="ollama_capacity") from None
         except BaseException as exc:
+            if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+                self.health.invalidate()
             record["transport_ms"] = round((time.perf_counter() - started) * 1000, 2)
             self._finish_attempt(record, "transport_failed", error_type=type(exc).__name__)
             raise

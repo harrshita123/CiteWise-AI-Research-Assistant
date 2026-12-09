@@ -2842,6 +2842,22 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual([item.page_number for item in vectors.search(
             "bob", "paper-2", [1.0, 0.0], 3, question=question)], [])
 
+    def test_local_model_capabilities_check_the_server_not_just_the_configuration(self):
+        from app.providers.ollama_admission import OllamaAdmission
+        from app.providers.ollama_answers import OllamaAnswerProvider
+        admission = OllamaAdmission(6, owner_requests=5)
+        provider = OllamaAnswerProvider("http://127.0.0.1:11435", "qwen3:4b-instruct", admission=admission)
+        self.client.app.state.answer_provider = provider
+        with patch.object(provider.health, "state", side_effect=["unavailable", "ready", "ready"]):
+            down = self.client.get("/api/v1/research/capabilities").json()
+            up = self.client.get("/api/v1/research/capabilities").json()
+            admission._active = "another-owner"
+            busy = self.client.get("/api/v1/research/capabilities").json()
+        self.assertEqual((down["answer_generation"], down["model_status"]), (False, "unavailable"))
+        self.assertTrue(down["private_device_inference"])
+        self.assertEqual((up["answer_generation"], up["model_status"]), (True, "ready"))
+        self.assertEqual((busy["answer_generation"], busy["model_status"]), (True, "busy"))
+
     def test_ask_handles_configuration_and_provider_failure(self):
         self.assertFalse(self.client.get("/api/v1/research/capabilities").json()["answer_generation"])
         payload = {"paper_id": "paper-1", "question": "Alpha?"}
