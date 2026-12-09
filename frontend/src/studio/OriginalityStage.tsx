@@ -8,6 +8,7 @@ import { isActive } from "./runSync";
 import ClaimCorrection from "./ClaimCorrection";
 import OriginalityTimeline from "./OriginalityTimeline";
 import ScientificReview from "./ScientificReview";
+import SectionRewrite from "./SectionRewrite";
 import SectionWorkspace from "./SectionWorkspace";
 import { openScientificIssues } from "./scientificIssues";
 import { matchExplanation, needsReview, reviewOrder, statusTone } from "./sectionEditing";
@@ -54,6 +55,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
   const [openSection, setOpenSection] = useState("");
   const [selected, setSelected] = useState<OriginalityMatch>();
   const [rewording, setRewording] = useState<string>();
+  const [rewriting, setRewriting] = useState<string>();
   const latest = useRef(project);
   latest.current = project;
   const { id } = project;
@@ -398,7 +400,14 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
                           <button type="button" className="studio-button" onClick={() => setWorkspace(section.id)}>Edit in section editor</button>
                           {statementFor(selected) && <button type="button" className="studio-button secondary" disabled={!accountReady || Boolean(busy)}
                             onClick={() => setRewording(selected.id)}>Reword this statement</button>}
+                          {report.rewrite_proposals_enabled && statementFor(selected) && rewriting !== selected.id &&
+                            <button type="button" className="studio-button secondary" disabled={!accountReady || Boolean(busy)}
+                              onClick={() => { setRewording(undefined); setRewriting(selected.id); }}>Suggest a rewrite</button>}
                         </div>}
+                      {rewriting === selected.id && <SectionRewrite project={project} sectionId={section.id} accountReady={accountReady}
+                        syncProject={syncProject} adoptServerCopy={adoptServerCopy} onEdit={() => { setRewriting(undefined); setWorkspace(section.id); }}
+                        onClose={() => setRewriting(undefined)}
+                        onApplied={() => void act("rewrite", async () => { setRewriting(undefined); setSelected(undefined); await load(); })} />}
                       {rewording === selected.id && (() => {
                         const claim = statementFor(selected)!;
                         return <ClaimCorrection project={project} target={{ kind: "claims", id: claim.id }}

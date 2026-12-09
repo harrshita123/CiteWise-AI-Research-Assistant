@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     orchestra_automatic_originality_revision_enabled: bool = False
     # Experimental model-written correction proposals for flagged claims; manual author corrections never need this.
     orchestra_ai_claim_correction_enabled: bool = False
+    # Author-requested, evidence-grounded rewrites of one flagged passage. Each is only a proposal: it is checked
+    # (citations, claim verification, preservation, originality recheck) and changes nothing until the author approves.
+    orchestra_originality_rewrite_proposals_enabled: bool = False
     orchestra_latex_image: str = ""
     orchestra_latex_socket: str = ""
     # Optional parent folder for sandbox build directories. It must be shared with the container runtime

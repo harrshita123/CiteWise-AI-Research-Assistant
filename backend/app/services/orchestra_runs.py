@@ -189,6 +189,10 @@ def plan_job(kind, sections, selected, assisted_figure=False, paper_type="Review
         return [{"role": "originality_check", "attempt": 0}]
     if kind == "assist":
         return [{"role": "assist", "section": selected}]
+    if kind == "originality_rewrite":
+        if not selected:
+            raise WritingProviderError("section_required")
+        return [{"role": "originality_rewrite", "section": selected, "estimated_batches": 2}]
     if kind == "claim_correction":
         if not selected or not claim:
             raise WritingProviderError("claim_required")
@@ -522,6 +526,9 @@ async def execute_step(app, job):
             data = {"kind": "preserve_verified", "section": step["section"], **written}
         elif role == "claim_correction":
             data, artifact_usage = await claim_correction_step(app, job, step, agents, store)
+        elif role == "originality_rewrite":
+            data = await originality_rewrite_step(app, job, step, saved, agents, store)
+            artifact_usage = agents.usage
         elif role == "correct_issue":
             await check_source_versions(app, job)
             saved_project = (await app.state.studio_repository.find(job["owner"], job["project"]))["project"]
@@ -1610,6 +1617,7 @@ STAGE_ROUTES = {
     "final_verify": {"manuscript_verification", "manuscript_refinement"},
     "correct_issue": {"manuscript_refinement", "manuscript_verification"},
     "claim_correction": {"manuscript_refinement", "manuscript_verification"},
+    "originality_rewrite": {"manuscript_refinement", "manuscript_verification"},
 }
 
 
@@ -1727,8 +1735,11 @@ def originality_open_matches(report, section_id=None):
             and row.get("category") != "repeated_content" and (section_id is None or row.get("section_id") == section_id)]
 
 
-async def revise_originality_passage(app, job, step, project, agents, store):
-    """Assess the proposal on a copy. Only a verified improvement may reach the saved project."""
+async def revise_originality_passage(app, job, step, project, agents, store, propose=False):
+    """Assess the proposal on a copy. Only a verified improvement may reach the saved project.
+
+    With ``propose`` nothing is saved: a replacement that passes every check is returned for the author to approve.
+    """
     section_id = step["section"]
     target = step.get("passage")
     attempt = step["attempt"]
@@ -1920,6 +1931,18 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     if after > before or (after == before and not resolved_attribution):
         return decision("originality_matched_words_not_reduced", stage="originality", **metrics)
 
+    if propose:
+        proposal = {"section_id": section_id, "section_title": section["title"], "section_before": body,
+                    "section_after": revised["body"], "passage_before": text, "passage_after": replacement,
+                    "replaced_claims": {row["id"]: current_hash(row) for row in original}, "claims": new_claims,
+                    "citations": [{"alias": alias, "title": row["title"], "section": row.get("section") or None,
+                                   "page": int(row["page"]) if str(row.get("page") or "").isdigit() else None,
+                                   "quote": next((part["quote"] for claim in checked["claims"] for part in claim["support"]
+                                                  if part.get("alias") == alias), "")}
+                                  for alias, row in sources.items()
+                                  if any(part.get("alias") == alias for claim in checked["claims"] for part in claim["support"])]}
+        return decision("checks_passed_awaiting_approval", accepted=True, stage="originality", proposal=proposal, **metrics)
+
     def apply(saved):
         snapshot_section(saved, section_id, job["_id"])
         target_section = next(row for row in saved["sections"] if row["id"] == section_id)
@@ -1928,6 +1951,23 @@ async def revise_originality_passage(app, job, step, project, agents, store):
 
     await persist(app, job, apply)
     return decision("verified_improvement", accepted=True, stage="originality", **metrics)
+
+
+async def originality_rewrite_step(app, job, step, saved, agents, store):
+    """One author-requested rewrite of the first flagged, rewritable passage in a section, returned as a proposal."""
+    section_id = step["section"]
+    base = {"kind": "originality_passage", "accepted": False, "attempt": 1, "section": section_id}
+    if getattr(app.state, "originality_reports", None) is None:
+        return {**base, "reason": "originality_unavailable"}
+    report = await originality_check(app.state, job["owner"], job["project"], saved, trigger="rewrite_request", run_id=job["_id"])
+    targets = originality_targets(saved["project"], report).get(section_id) or []
+    if not targets:
+        return {**base, "reason": "no_rewritable_passage"}
+    target = targets[0]
+    target["digest"] = stable_hash([section_id, target["text"], target["claim_ids"]])
+    result = await revise_originality_passage(app, job, {**step, "passage": target, "attempt": 1}, saved["project"],
+                                              agents, store, propose=True)
+    return {**result, "section": section_id, "report_id": report["_id"]}
 
 
 def originality_issue_delta(baseline, updated, section_id):
