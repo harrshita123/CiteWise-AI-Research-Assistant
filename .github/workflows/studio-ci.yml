@@ -51,7 +51,7 @@ jobs:
           PYTHONPATH: .:tests
         run: |
           python -m unittest discover -s tests -p 'test_originality*.py' -v
-          python -m unittest test_revision_gate test_ollama_studio test_final_verification -v
+          python -m unittest test_revision_gate test_ollama_studio test_final_verification test_refinement test_component_readiness -v
           python -m unittest test_ollama_health test_ollama_answers test_origin_guard test_ollama_scheduler -v
       - name: Build the small TeX image and pin its runner-local digest
         run: |
@@ -84,6 +84,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
+          npm test
           # The staging browser check drives the runner's installed Chrome; nothing is added to package.json.
           npm install --no-save playwright@1.65.1
           npm run build
@@ -99,6 +100,13 @@ jobs:
           docker ps -a --filter name=citewise-ci-mongo
           docker logs --tail 40 citewise-ci-mongo
           exit 1
+      - name: Test database-backed job recovery
+        env:
+          PYTHONPATH: .:tests
+          ORCHESTRA_TEST_MONGO: mongodb://127.0.0.1:27017
+          CITEWISE_IDENTITY_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+        run: |
+          python -m unittest test_orchestra.MongoRunTests test_identity_worker_mongodb.IdentityMongoTests.test_real_worker_process_restart -v
       - name: Probe the rootless compiler on AMD64 staging
         timeout-minutes: 25
         run: bash ../deploy/latex/check-rootless-ci.sh "$(sed -n 's/^ORCHESTRA_LATEX_IMAGE=//p' .env)"
