@@ -69,6 +69,15 @@ class OriginalityDocumentTests(unittest.TestCase):
         self.assertNotIn(r"\input{/etc/passwd}", source)
         self.assertIn(r"\textbackslash{}input", source)
 
+    def test_recorded_scientific_corrections_are_in_both_formats(self):
+        self.project["corrections"] = [{"sectionId": "results", "status": "corrected", "date": "2026-12-09",
+                                        "before": "Earlier claim.", "after": "Author-approved claim."}]
+        document = self.document()
+        self.assertIn("Recorded scientific review decisions", document)
+        self.assertIn("> Before: Earlier claim.", document)
+        self.assertIn("> After: Author-approved claim.", document)
+        self.assertIn(b"Author-approved claim.", originality_pdf_bundle(document)["manuscript.tex"])
+
     def test_the_filename_is_safe(self):
         self.assertEqual(report_filename({"title": "Walking / programmes: a review!"}), "plagiarism-report-walking-programmes-a-review.md")
         self.assertEqual(report_filename({"title": "東京"}), "plagiarism-report-manuscript.md")

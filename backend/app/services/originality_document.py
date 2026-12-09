@@ -4,6 +4,7 @@ No model is called and nothing is estimated: every figure, match and decision is
 section statuses come from the same derivation the interface shows. The same report and project always give the same
 document.
 """
+import re
 import unicodedata
 
 from .claim_correction import open_issues
@@ -136,6 +137,21 @@ def originality_document(report: dict, project: dict, history: list[dict] | None
         lines += [f"- {RULE_TEXT.get(rule, 'Needs checking: ' + str(rule).replace('_', ' ') + '.')}" for rule in issue.get("rules") or []]
         lines.append("")
 
+    corrections = project.get("corrections") or []
+    if corrections:
+        lines += ["## Recorded scientific review decisions", ""]
+        for row in corrections:
+            section = titles.get(row.get("sectionId")) or "Section"
+            status = str(row.get("status") or "recorded").replace("_", " ")
+            lines += [f"- {_cell(section)} · {_cell(status)} · {_cell(row.get('date') or 'Date unavailable')}"]
+            if row.get("before"):
+                lines.append(f"> Before: {_quote(row['before'])}")
+            if row.get("after") and row["after"] != row.get("before"):
+                lines.append(f"> After: {_quote(row['after'])}")
+            if row.get("note"):
+                lines.append(f"> Author note: {_quote(row['note'])}")
+            lines.append("")
+
     lines += ["## Sources compared", ""]
     for row in coverage.get("available") or []:
         lines.append(f"- {_cell(row.get('title'))} — full text ({_cell(row.get('basis'))})" + (f" · doi:{row['doi']}" if row.get("doi") else ""))
@@ -170,11 +186,13 @@ def originality_document(report: dict, project: dict, history: list[dict] | None
 def originality_pdf_bundle(document: str) -> dict[str, bytes]:
     """Typeset the same report as Markdown using application-defined TeX commands."""
     content = []
+    section = ""
     for line in document.splitlines():
         if line.startswith("### "):
             content.append(r"\subsection*{" + escape(line[4:]) + "}")
         elif line.startswith("## "):
-            content.append(r"\section*{" + escape(line[3:]) + "}")
+            section = line[3:]
+            content.append(r"\section*{" + escape(section) + "}")
         elif line.startswith("# ") or line == "---" or line.startswith("|---"):
             continue
         elif line.startswith("> "):
@@ -187,6 +205,10 @@ def originality_pdf_bundle(document: str) -> dict[str, bytes]:
             cells = line[2:-2].replace(r"\|", "\x00").split(" | ")
             label, *values = [cell.replace("\x00", "|").strip() for cell in cells]
             content.append(r"\textbf{" + escape(label) + r"}\enspace " + escape(" · ".join(values)) + r"\par")
+            if section == "Sections" and len(values) == 5 and re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]+)?%", values[1]):
+                width = min(float(values[1][:-1]), 100) / 100
+                if width:
+                    content.append(r"\rule{" + f"{width:.4f}" + r"\linewidth}{2pt}\par")
         elif line.startswith("- "):
             content.append(r"\textbullet\enspace " + escape(line[2:]) + r"\par")
         else:
