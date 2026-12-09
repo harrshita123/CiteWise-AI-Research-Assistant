@@ -80,6 +80,14 @@ class SectionReviewTests(unittest.TestCase):
         self.assertIn("34% of this section matches sources, above the 30% limit", rows["results"]["reason"])
         self.assertEqual(action["section_id"], "intro")
 
+    def test_the_recommended_section_is_the_first_in_review_order(self):
+        proj = project()
+        stored = report(proj, matches=[match("intro", severity="medium"), match("methods"), match("methods", severity="medium"),
+                                       match("results")], similarity={"results": 50})
+        rows, action = review(proj, stored)
+        self.assertEqual({rows[key]["high_severity"] for key in ("methods", "results")}, {1})
+        self.assertEqual(action["section_id"], "methods")
+
     def test_only_the_edited_section_needs_a_recheck(self):
         proj = project()
         stored = report(proj, matches=[match("methods")])

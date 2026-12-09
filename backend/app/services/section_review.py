@@ -95,6 +95,15 @@ def section_review(report: dict | None, project: dict, comparable: list[dict]) -
     return rows
 
 
+_STATUS_RANK = {"needs_originality_review": 0, "needs_scientific_review": 1, "author_review_required": 2, "insufficient_evidence": 3,
+                "recheck_required": 4, "eligible": 5, "not_checked": 6}
+
+
+def review_rank(row: dict) -> tuple:
+    """Review order shared with the interface: most severe status first, then the most serious findings."""
+    return (_STATUS_RANK.get(row["status"], 6), -row["high_severity"], -row["blocking_matches"], -row["scientific_issues"])
+
+
 def next_action(report: dict | None, rows: list[dict], outdated: bool) -> dict:
     """The single recommended next step, from the same facts the gate uses."""
     if not report or report.get("status") == "not_checked":
@@ -105,7 +114,7 @@ def next_action(report: dict | None, rows: list[dict], outdated: bool) -> dict:
         return {"code": "sources", "message": "None of your sources had readable text to compare. Add or approve full-text sources, then check again."}
     review = [row for row in rows if row["status"] not in {"eligible", "recheck_required", "not_checked"}]
     if review:
-        first = max(review, key=lambda row: (row["high_severity"], row["blocking_matches"], row["scientific_issues"]))
+        first = min(review, key=review_rank)
         return {"code": "review_section", "section_id": first["section_id"],
                 "message": f"Review {first['title'] or 'this section'} first: {first['reason']}"}
     if outdated or any(row["status"] in {"recheck_required", "not_checked"} for row in rows):
