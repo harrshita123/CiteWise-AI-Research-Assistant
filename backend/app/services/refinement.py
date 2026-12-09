@@ -58,6 +58,8 @@ ALWAYS_VERIFY_MODES = {"expand", "custom"}
 
 PLACEHOLDER = re.compile(r"⟦(\d{1,3})⟧")
 BATCH_CHARACTERS = 2200
+# Proofreading answers per sentence, so its batches are small enough that a compact reply never reaches the output limit.
+PROOFREAD_CHARACTERS = 700
 MAX_SEGMENTS = 14
 MAX_SCOPE_CHARACTERS = 40_000
 

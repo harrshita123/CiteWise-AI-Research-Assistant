@@ -131,7 +131,7 @@ class ProofreadRow(StrictResult):
 
 
 class ProofreadResult(StrictResult):
-    suggestions: list[ProofreadRow] = Field(max_length=10)
+    suggestions: list[ProofreadRow] = Field(max_length=6)
 
 
 class SynonymRow(StrictResult):
@@ -288,19 +288,14 @@ REFINE_POLICY = (
     "plagiarism or AI-detection tools.\n\n"
 )
 REFINE_PROMPTS = {
-    "polish": "Return every segment id exactly once with its refined text, keeping each sentence's content in its own "
-              "segment. Read the segments together as one passage and rewrite whole phrases and sentence structure in "
-              "that context; never swap single words for synonyms one at a time. Every sentence you return must be "
-              "complete, grammatical and natural: check articles, verb forms, subject-verb agreement, prepositions and "
-              "word forms after each change. Always correct existing errors such as repeated words, wrong articles or "
-              "agreement. Change only what improves the sentence for the requested mode; if a sentence already meets it, "
-              "return it unchanged. The strength is a limit, not a target.",
-    "proofread": "List grammar, spelling, punctuation, agreement, tense, awkward construction, repetition, terminology, "
-                 "length and passive-voice issues in the segments. Copy original exactly from one segment without any ⟦n⟧ "
-                 "token, give the corrected replacement, a one-sentence explanation, and severity error for real mistakes "
-                 "or suggestion for optional style. Respect established academic conventions such as passive voice in "
-                 "methods. Return at most ten, real errors first, each explanation one short sentence. Return no "
-                 "suggestions when the text is correct.",
+    "polish": "Return every segment id once with its refined text; keep each sentence's content in its own segment. "
+              "Rewrite whole sentences for the mode, reading the segments as one passage; never swap single words. Every "
+              "sentence must be complete and grammatical. Correct existing errors. Return a sentence unchanged if it "
+              "already fits the mode. The strength is a limit, not a target.",
+    "proofread": "Find real grammar, spelling, punctuation, agreement and tense errors in the segments. For each: "
+                 "original is the shortest exact wrong phrase copied from one segment (no ⟦n⟧ token), replacement its "
+                 "correction, explanation under ten words, severity error. At most six. Return an empty list when the "
+                 "text is correct; never suggest style changes.",
     "synonyms": "Suggest up to six alternatives for target as it is used in sentence. Each must be the same part of "
                 "speech and inflection (tense, number, -ing, -ed), keep the sentence grammatical when it replaces target "
                 "exactly, keep the domain meaning and suit academic writing. Use note for a short usage hint. Return "

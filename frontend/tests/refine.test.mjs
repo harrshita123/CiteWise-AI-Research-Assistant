@@ -122,6 +122,7 @@ test("refused suggestions come with a next step that fits the reason", () => {
   assert.match(refine.failureAdvice("writing_error_introduced"), /not grammatical/);
   assert.match(refine.failureAdvice("claim_not_supported"), /source passage/);
   assert.ok(refine.failureAdvice("anything_else").length > 0);
-  assert.deepEqual(refine.PRIMARY_MODES, ["standard", "academic", "fluency", "formal"]);
+  assert.deepEqual(refine.PRIMARY_MODES, ["standard", "academic", "fluency", "grammar", "shorten"]);
+  assert.ok(refine.BETA_MODES.every(id => !refine.PRIMARY_MODES.includes(id)));
   assert.ok(refine.PRIMARY_MODES.every(id => refine.REFINE_MODES.some(row => row.id === id)));
 });

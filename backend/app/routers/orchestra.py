@@ -234,6 +234,7 @@ async def capabilities(request: Request, user: UserResponse = Depends(get_curren
             "model_provider": "DeepSeek" if drafting else getattr(transport, "name", None),
             "model": drafting.model if drafting else getattr(transport, "model", None),
             "hosted_roles": sorted(hosted[1]) if hosted else [],
+            "refine_model": getattr(getattr(app, "refine_transport", None) or transport, "model", None),
             "pdf_export": compiler_available(get_settings().orchestra_latex_image, get_settings().orchestra_latex_socket)}
 
 

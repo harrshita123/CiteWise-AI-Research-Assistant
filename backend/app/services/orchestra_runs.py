@@ -536,6 +536,7 @@ async def execute_step(app, job):
             artifact_usage = agents.usage
         elif role == "polish":
             from .refine_runs import refine_step
+            agents.transport = getattr(app.state, "refine_transport", None) or agents.transport
             data, calls = await refine_step(app, job, step, saved, agents, store)
             artifact_usage = combined_usage(calls)
         elif role == "correct_issue":

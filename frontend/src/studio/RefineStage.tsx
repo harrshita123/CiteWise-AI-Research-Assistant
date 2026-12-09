@@ -6,7 +6,7 @@ import { orchestraRun, performRunAction, startOrchestra, type OrchestraRun } fro
 import { isActive } from "./runSync";
 import { wordDiff } from "./sectionEditing";
 import {
-  OPERATION_LABEL, PRIMARY_MODES, REFINE_MODES, STRENGTHS, applySuggestions, diffSummary, failureAdvice, historyPairs,
+  BETA_MODES, OPERATION_LABEL, PRIMARY_MODES, REFINE_MODES, STRENGTHS, applySuggestions, diffSummary, failureAdvice, historyPairs,
   localSynonyms, modeLabel, proposalText, protectedRanges, readableDiff, readingLabel, scopeRange, textStats, wordAt,
   type Operation, type ProtectedItem, type RefineMode, type RefineResult, type Scope, type Strength, type Suggestion,
 } from "./refine";
@@ -511,7 +511,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
             {moreOpen && <div className="rf-menu" role="menu">
               {REFINE_MODES.filter(row => !PRIMARY_MODES.includes(row.id)).map(row => <button key={row.id} type="button" role="menuitemradio"
                 aria-checked={mode === row.id} onClick={() => { setMode(row.id); setMoreOpen(false); }}>
-                <strong>{row.label}</strong><small>{row.hint}</small></button>)}
+                <strong>{row.label}{BETA_MODES.includes(row.id) && <span className="rf-pill">Beta</span>}</strong><small>{row.hint}</small></button>)}
             </div>}
           </div>
         </div>

@@ -13,7 +13,7 @@ from ..telemetry import event
 from .manuscript_engine import GENERATED, claim_passages
 from .manuscript_plan import DETERMINISTIC, section_role
 from .refinement import (WRITING_LIMITATIONS, compare_writing, mode_compliance,
-                         BATCH_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, STRENGTHS, batches, check_segment,
+                         BATCH_CHARACTERS, PROOFREAD_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, STRENGTHS, batches, check_segment,
                          describe, failure_message, local_suggestions, needs_verification, prepare, semantic_failures,
                          text_hash, unmask)
 from .writing_errors import WritingProviderError
@@ -54,7 +54,8 @@ def plan(refine: dict, sections: list[dict], section_id: str | None) -> list[dic
         size = end - start
         if operation == "summarize" and size > SUMMARY_CHARACTERS:
             raise WritingProviderError("summary_scope_too_long")
-        calls = 1 if operation in {"synonyms", "summarize"} else max(1, -(-size // BATCH_CHARACTERS))
+        limit = PROOFREAD_CHARACTERS if operation == "proofread" else BATCH_CHARACTERS
+        calls = 1 if operation in {"synonyms", "summarize"} else max(1, -(-size // limit))
         if operation == "rewrite":
             calls += 1  # a possible verification of rewritten statements that cite sources
         stages.append({"role": "polish", "section": section["id"], "start": start, "end": end,
@@ -156,12 +157,20 @@ async def refine_step(app, job, step, saved, agents, store):
     if operation == "proofread":
         suggestions, dropped = [], 0
         by_id = {row.id: row for row in segments}
-        for group in batches(segments):
+        for group in batches(segments, PROOFREAD_CHARACTERS):
             result = await call("proofread", {"segments": [{"id": row.id, "text": row.masked} for row in group]})
             for row in result["suggestions"]:
                 segment = by_id.get(row["segment_id"])
                 if (segment is None or PLACEHOLDER.search(row["original"] + row["replacement"])
-                        or row["original"] not in segment.text or row["original"] == row["replacement"]):
+                        or row["original"] not in segment.text or row["original"] not in segment.masked
+                        or row["original"] == row["replacement"]):
+                    dropped += 1
+                    continue
+                # A correction must leave the sentence better: no new writing error, and no change to a qualifier,
+                # negation, limitation or protected content (checked as a minimal grammar edit).
+                fixed = segment.masked.replace(row["original"], row["replacement"], 1)
+                if (compare_writing(segment.masked, fixed, refine.get("frozen") or [])["introduced"]
+                        or check_segment(segment, fixed, "grammar", "minimal", set(table))):
                     dropped += 1
                     continue
                 start = segment.start + segment.text.index(row["original"])

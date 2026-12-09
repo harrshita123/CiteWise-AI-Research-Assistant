@@ -351,6 +351,29 @@ class RefineRunTests(unittest.TestCase):
         spelling = next(row for row in data["suggestions"] if row["category"] == "spelling")
         self.assertEqual(BODY[spelling["start"]:spelling["end"]], "generalise")
 
+    def test_a_model_correction_that_worsens_or_changes_the_sentence_is_dropped(self):
+        async def reply(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            return {"suggestions": [
+                {"segment_id": "s2", "original": "may not", "replacement": "will not", "category": "grammar",
+                 "severity": "error", "explanation": "Removes the qualifier."},
+                {"segment_id": "s2", "original": "the trial", "replacement": "the the trial", "category": "grammar",
+                 "severity": "error", "explanation": "Introduces a repeated word."},
+                {"segment_id": "s2", "original": "generalise", "replacement": "generalize", "category": "spelling",
+                 "severity": "error", "explanation": "Spelling."}]}
+        data = self.run_refine(AsyncMock(side_effect=reply), operation="proofread")[0]["data"]
+        self.assertEqual(data["dropped_suggestions"], 2)
+        self.assertEqual([row["replacement"] for row in data["suggestions"] if row["origin"] == "model"], ["generalize"])
+
+    def test_proofreading_is_planned_in_small_batches(self):
+        long = " ".join([LIMIT] * 30)
+        sections = [{"id": "intro", "title": "Introduction", "body": long}]
+        stage, = plan(RefineRequest(operation="proofread", scope="section").model_dump(), sections, "intro")
+        self.assertEqual(stage["estimated_batches"], -(-len(long) // r.PROOFREAD_CHARACTERS))
+        segments = r.prepare(long, 0, len(long))[0]
+        self.assertTrue(all(sum(len(row.masked) for row in group) <= r.PROOFREAD_CHARACTERS + 100
+                            for group in r.batches(segments, r.PROOFREAD_CHARACTERS)))
+
     def test_synonyms_refuse_protected_terms_without_a_model_call(self):
         reply = AsyncMock()
         start = BODY.index("2,000")
@@ -420,14 +443,14 @@ class LocalModelSchemaTests(unittest.TestCase):
         self.assertEqual(len(result["alternatives"][0]["note"]), 120)
         self.assertEqual(result["alternatives"][1]["text"], "")
 
-    def test_proofreading_is_bounded_to_ten_rows_and_explanations_are_shortened(self):
+    def test_proofreading_is_bounded_to_six_rows_and_explanations_are_shortened(self):
         from pydantic import ValidationError
         from app.services.orchestra_agents import ProofreadResult
         row = {"segment_id": "s1", "original": "data shows", "replacement": "data show", "category": "agreement",
                "severity": "error", "explanation": "y" * 400}
         self.assertEqual(len(ProofreadResult.model_validate({"suggestions": [row]}).suggestions[0].explanation), 240)
         with self.assertRaises(ValidationError):
-            ProofreadResult.model_validate({"suggestions": [row] * 11})
+            ProofreadResult.model_validate({"suggestions": [row] * 7})
 
 
 class ApplyEndpointTests(unittest.TestCase):
@@ -593,3 +616,26 @@ class ApplyEndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class RefineModelTests(unittest.TestCase):
+    setUp = RefineRunTests.setUp
+    run_refine = RefineRunTests.run_refine
+
+    def test_refinement_uses_its_own_model_when_one_is_configured(self):
+        seen = []
+
+        async def reply(store, job, agents, role, payload):
+            seen.append(getattr(agents.transport, "model", None))
+            agents.usage = {"dispatch_count": 1}
+            return {"segments": [{"id": row["id"], "text": row["text"]} for row in payload["segments"]]}
+        self.harness.state.orchestra_transport = SimpleNamespace(model="studio-model", name="Ollama")
+        self.harness.state.refine_transport = SimpleNamespace(model="refine-model", name="Ollama")
+        self.run_refine(AsyncMock(side_effect=reply), mode="academic")
+        self.assertEqual(set(seen), {"refine-model"})
+
+        seen.clear()
+        del self.harness.state.refine_transport  # not configured: refinement keeps the Studio model
+        self.run_refine(AsyncMock(side_effect=reply), mode="academic", attempt=1)
+        self.assertEqual(set(seen), {"studio-model"})

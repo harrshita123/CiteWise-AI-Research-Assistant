@@ -318,4 +318,6 @@ export function readableDiff(parts: DiffPart[]): (DiffPart & { gap?: boolean })[
   return out;
 }
 
-export const PRIMARY_MODES: RefineMode[] = ["standard", "academic", "fluency", "formal"];
+export const PRIMARY_MODES: RefineMode[] = ["standard", "academic", "fluency", "grammar", "shorten"];
+/** Modes not yet validated with the configured writing model: available, labelled as beta. */
+export const BETA_MODES: RefineMode[] = ["formal", "simplify", "expand", "natural", "custom"];

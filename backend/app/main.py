@@ -77,6 +77,18 @@ async def _connect_ollama_studio(app, transport):
     return True
 
 
+async def _connect_refine_model(app, transport):
+    """A separate local model for Refine & Polish. If it is not installed, refinement keeps the Studio model."""
+    try:
+        await asyncio.to_thread(transport.preflight)
+    except OllamaStudioError as exc:
+        event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="failed", reason=exc.category,
+              fallback="studio_model")
+        return
+    app.state.refine_transport = transport
+    event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
+
+
 async def _reconnect_ollama_studio(app, transport):
     while True:
         await asyncio.sleep(30)
@@ -168,6 +180,12 @@ async def _lifespan(app: FastAPI):
                     await app.state.orchestra_cache.ensure_indexes()
                     if not await _connect_ollama_studio(app, transport):
                         disconnected_studio = transport
+                    refine_model = settings.studio_refine_ollama_model.strip()
+                    if refine_model and refine_model != settings.studio_ollama_model:
+                        await _connect_refine_model(app, OllamaRESTTransport(
+                            settings.studio_ollama_context_tokens, settings.studio_ollama_output_tokens,
+                            settings.studio_ollama_timeout_seconds, think=False, base_url=settings.studio_ollama_url,
+                            model=refine_model, admission=app.state.ollama_admission))
 
         with stage("research_services", announce=True):
             _configure_services(app, resources)
