@@ -1,5 +1,7 @@
 """Section and experiment context survives indexing and reaches the answer prompts (synthetic PDF, no model calls)."""
+import tempfile
 import unittest
+from pathlib import Path
 
 import pymupdf
 
@@ -7,7 +9,8 @@ from app.paper_models import ChunkResponse
 from app.providers.answers import Evidence
 from app.providers.openrouter_answers import passage_block
 from app.routers.research import _passage_locator
-from app.services.pdf_processing import create_chunks, extract_pages
+from app.repositories.vectors import VectorRepository
+from app.services.pdf_processing import _BOLD_FONT, TextChunk, create_chunks, extract_pages
 from tests.test_papers import test_tokenizer
 
 BODY = ("Participants completed the task in a quiet room and responded with a button press after each trial. "
@@ -66,6 +69,42 @@ class EvidenceContextTests(unittest.TestCase):
                                 "Group B reported 87 percent accuracy.")
         # Without a location the prompt is unchanged.
         self.assertEqual(passage_block(Evidence("c3", source.text, {"origin": "pdf"})), "[c3] Group B reported 87 percent accuracy.")
+
+
+class PublisherStyleTests(unittest.TestCase):
+    def test_bold_named_fonts(self):
+        """Some publishers mark bold only in the font name (BMC: "QdytggAdvTTaf7f9f4f.B")."""
+        for name in ("QdytggAdvTTaf7f9f4f.B", "Helvetica-Bold", "MinionPro-Semibold", "Times-BI", "Arial,Bold"):
+            self.assertTrue(_BOLD_FONT.search(name), name)
+        for name in ("NxgxpdAdvTT99c4c969", "Helvetica", "TimesNewRoman", "NimbusSans-Regular"):
+            self.assertFalse(_BOLD_FONT.search(name), name)
+
+    def test_small_reference_heading_starts_the_reference_list(self):
+        document = pymupdf.open()
+        page = document.new_page()
+        page.insert_textbox(pymupdf.Rect(72, 72, 520, 92), "Methods", fontsize=10, fontname="hebo")
+        page.insert_textbox(pymupdf.Rect(72, 100, 520, 400), "Steps were counted with a pedometer for seven days. " * 6,
+                            fontsize=9.5, fontname="helv")
+        page.insert_textbox(pymupdf.Rect(72, 410, 520, 425), "References", fontsize=7.5, fontname="helv")
+        page.insert_textbox(pymupdf.Rect(72, 430, 520, 500), "1. Author B. Steps and health. J Health. 2010;3:4-5.",
+                            fontsize=7.5, fontname="helv")
+        _, pages = extract_pages(document.tobytes(), 10, 100000)
+        self.assertEqual([heading for _, heading in pages[0].headings], ["Methods", "References"])
+
+
+class ReferenceExclusionTests(unittest.TestCase):
+    def test_reference_entries_are_not_answer_evidence_unless_asked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vectors = VectorRepository(Path(directory))
+            chunks = [TextChunk(0, 4, "Participants wore a pedometer for seven days to measure daily steps.", "a", "Methods"),
+                      TextChunk(1, 12, "4. World Health Organisation. Global recommendations on physical activity "
+                                       "for health. Geneva: WHO; 2010.", "b", "References")]
+            vectors.save("owner", "paper", chunks, [[1.0, 0.0], [1.0, 0.0]])
+            question = "How did the study measure physical activity?"
+            found = vectors.search("owner", "paper", [1.0, 0.0], 5, question=question, exclude_references=True)
+            self.assertEqual([row.section for row in found], ["Methods"])
+            both = vectors.search("owner", "paper", [1.0, 0.0], 5, question=question)
+            self.assertEqual(len(both), 2)
 
 
 if __name__ == "__main__":

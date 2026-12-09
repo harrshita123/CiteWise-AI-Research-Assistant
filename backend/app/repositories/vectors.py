@@ -82,7 +82,8 @@ class VectorRepository:
         return terms
 
     def search(self, owner_id: str, paper_id: str, embedding: list[float], limit: int = 5,
-               question: str | None = None, candidate_limit: int | None = None) -> list[ChunkResponse]:
+               question: str | None = None, candidate_limit: int | None = None,
+               exclude_references: bool = False) -> list[ChunkResponse]:
         study_labels = list(dict.fromkeys(re.findall(r"\bstudy\s+([a-z]|\d+)\b", question or "", re.I)))
         comparison = bool(question and (
             re.search(r"\b(?:both studies|two studies|each study|compar\w*|combined|together|overall|universally)\b",
@@ -98,6 +99,10 @@ class VectorRepository:
         metadatas = result["metadatas"][0] if result["metadatas"] else []
         passages = [ChunkResponse(text=text, **metadata)
                     for text, metadata in zip(documents, metadatas)]
+        if exclude_references:
+            # Reference-list entries name other studies' findings; they are not evidence for what this paper reports.
+            from ..services.studio_writing import is_bibliography
+            passages = [passage for passage in passages if not is_bibliography(passage.section, passage.text)] or passages
         dense_neighbors = passages[:limit + 1]
         if question:
             question_terms = self._terms(question)

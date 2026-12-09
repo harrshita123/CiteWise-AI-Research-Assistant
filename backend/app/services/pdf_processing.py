@@ -49,6 +49,11 @@ SECTION_NAME = re.compile(
     r"supplementary material|supporting information|data availability|funding)", re.I)
 
 
+_BOLD_FONT = re.compile(r"bold|black|heavy|semibold|demibold|[-.,_]B$|[-.,_]Bd$|[-.,_]BI$", re.I)
+# A line that is only "References" starts the reference list whatever its typeface (some journals set it small).
+_REFERENCE_LIST = re.compile(r"(?:\d{1,2}\.?\s+)?(?:references|bibliography|literature cited|works cited)", re.I)
+
+
 _SCRIPT_DIGITS = "0123456789+-"
 _SUPER = str.maketrans(_SCRIPT_DIGITS, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
 _SUB = str.maketrans(_SCRIPT_DIGITS, "₀₁₂₃₄₅₆₇₈₉₊₋")
@@ -132,7 +137,9 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
                     spans = [span for span in line["spans"] if span.get("text", "").strip()]
                     # Rounded like the body size below: PDF font sizes carry float noise (11.9999 for a 12 pt heading).
                     size = round(max((span.get("size", 0) for span in spans), default=0), 1)
-                    bold = bool(spans) and all(span.get("flags", 0) & pymupdf.TEXT_FONT_BOLD for span in spans)
+                    # Some publishers mark bold only in the font name (e.g. "...TT.B", "Helvetica-Bold").
+                    bold = bool(spans) and all(span.get("flags", 0) & pymupdf.TEXT_FONT_BOLD
+                                               or _BOLD_FONT.search(span.get("font", "")) for span in spans)
                     lines.append((text, key, size, bold))
                     if key:
                         margin_keys.add(key)
@@ -162,8 +169,9 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
                 if parts:
                     position += 1
                 # Font-size is a layout hint, not proof of a semantic section.
-                if (bold and (EXPERIMENT_HEADING.fullmatch(normalized) or _EXPERIMENT_SUBSECTION.fullmatch(normalized)
-                              or SECTION_NAME.fullmatch(normalized))
+                if (_REFERENCE_LIST.fullmatch(normalized)
+                        or bold and (EXPERIMENT_HEADING.fullmatch(normalized) or _EXPERIMENT_SUBSECTION.fullmatch(normalized)
+                                     or SECTION_NAME.fullmatch(normalized))
                         or body_size and size >= round(body_size * 1.2, 1) and 3 <= len(normalized) <= 120
                         and len(normalized.split()) <= 12 and re.search(r"[A-Za-z]", normalized)
                         and not normalized.endswith((".", "?", "!"))):

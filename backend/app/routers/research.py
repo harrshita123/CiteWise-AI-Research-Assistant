@@ -1525,12 +1525,16 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
 
     def retrieve() -> list[ChunkResponse]:
         embedding = ingestion.embeddings.embed([question])[0]
+        # Reference lists are searched only when the question is about the works a paper cites.
+        cites = bool(re.search(r"\b(?:references?|bibliograph\w*|cit(?:e|es|ed|ing|ation\w*)|reading list)\b",
+                               question, re.I))
         broad = bool(re.search(r"\b(?:both|compar\w*|combined|together|overall|universally)\b", question, re.I))
         # Inspect alternatives for conflicting counts before using a single
         # passage, even if the caller requested only one result.
         limit = 25 if expand and count else payload.limit
         candidates = ingestion.vectors.search(user.id, payload.paper_id, embedding, limit,
-                                          question=question, candidate_limit=50 if broad else 25)
+                                          question=question, candidate_limit=50 if broad else 25,
+                                          exclude_references=not cites)
         initial = candidates[:payload.limit]
         if expand and count:
             matches = {}
@@ -1545,7 +1549,8 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
                 and provider.rerank_enabled and provider.available()
                 and not request.scope.get("citewise_evaluation")):
             candidates = ingestion.vectors.search(user.id, payload.paper_id, embedding, RERANK_CANDIDATES,
-                                                  question=question, candidate_limit=50 if broad else 25)
+                                                  question=question, candidate_limit=50 if broad else 25,
+                                                  exclude_references=not cites)
             if len(candidates) > payload.limit:
                 try:
                     order = provider.rerank(question, [item.text for item in candidates], payload.limit)
@@ -1582,7 +1587,8 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
         selected = {(item.chunk_index, item.content_hash): item for item in initial}
         for focused_question, vector in zip(focused, vectors):
             candidates = ingestion.vectors.search(user.id, payload.paper_id, vector, 4,
-                                                  question=focused_question, candidate_limit=50)
+                                                  question=focused_question, candidate_limit=50,
+                                                  exclude_references=not cites)
             logging.getLogger(__name__).info("research_coverage stage=focused candidate_ids=%s",
                 [f"c{item.chunk_index}-{item.content_hash[:12]}" for item in candidates])
             for candidate in candidates:
