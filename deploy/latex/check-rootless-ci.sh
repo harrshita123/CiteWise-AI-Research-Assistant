@@ -235,6 +235,8 @@ print(f"Worker recovered after the timeout: {directory.name} compiled in {monoto
 PY
 stop_load
 trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
+# Browser, application and restricted compiler together, as deployed.
+bash ../deploy/staging/check-originality-staging.sh "$stage" "$image" "$runtime" "$compiler"
 # The output folder belongs to the application identity (0700), so the glob is expanded by root.
 sudo sh -c 'cp "$1"/output/*.pdf "$2"/' copy "$stage" "$FIXTURES"
 test -z "$(as_compiler env DOCKER_HOST="unix://$runtime/docker.sock" docker ps -aq --filter name=citewise-latex-)"
