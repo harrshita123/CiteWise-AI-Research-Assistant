@@ -13,7 +13,7 @@ from urllib3.exceptions import MaxRetryError, NewConnectionError
 from .gemini_transport import MAX_REPLY_BYTES, structured_schema
 from .ollama_health import READY, UNAVAILABLE, ollama_health
 from .groq_studio import compact
-from .ollama_admission import OllamaBusy, OllamaPilotDenied
+from .ollama_admission import BACKGROUND, OllamaBusy, OllamaPilotDenied
 
 MODEL = "deepseek-r1:8b"
 ROOT = "http://127.0.0.1:11434"
@@ -195,7 +195,12 @@ class OllamaRESTTransport:
             if self.health.state(self.model) != READY:
                 # Nothing was sent, so the run is deferred and resumes from its saved checkpoint.
                 raise OllamaStudioError("ollama_unreachable")
-            with self.admission.dispatch() if self.admission else nullcontext():
+            fair = bool(self.admission and getattr(self.admission, "fair", False))
+            with (self.admission.dispatch(BACKGROUND, max_wait=None if fair else deadline - monotonic())
+                  if self.admission else nullcontext()):
+                if fair:
+                    # The fair queue bounds the wait itself; the call keeps its full timeout once admitted.
+                    deadline = monotonic() + self.timeout
                 reply = self._request("POST", "api/generate" if body.get("raw") else "api/chat", body=body, deadline=deadline)
         except OllamaBusy:
             raise OllamaStudioError("ollama_capacity") from None
