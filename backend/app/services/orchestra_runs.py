@@ -271,8 +271,10 @@ def new_job(owner, project, record, requested, papers, provider=None):
 
 
 def _passages(context):
+    # The experiment or study part keeps multi-study findings attached to the right study.
     return [{"id": row["alias"], "text": row["text"][:850], "section": row["section"],
-             "page": row["page"], "format": row["source_format"], "work": row["title"][:90]}
+             "page": row["page"], "format": row["source_format"], "work": row["title"][:90],
+             **({"study_part": row["experiment"]} if row.get("experiment") else {})}
             for row in context["evidence"][:10]]
 
 
@@ -1793,7 +1795,8 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         passage = support[row["id"]]
         source_format = passage.get("sourceFormat")
         locator = passage.get("locator")
-        row.update(page=locator if source_format != "xml" else None, section=locator if source_format == "xml" else None,
+        row.update(page=locator if source_format != "xml" else None,
+                   section=locator if source_format == "xml" else passage.get("section"), experiment=passage.get("experiment"),
                    title=passage["title"], version=passage["version"], identity=passage["identity"], source_format=source_format)
     sources = {row["alias"]: row for row in evidence}
     matched_ranges = target.get("matched_ranges", [])

@@ -130,7 +130,8 @@ def linked_bundle(claim, passages, profile=("", "")):
 def _chunk_passage(chunk, paper_id, source_id):
     return {"id": f"{paper_id}:{chunk.chunk_index}:{chunk.content_hash}", "text": chunk.text,
             "sourceId": source_id, "locator": str(chunk.page_number if chunk.page_number > 0 else chunk.section),
-            "sourceFormat": "pdf" if chunk.page_number > 0 else "xml", "experiment": getattr(chunk, "experiment", None)}
+            "sourceFormat": "pdf" if chunk.page_number > 0 else "xml", "experiment": getattr(chunk, "experiment", None),
+            "section": chunk.section}
 
 
 def _indexed_passages(ingestion, owner, snapshot, paper_id, paper, claim, stored):
@@ -150,7 +151,8 @@ def _indexed_passages(ingestion, owner, snapshot, paper_id, paper, claim, stored
     for row in context["evidence"]:
         if row["paper_id"] == paper_id and row["source_id"] == claim["sourceId"]:
             yield {"id": row["id"], "text": row["text"], "sourceId": row["source_id"],
-                   "locator": str(row["page"] or row["section"]), "sourceFormat": row["source_format"]}
+                   "locator": str(row["page"] or row["section"]), "sourceFormat": row["source_format"],
+                   "section": row.get("section"), "experiment": row.get("experiment")}
 
 
 def _bounded_index(ingestion, owner, paper_id, paper, source_id):

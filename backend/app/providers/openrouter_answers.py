@@ -36,6 +36,14 @@ research_dispatch_budget: ContextVar["ResearchDispatchBudget | None"] = ContextV
     "research_dispatch_budget", default=None)
 
 
+def passage_block(item: Evidence) -> str:
+    """A PDF passage with its location on a separate line. The location helps the model attribute a finding to the
+    right section or experiment; quotes are still checked against the passage text alone."""
+    meta = item.provenance or {}
+    where = "; ".join(f"{label} {meta[key]}" for key, label in (("page", "page"), ("section", "section"),
+                                                               ("experiment", "study part")) if meta.get(key))
+    return f"[{item.id}] (location: {where})\n{item.text}" if where else f"[{item.id}] {item.text}"
+
 class ResearchDispatchBudget:
     """Fence transport for one answer journey, separately from account admission."""
 
@@ -810,7 +818,7 @@ class OpenRouterAnswerProvider:
                 "chunk_id": {"type": "string"}, "quote": {"type": "string"}},
                 "required": ["chunk_id", "quote"], "additionalProperties": False}},
         }, "required": ["level", "missing_information", "supporting_quotes"], "additionalProperties": False}
-        passages = "\n\n".join(f"[{item.id}] {item.text}" for item in evidence)
+        passages = "\n\n".join(passage_block(item) for item in evidence)
         result = self._complete("citewise_evidence_reassessment" if recovery else "citewise_evidence_assessment", schema,
             "Assess only the supplied PDF excerpts. Sufficient means they directly answer the complete question; "
             "partial means they establish some relevant facts but leave a specific part unanswered; "
@@ -846,7 +854,7 @@ class OpenRouterAnswerProvider:
             "pdf_ids": {"type": "array", "items": {"type": "string"}},
             "external_ids": {"type": "array", "items": {"type": "string"}},
         }, "required": ["pdf_text", "external_text", "pdf_ids", "external_ids"], "additionalProperties": False}
-        pdf = "\n\n".join(f"[{item.id}] {item.text}" for item in pdf_evidence)
+        pdf = "\n\n".join(passage_block(item) for item in pdf_evidence)
         external = "\n\n".join(f"[{item.id}] {json.dumps(item.provenance())}\nExcerpt: {item.content}"
                                 for item in external_evidence)
         result = self._complete("citewise_external_answer", schema,
@@ -898,7 +906,7 @@ class OpenRouterAnswerProvider:
             "required": ["status", "text", "evidence_ids"],
             "additionalProperties": False,
         }
-        passages = "\n\n".join(f"[{item.id}] {item.text}" for item in evidence)
+        passages = "\n\n".join(passage_block(item) for item in evidence)
         payload = self._complete("citewise_answer", schema,
                     self._pdf_answer_instruction(question, (
                         "Use only the supplied evidence. Classify it as answered when it fully supports a direct answer; "

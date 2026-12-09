@@ -1032,6 +1032,17 @@ def _evidence_context(question: str, text: str) -> str:
     return " ".join(sentences[item] for item in sorted(selected)).strip() or text[:2400].strip()
 
 
+def _passage_locator(source: ChunkResponse) -> dict[str, str]:
+    """Where a passage sits in its PDF, so the model can attribute a finding to the right section or experiment.
+    Verification still checks quotes against the passage text only; a locator can never serve as a supporting quote."""
+    locator = {"page": str(source.page_number)} if source.page_number > 0 else {}
+    if source.section:
+        locator["section"] = source.section[:120]
+    if source.experiment:
+        locator["experiment"] = source.experiment[:60]
+    return locator
+
+
 def _log_evidence_handoff(request_id: str | None, stage: str,
                           ids: list[str], sources: dict[str, AnswerSource],
                           excerpts: dict[str, str] | None = None) -> None:
@@ -1972,7 +1983,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             provenance["authors"] = ", ".join(str(author)[:120] for author in authors[:12])
         if year := identity.get("year"):
             provenance["year"] = str(year)
-    evidence = [Evidence(id=source.id, text=_evidence_context(question_for_retrieval, source.text), provenance=provenance)
+    evidence = [Evidence(id=source.id, text=_evidence_context(question_for_retrieval, source.text),
+                         provenance={**provenance, **_passage_locator(source)})
                 for source in sources.values()]
     _log_evidence_handoff(payload.request_id, "retrieved", list(sources), sources)
     _log_evidence_handoff(payload.request_id, "assessment_input", [item.id for item in evidence],
@@ -2240,7 +2252,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     provider, question_for_retrieval, pdf_text if assessment.level == "partial" else "",
                     external_text, pdf_ids, external_ids, sources, external_by_id,
                     request_id=payload.request_id, raise_unavailable=True,
-                    quality=quality, pdf_provenance={key: provenance for key in pdf_ids})
+                    quality=quality, pdf_provenance={key: {**provenance, **(_passage_locator(sources[key]) if key in sources else {})} for key in pdf_ids})
                 verification["claim_count"] = len(claim_reviews)
         except Exception as exc:
             if _ollama_pilot(provider) or _shared_ollama(provider):
@@ -2358,7 +2370,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 provider, question_for_retrieval, answer.strip(), "", cited, [],
                 sources if local_assessment else {item: sources[item] for item in cited},
                 {}, request_id=payload.request_id, raise_unavailable=True, quality=quality,
-                pdf_provenance={key: provenance for key in cited})
+                pdf_provenance={key: {**provenance, **(_passage_locator(sources[key]) if key in sources else {})} for key in cited})
             verification["claim_count"] = len(claim_reviews)
     except AnswerRateLimitError as exc:
         if _ollama_pilot(provider) or _shared_ollama(provider):
@@ -2691,7 +2703,8 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                                papers=[ComparedPaper(**row, addressed=False) for row in rows])
     # The study label helps the model attribute statements; verification uses only the passage text, so a label can
     # never serve as a supporting quote.
-    evidence = [Evidence(item.id, f"(Study: {labels[item.id]}) {item.text}", {"origin": "pdf"}) for item in compact.values()]
+    evidence = [Evidence(item.id, f"(Study: {labels[item.id]}) {item.text}", {"origin": "pdf", **_passage_locator(item)})
+                for item in compact.values()]
     calls = 0
     # Same per-question context as /ask: owner-scoped usage (papers and their indexed versions), a dispatch cap
     # for this question and the call trace. Hosted providers refuse a call without this scope.
@@ -2712,7 +2725,7 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                 _, _, claims = await _verified_sections(provider, question, drafted, "",
                                                         list(generated.evidence_ids or []), [], compact, {},
                                                         payload.request_id, raise_unavailable=True,
-                                                        pdf_provenance={key: {"study": label}
+                                                        pdf_provenance={key: {"study": label, **_passage_locator(sources[key])}
                                                                         for key, label in labels.items()})
                 calls += 1
     except AnswerRateLimitError as exc:
