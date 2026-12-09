@@ -52,7 +52,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_originality*.py' -v
           python -m unittest test_revision_gate test_ollama_studio test_final_verification -v
-          python -m unittest test_ollama_health test_ollama_answers test_origin_guard -v
+          python -m unittest test_ollama_health test_ollama_answers test_origin_guard test_ollama_scheduler -v
       - name: Build the small TeX image and pin its runner-local digest
         run: |
           docker run -d --name citewise-ci-registry -p 127.0.0.1:5000:5000 registry:2

@@ -17,7 +17,7 @@ from contextlib import nullcontext
 import requests
 
 from .answers import AnswerRateLimitError, Evidence, EvidenceAssessment, ExternalAnswer
-from .ollama_admission import OllamaBusy
+from .ollama_admission import INTERACTIVE, OllamaBusy
 from .ollama_health import READY, UNAVAILABLE, OllamaUnavailable, ollama_health
 from .ollama_studio import _DEEPSEEK_MARKERS, ollama_url
 from .openrouter_answers import OpenRouterAnswerProvider
@@ -309,7 +309,7 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
             endpoint_path = "api/generate"
         started = time.perf_counter()
         try:
-            with self.admission.dispatch() if self.admission else nullcontext():
+            with self.admission.dispatch(INTERACTIVE) if self.admission else nullcontext():
                 response = self._post_local(endpoint_path, request, timeout)
         except OllamaBusy:
             raise AnswerRateLimitError("60", limit_source="ollama_capacity") from None
