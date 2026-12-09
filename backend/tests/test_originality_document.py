@@ -55,6 +55,12 @@ class OriginalityDocumentTests(unittest.TestCase):
         self.assertIn("| Methods | Needs originality review |", text)
         self.assertEqual(text.count("What to do:"), 1)
 
+    def test_a_passing_result_is_never_stated_as_proof_of_originality(self):
+        text = self.document(status="no_unresolved_issues", status_label="Passed checks")
+        self.assertIn("**Result:** Passed checks (no unresolved issues under the selected policy; "
+                      "not proof that the text is original)", text)
+        self.assertNotIn("not proof that the text is original", self.document())
+
     def test_the_same_inputs_give_the_same_document_and_changes_are_flagged(self):
         self.assertEqual(self.document(), self.document())
         self.assertNotIn("The manuscript changed after this check", self.document())

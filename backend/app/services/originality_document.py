@@ -57,7 +57,9 @@ def originality_document(report: dict, project: dict, history: list[dict] | None
         f"**Manuscript:** {_cell(project.get('title') or project.get('topic') or 'Untitled manuscript')}  ",
         f"**Checked:** {created_text} (project version {report.get('project_version', 'unknown')})  ",
         f"**Report:** {report.get('id', '')} · method version {report.get('algorithm_version', 'unknown')}  ",
-        f"**Result:** {report.get('status_label') or report.get('status', '')}", "",
+        f"**Result:** {report.get('status_label') or report.get('status', '')}"
+        + (" (no unresolved issues under the selected policy; not proof that the text is original)"
+           if report.get("status") == "no_unresolved_issues" else ""), "",
     ]
     if report.get("outdated"):
         lines += ["> The manuscript changed after this check. Similarity figures and matches belong to the checked "

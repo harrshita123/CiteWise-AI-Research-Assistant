@@ -46,12 +46,12 @@ WINDOW = 4     # winnowing window
 SHINGLE = 3    # word shingle length for near-duplicate Jaccard
 
 STATUS_LABELS = {
-    "not_checked": "Not checked", "preparing_corpus": "Preparing comparison corpus", "checking": "Checking similarity",
+    "not_checked": "Not checked", "preparing_corpus": "Preparing comparison corpus", "checking": "Checking",
     "reviewing": "Reviewing matched passages", "revision_required": "Revision required",
     "regenerating": "Regenerating manuscript", "rechecking": "Rechecking",
-    "no_unresolved_issues": "No unresolved issues detected under selected policy",
+    "no_unresolved_issues": "Passed checks",
     "human_review_required": "Human review required", "insufficient_source_coverage": "Insufficient source coverage",
-    "failed": "Check failed or unavailable",
+    "failed": "Unable to verify",
 }
 
 CATEGORY_LABELS = {

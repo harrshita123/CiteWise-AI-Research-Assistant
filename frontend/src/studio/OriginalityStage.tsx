@@ -274,6 +274,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
             <span className="studio-plagiarism-figure">{top.value}</span>
             <span className="studio-muted">Textual similarity{metrics ? ` · ${number.format(metrics.matched_words_adjusted)} of ${number.format(metrics.eligible_words)} words match sources` : ""}</span>
             <span className={`studio-originality-status is-${report.status}`}>{report.status_label}</span>
+            {report.status === "no_unresolved_issues" && <span className="studio-muted">No unresolved issues under the selected policy. This is not proof that the text is original.</span>}
           </div>
           <dl className="studio-plagiarism-stats">
             <div><dt>Unresolved matches</dt><dd>{report.summary?.open_issues ?? 0}</dd></div>

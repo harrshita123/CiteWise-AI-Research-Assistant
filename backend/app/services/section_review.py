@@ -20,7 +20,7 @@ LABELS = {
     "needs_scientific_review": "Needs scientific review",
     "author_review_required": "Author review required",
     "insufficient_evidence": "Insufficient evidence",
-    "eligible": "Eligible",
+    "eligible": "Passed checks",
 }
 
 
