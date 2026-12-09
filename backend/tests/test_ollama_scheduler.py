@@ -172,6 +172,26 @@ class FairSchedulingTests(unittest.TestCase):
         self.assertEqual(capped.outcome, "busy")
         running.finish()
 
+    def test_a_failed_dispatch_releases_the_slot_but_still_counts_as_a_start(self):
+        gate = OllamaAdmission(2, owner_requests=1, fair=True)
+        owner = ollama_owner.set("failed-studio-owner")
+        try:
+            with self.assertRaises(ConnectionError):
+                with gate.dispatch(BACKGROUND):
+                    raise ConnectionError("fixture tunnel disconnected during inference")
+            self.assertIsNone(gate.state()["active"])
+
+            ollama_owner.set("interactive-owner")
+            with gate.dispatch(INTERACTIVE):
+                self.assertEqual(gate.state()["active"], INTERACTIVE)
+
+            ollama_owner.set("next-studio-owner")
+            with self.assertRaises(OllamaBusy):
+                with gate.dispatch(BACKGROUND, max_wait=0):
+                    self.fail("An attempted inference must consume its start")
+        finally:
+            ollama_owner.reset(owner)
+
     def test_start_limits_still_apply_under_fair_scheduling(self):
         gate = OllamaAdmission(2, owner_requests=1, fair=True)
         ollama_owner.set("owner-a")
