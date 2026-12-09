@@ -116,7 +116,7 @@ async def download_pdf_report(project_id: UUID, request: Request, user: UserResp
             pdf = await run_in_threadpool(compile_pdf, originality_pdf_bundle(document),
                                           settings.orchestra_latex_image, service_socket=socket)
     except CompileQueueFull:
-        raise HTTPException(429, "The PDF compiler is busy. Try again shortly.") from None
+        raise HTTPException(429, "The PDF compiler is busy. Try again shortly.", headers={"Retry-After": "30"}) from None
     except WritingProviderError:
         raise HTTPException(503, "The PDF compiler could not finish this report. Download Markdown instead.") from None
     return report_attachment(pdf, filename.removesuffix(".md") + ".pdf", "application/pdf")

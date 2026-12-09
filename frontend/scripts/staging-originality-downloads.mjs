@@ -39,6 +39,7 @@ if (flags.has("--queue")) {
   console.log(JSON.stringify({ queue: rows }));
   assert.deepEqual(rows.map(row => row.status).sort(), [200, 200, 200, 429], "one running and two waiting are accepted, the fourth is refused");
   assert.ok(rows.filter(row => row.status === 200).every(row => row.pdf));
+  assert.equal(rows.find(row => row.status === 429).retryAfter, "30", "the refused request says when to retry");
   await writeFile(`${out}/queue.json`, JSON.stringify(rows, null, 1));
   await browser.close();
   process.exit(0);

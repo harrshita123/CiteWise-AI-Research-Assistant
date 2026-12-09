@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.dependencies import get_current_user
 from app.models import UserResponse
+from app.services.compile_queue import CompileQueueFull
 from app.services import originality as o
 from app.services.originality_corpus import build_corpus
 from app.services.originality_service import comparable_sections, run_check
@@ -364,6 +365,12 @@ class ServiceAndEndpointTests(unittest.TestCase):
             app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
             self.assertEqual(client.post(url).status_code, 404)
             self.assertEqual(len(reports), 1)
+            compile.assert_called_once()
+            # A full compiler queue refuses the request and says when to retry.
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            app.state.latex_compile_queue = SimpleNamespace(slot=lambda: (_ for _ in ()).throw(CompileQueueFull()))
+            busy = client.post(url)
+            self.assertEqual((busy.status_code, busy.headers.get("Retry-After")), (429, "30"))
             compile.assert_called_once()
 
     @unittest.skipUnless(os.getenv("CITEWISE_TEST_LATEX_SOCKET"), "restricted compiler fixture not configured")
