@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { paperFileUrl } from "../services/papersApi";
 import type { Project } from "./model";
 import { countWords } from "./model";
 import type { OriginalityMatch, OriginalityReport, SectionReview } from "./originality";
@@ -132,7 +133,11 @@ export default function SectionWorkspace({ project, sectionId, report, accountRe
 
   const tone = review ? statusTone(review.status) : "neutral";
   const canRestore = Boolean(project.sectionHistory?.[sectionId]?.length);
-  const excerpt = current?.match?.source.excerpt;
+  const source = current?.match?.source;
+  const page = source?.page;
+  const originalPage = source?.paper_id && typeof page === "number" && Number.isInteger(page) && page > 0
+    ? `${paperFileUrl(source.paper_id)}#page=${page}` : "";
+  const excerpt = source?.excerpt;
   const sourceRecord = (sourceId?: string) => sources.find(row => row.id === sourceId);
 
   return <section className="studio-workspace" aria-labelledby="workspace-title"
@@ -227,8 +232,10 @@ export default function SectionWorkspace({ project, sectionId, report, accountRe
             <span>{current.match.attributed ? "Cited in your text" : "Not cited in your text"}</span></p>
           {excerpt && <blockquote>{excerpt.before}<mark>{excerpt.matched}</mark>{excerpt.after}</blockquote>}
           <p><strong>What to do:</strong> {matchExplanation(current.match)}</p>
+          {originalPage && <a className="studio-button secondary" href={originalPage} target="_blank" rel="noreferrer">
+            Open original PDF at page {page}</a>}
           {current.match.source.url && <a className="studio-button secondary" href={current.match.source.url} target="_blank" rel="noreferrer">
-            Open source{current.match.source.doi ? ` (doi:${current.match.source.doi})` : ""}</a>}
+            Open publication{current.match.source.doi ? ` (doi:${current.match.source.doi})` : ""}</a>}
           <details className="studio-advanced"><summary>Mark this match</summary>
             <p className="studio-muted">Use this only when no change is needed, for example licensed text or a quotation you have cited.
               The manuscript must be rechecked before formatting.</p>
