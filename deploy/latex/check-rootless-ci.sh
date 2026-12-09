@@ -141,6 +141,14 @@ printf 'DOCKER_HOST=unix://%s/docker.sock\nORCHESTRA_LATEX_IMAGE=%s\n' "$runtime
 sudo systemctl daemon-reload
 trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
 sudo systemctl start citewise-latex.socket citewise-latex.service
+# Run the report endpoint against this worker under the socket-only identity.
+sudo cp -R app/. "$stage/app/"
+sudo install -m 0644 tests/test_originality.py "$stage/"
+sudo install -m 0644 .env "$stage/.env"
+sudo -u nobody env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$stage" \
+    CITEWISE_TEST_LATEX_SOCKET=/run/citewise-latex.sock ORCHESTRA_LATEX_SOCKET=/run/citewise-latex.sock \
+    ORCHESTRA_LATEX_IMAGE="$image" "$(command -v python)" -m unittest \
+    test_originality.ServiceAndEndpointTests.test_originality_attachment_through_rootless_socket
 load_dir=$(mktemp -d "$RUNNER_TEMP/citewise-index-load.XXXXXX")
 PYTHONPATH="$PWD" python ../deploy/latex/ci-index-load.py "$load_dir" &
 load_pid=$!

@@ -366,6 +366,31 @@ class ServiceAndEndpointTests(unittest.TestCase):
             self.assertEqual(len(reports), 1)
             compile.assert_called_once()
 
+    @unittest.skipUnless(os.getenv("CITEWISE_TEST_LATEX_SOCKET"), "restricted compiler fixture not configured")
+    def test_originality_attachment_through_rootless_socket(self):
+        import pymupdf
+
+        app, project_id, _ = self._app()
+        base = f"/api/v1/studio/projects/{project_id}/originality"
+        with TestClient(app) as client:
+            self.assertEqual(client.post(base + "/report.pdf").status_code, 401)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            report = client.post(base, json={"version": 2}).json()
+            self.assertEqual(report["status"], "revision_required")
+            pdf = client.post(base + "/report.pdf")
+            self.assertEqual(pdf.status_code, 200, pdf.text[:250] if pdf.status_code != 200 else "")
+            self.assertIn(".pdf", pdf.headers["Content-Disposition"])
+            self.assertEqual(pdf.headers["Cache-Control"], "private, no-store")
+            with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+                text = " ".join(" ".join(page.get_text().split()) for page in document)
+            self.assertIn("Plagiarism & Originality report", text)
+            self.assertIn("project version 2", text)
+            unresolved = report["summary"]["open_issues"]
+            self.assertIn(f"Unresolved matches {unresolved}", text)
+            self.assertIn(f"| Unresolved matches | {unresolved} |", client.get(base + "/report.md").text)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
+            self.assertEqual(client.post(base + "/report.pdf").status_code, 404)
+
     def test_anonymous_requests_are_rejected(self):
         app, project_id, _ = self._app()
         with TestClient(app) as client:
