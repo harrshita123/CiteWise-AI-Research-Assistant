@@ -14,6 +14,7 @@ import { createOutline, createProject, readProjects, stageLabel, stageOf, storag
   suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
 import "../styles/studio.css";
 import OriginalityStage from "../studio/OriginalityStage";
+import RefineStage from "../studio/RefineStage";
 import FormatStage from "../studio/FormatStage";
 
 export default function ResearchStudioPage() {
@@ -133,7 +134,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const ordered = [...projects].sort((first, second) => second.updated.localeCompare(first.updated));
   const saved = [...new Map(ordered.flatMap(item => item.candidates.filter(source => item.approved.includes(source.id))).map(source => [source.id, source])).values()];
 
-  return <main className={`studio ${stage === "Write" ? "studio-wide" : ""}`}>
+  return <main className={`studio ${stage === "Write" || stage === "Refine & Polish" ? "studio-wide" : ""}`}>
     <header className={`studio-header${project ? " studio-header-project" : ""}`}>
       {project && <Link to="/studio">← Research Studio</Link>}
       <h1 ref={heading} tabIndex={-1}>{project ? project.title || (stage !== "Understand" ? projectTitle(project) : project.mode === "new" ? "Start New Research" : "Build on Existing Research") : "Research Studio"}</h1>
@@ -168,6 +169,9 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
         onGenerationChange={setGeneratingProject}
         onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")}
+        onOriginality={() => changeStage("Originality Check")} onRefine={() => changeStage("Refine & Polish")} />}
+      {stage === "Refine & Polish" && <RefineStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}
         onOriginality={() => changeStage("Originality Check")} />}
       {stage === "Originality Check" && <OriginalityStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}

@@ -25,6 +25,7 @@ from .routers.evaluation import router as evaluation_router
 from .routers.discovery import router as discovery_router
 from .routers.studio import router as studio_router
 from .routers.orchestra import router as orchestra_router
+from .routers.refine import router as refine_router
 from .repositories.studio_projects import StudioProjectRepository
 from .repositories.orchestra_runs import OrchestraRunRepository
 from .repositories.orchestra_cache import OrchestraCache
@@ -74,6 +75,18 @@ async def _connect_ollama_studio(app, transport):
     app.state.studio_model_runtime = StudioModelRuntime(transport, None)
     event("studio_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
     return True
+
+
+async def _connect_refine_model(app, transport):
+    """A separate local model for Refine & Polish. If it is not installed, refinement keeps the Studio model."""
+    try:
+        await asyncio.to_thread(transport.preflight)
+    except OllamaStudioError as exc:
+        event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="failed", reason=exc.category,
+              fallback="studio_model")
+        return
+    app.state.refine_transport = transport
+    event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
 
 
 async def _reconnect_ollama_studio(app, transport):
@@ -167,6 +180,12 @@ async def _lifespan(app: FastAPI):
                     await app.state.orchestra_cache.ensure_indexes()
                     if not await _connect_ollama_studio(app, transport):
                         disconnected_studio = transport
+                    refine_model = settings.studio_refine_ollama_model.strip()
+                    if refine_model and refine_model != settings.studio_ollama_model:
+                        await _connect_refine_model(app, OllamaRESTTransport(
+                            settings.studio_ollama_context_tokens, settings.studio_ollama_output_tokens,
+                            settings.studio_ollama_timeout_seconds, think=False, base_url=settings.studio_ollama_url,
+                            model=refine_model, admission=app.state.ollama_admission))
 
         with stage("research_services", announce=True):
             _configure_services(app, resources)
@@ -354,6 +373,7 @@ app.include_router(discovery_router)
 app.include_router(formatting_router)
 app.include_router(studio_router)
 app.include_router(orchestra_router)
+app.include_router(refine_router)
 app.include_router(originality_router)
 app.include_router(research_router)
 app.include_router(evaluation_router)

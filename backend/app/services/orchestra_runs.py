@@ -242,7 +242,12 @@ def new_job(owner, project, record, requested, papers, provider=None):
     materials = snapshot(project_data, inputs["materials"], inputs["section_id"])
     if inputs["section_id"] and not any(row["id"] == inputs["section_id"] for row in materials["sections"]):
         raise WritingProviderError("section_not_found")
-    if inputs["task"] == "matrix":
+    if inputs["task"] == "refine_text":
+        from .refine_runs import plan as refine_plan
+        if not inputs.get("refine"):
+            raise WritingProviderError("refinement_settings_required")
+        stages = refine_plan(inputs["refine"], materials["sections"], inputs["section_id"])
+    elif inputs["task"] == "matrix":
         stages = [{"role": "matrix", "paper": paper_id, "assisted": provider is not None} for paper_id in list(papers)[:8]]
         if not stages:
             raise WritingProviderError("indexed_evidence_required")
@@ -529,6 +534,11 @@ async def execute_step(app, job):
         elif role == "originality_rewrite":
             data = await originality_rewrite_step(app, job, step, saved, agents, store)
             artifact_usage = agents.usage
+        elif role == "polish":
+            from .refine_runs import refine_step
+            agents.transport = getattr(app.state, "refine_transport", None) or agents.transport
+            data, calls = await refine_step(app, job, step, saved, agents, store)
+            artifact_usage = combined_usage(calls)
         elif role == "correct_issue":
             await check_source_versions(app, job)
             saved_project = (await app.state.studio_repository.find(job["owner"], job["project"]))["project"]
@@ -1618,7 +1628,21 @@ STAGE_ROUTES = {
     "correct_issue": {"manuscript_refinement", "manuscript_verification"},
     "claim_correction": {"manuscript_refinement", "manuscript_verification"},
     "originality_rewrite": {"manuscript_refinement", "manuscript_verification"},
+    "polish": {"manuscript_refinement", "manuscript_verification"},
 }
+
+
+def combined_usage(calls):
+    """One artifact's usage over several model calls: the model, summed calls, tokens and durations."""
+    total = {"model": next((row.get("model") for row in calls if row.get("model")), None),
+             "provider": next((row.get("provider") for row in calls if row.get("provider")), None),
+             "dispatch_count": sum(row.get("dispatch_count", 0) for row in calls),
+             "cache_hits": sum(1 for row in calls if row.get("cache_hit"))}
+    for key in ("input_tokens", "output_tokens", "duration_ms"):
+        values = [row[key] for row in calls if isinstance(row.get(key), (int, float))]
+        if values:
+            total[key] = round(sum(values), 2)
+    return total
 
 
 def required_hosted_routes(job):

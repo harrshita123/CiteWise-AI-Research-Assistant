@@ -1,9 +1,10 @@
+import type { RefinementEntry } from "./refine";
 import type { CorrectionAudit, ScientificIssue } from "./scientificIssues";
 import type { LiteratureReview } from "./reviewMatrix";
 import type { OrchestraMaterials } from "./orchestraApi";
 
 export type Mode = "new" | "similar";
-export const studioStages = ["Understand", "Research", "Write", "Originality Check", "Format", "Review & Export"] as const;
+export const studioStages = ["Understand", "Research", "Write", "Refine & Polish", "Originality Check", "Format", "Review & Export"] as const;
 export type StudioStage = typeof studioStages[number];
 /** Displayed stage names. The stored values stay unchanged so saved projects reopen at the same stage. */
 export const stageLabel = (stage: StudioStage) => stage === "Originality Check" ? "Plagiarism & Originality" : stage;
@@ -120,6 +121,10 @@ export type Project = {
   scientificReview?: { issues: ScientificIssue[] };
   /** Server-owned audit of proposed, applied, rejected and author-confirmed claim corrections. */
   corrections?: CorrectionAudit[];
+  /** Server-owned history of applied refinements (hashes and counts only). */
+  refinements?: RefinementEntry[];
+  /** Terms the author froze in Refine & Polish; never rewritten or offered synonyms. */
+  refineFrozen?: string[];
   /** Author choices for the originality review; external_discovery is an explicit opt-in. */
   originalityPolicy?: { external_discovery?: boolean; external_limit?: number; max_revision_attempts?: number } | null;
   /** Publication metadata entered by the author for formatted output; nothing here is generated. */
