@@ -29,6 +29,8 @@ PASSAGE = "Pedometer walking increased daily step counts by 2,000 steps in older
 DOMAINS = {
     "computer science": ("ResNet-50 reached 92.4% top-1 accuracy on 1.2 million images, outperforming VGG-16 [4].",
                          {"ResNet-50", "92.4%", "VGG-16", "[4]"}),
+    "model variants": ("GPT-Neo-125M was compared with GPT-Neo-1.3B [3].",
+                       {"GPT-Neo-125M", "GPT-Neo-1.3B", "[3]"}),
     "medicine": ("In the RECOVERY trial, dexamethasone reduced 28-day mortality (RR = 0.83; 95% CI) among 2,104 "
                  "patients (Horby et al., 2021).", {"RECOVERY", "RR = 0.83", "95% CI", "2,104 patients", "(Horby et al., 2021)"}),
     "environmental science": ("In Study 2, cool roofs lowered land surface temperature by 0.8 °C across 18 cities (Fig. 3).",

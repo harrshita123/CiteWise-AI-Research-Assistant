@@ -100,7 +100,7 @@ PATTERNS = (
     ("figure_table", re.compile(r"\b(?:Fig(?:ure)?s?\.?|Tables?|Eq(?:uation)?s?\.?|Appendix|Supplementary (?:Table|Figure)s?)"
                                 r"\s*(?:\(\d+[a-z]?\)|[A-Z]?\d+[a-z]?)(?:\s*(?:–|-|and)\s*[A-Z]?\d+[a-z]?)?")),
     ("study", re.compile(r"\b(?:Study|Experiment|Trial|Cohort|Phase|Wave)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b"
-                         r"|\bNCT\d{8}\b|\b[A-Z]{2,}(?:[-–][A-Z][A-Za-z0-9]*)+\b")),
+                         r"|\bNCT\d{8}\b|\b[A-Z]{2,}[-–][A-Z][A-Za-z0-9]*(?:[-–][A-Za-z0-9]+(?:\.[0-9]+[A-Za-z0-9]*)?)*\b")),
     ("statistic", re.compile(r"(?<!\w)(?:[pPnNrRtFdβχ]²?|CI|OR|RR|HR|SD|SE|IQR|AUC|R²|R2)\s*(?:[=<>≤≥]|:)\s*[-−]?\d[\d.,]*"
                              r"(?:\s*[–-]\s*[-−]?\d[\d.,]*)?|\b\d{2}\s?% (?:CI|confidence interval)\b")),
     ("number", re.compile(rf"(?<![\w.⟦-])[-−±]?\d[\d,]*(?:\.\d+)?(?:\s?(?:{_UNITS})(?![A-Za-z]))?")),
