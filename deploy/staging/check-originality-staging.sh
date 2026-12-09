@@ -43,8 +43,14 @@ print("The application account cannot reach any Docker socket")
 PY
 
 stop_services() {
+    local status=$?
+    if test "$status" -ne 0; then
+        sudo journalctl -u citewise-staging-api.service -n 80 --no-pager -o cat || true
+        test -f "$out/preview.log" && tail -n 20 "$out/preview.log" || true
+    fi
     sudo systemctl stop citewise-staging-api.service 2>/dev/null || true
     if test -n "${preview:-}"; then kill "$preview" 2>/dev/null || true; fi
+    return "$status"
 }
 trap stop_services EXIT
 sudo systemd-run --quiet --unit=citewise-staging-api --uid="$app_user" --gid=nogroup \
@@ -53,8 +59,9 @@ sudo systemd-run --quiet --unit=citewise-staging-api --uid="$app_user" --gid=nog
     --setenv=ORCHESTRA_LATEX_SOCKET="$socket" --setenv=ORCHESTRA_LATEX_IMAGE="$image" \
     "$python" scripts/run_isolated_studio.py --port 8010 --mongo mongodb://127.0.0.1:27017 \
     --database citewise_e2e_staging --storage "$root/storage" --origins "$site,http://localhost:5180"
-for attempt in {1..60}; do
+for attempt in {1..180}; do
     curl --fail --silent "$api/health" >/dev/null && break
+    systemctl is-active --quiet citewise-staging-api.service || { echo "The staging API stopped during startup"; exit 1; }
     sleep 1
 done
 curl --fail --silent --show-error "$api/health" >/dev/null
