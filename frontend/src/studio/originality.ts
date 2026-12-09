@@ -12,6 +12,7 @@ export type SectionMetric = { section_id: string; title: string; eligible: boole
 export type OriginalityReport = { id?: string; status: string; status_label: string; outdated?: boolean; created?: string;
   automatic_revision_enabled?: boolean;
   ai_correction_enabled?: boolean;
+  rewrite_proposals_enabled?: boolean;
   /** Claims behind flagged passages that the deterministic evidence check recorded for scientific review. */
   scientific?: { recorded: number; open: number; version?: number; deferred?: boolean };
   attempt?: number; trigger?: string; run_id?: string | null; policy?: Record<string, unknown> & { label?: string; overall_threshold?: number;

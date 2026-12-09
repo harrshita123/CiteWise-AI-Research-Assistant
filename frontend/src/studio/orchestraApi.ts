@@ -1,7 +1,7 @@
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
-  | "verify_manuscript" | "assist" | "section_action" | "originality_revision" | "claim_correction";
+  | "verify_manuscript" | "assist" | "section_action" | "originality_revision" | "claim_correction" | "originality_rewrite";
 export type SectionAction = "regenerate" | "expand" | "improve" | "review" | "correct";
 export type OrchestraVenue = "article" | "cvpr2025" | "iclr2025";
 export type ExportVenue = OrchestraVenue | "ieee_conference" | "springer_lncs";

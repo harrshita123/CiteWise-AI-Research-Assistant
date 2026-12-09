@@ -124,7 +124,8 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
 def public_report(report: dict | None, project: dict | None = None) -> dict:
     settings = get_settings()
     flags = {"automatic_revision_enabled": settings.orchestra_automatic_originality_revision_enabled,
-             "ai_correction_enabled": settings.orchestra_ai_claim_correction_enabled}
+             "ai_correction_enabled": settings.orchestra_ai_claim_correction_enabled,
+             "rewrite_proposals_enabled": getattr(settings, "orchestra_originality_rewrite_proposals_enabled", False)}
     if not report:
         empty = {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"], **flags}
         if project is not None:
