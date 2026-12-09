@@ -217,7 +217,12 @@ class RefineRunTests(unittest.TestCase):
     def test_every_writing_mode_produces_a_checked_proposal_with_its_own_instructions(self):
         for mode in r.MODES:
             with self.subTest(mode):
-                reply = polish_reply()
+                # Shorten must shorten and Expand must add explanation; the others reword.
+                change = {"shorten": lambda text: text.replace("Regular walking", "Routine walking").replace(" in older adults", ""),
+                          "expand": lambda text: text.replace("Regular walking", "Routine walking").replace(
+                              "older adults", "older adults living independently")}.get(
+                    mode, lambda text: text.replace("Regular walking", "Routine walking"))
+                reply = polish_reply(change=change)
                 artifact, = self.run_refine(reply, mode=mode, strength="light",
                                             instructions="Prefer British spelling." if mode == "custom" else "")
                 data = artifact["data"]
@@ -226,6 +231,44 @@ class RefineRunTests(unittest.TestCase):
                 self.assertIn(r.MODES[mode][1], brief)
                 self.assertIn("Routine walking", data["refined"])
                 self.assertIn("2,000 steps", data["refined"])
+
+    def test_writing_errors_introduced_by_a_rewrite_reject_it_and_existing_errors_are_reported(self):
+        reply = polish_reply(change=lambda text: text.replace("increased", "increased a").replace("Regular", "a Regular")
+                             .replace("in older adults", "in a older adults"))
+        data = self.run_refine(reply, mode="academic")[0]["data"]
+        self.assertEqual(data["status"], "failed")
+        failure = next(row for row in data["failures"] if row["code"] == "writing_error_introduced" and "a older" in row["detail"])
+        self.assertEqual(failure["segment"], "s1")
+        # A faithful rewrite that leaves "The the" in place passes the science checks but reports the remaining error.
+        data = self.run_refine(polish_reply(), mode="academic")[0]["data"]
+        self.assertEqual(data["status"], "proposed")
+        writing = data["checks"]["writing"]
+        self.assertEqual(writing["status"], "issues_remain")
+        self.assertEqual(writing["remaining"][0]["excerpt"], "The the")
+        self.assertIn("cannot reliably judge", writing["limitations"])
+
+    def test_a_rewrite_that_ignores_its_mode_is_rejected(self):
+        data = self.run_refine(polish_reply(change=lambda text: text.replace("older adults", "older adults in the community")),
+                               mode="shorten")[0]["data"]
+        self.assertEqual([row["code"] for row in data["failures"]], ["mode_not_followed"])
+        data = self.run_refine(polish_reply(change=lambda text: text.replace("increased", "really increased")),
+                               mode="formal")[0]["data"]
+        self.assertIn("mode_not_followed", {row["code"] for row in data["failures"]})
+
+    def test_failure_details_name_the_exact_change(self):
+        data = self.run_refine(polish_reply(change=lambda text: text.replace("may not", "do not")), mode="academic")[0]["data"]
+        failure = next(row for row in data["failures"] if row["code"] == "uncertainty_removed")
+        self.assertEqual(failure["detail"], "may")
+        segment = next(row for row in data["segments"] if row["id"] == failure["segment"])
+        self.assertIn("may not generalise", segment["before"])
+        self.assertIn("do not generalise", segment["after"])
+        data = self.run_refine(polish_reply(change=lambda text: text.replace("⟦1⟧", "two thousand steps")), mode="academic")[0]["data"]
+        self.assertEqual(next(row for row in data["failures"] if row["code"] == "protected_content_changed")["detail"], "2,000 steps")
+
+    def test_an_unsupported_rewrite_shows_its_source_evidence(self):
+        data = self.run_refine(polish_reply(verify="unsupported"), mode="academic", strength="substantial")[0]["data"]
+        failure = data["failures"][0]
+        self.assertEqual((failure["segment"], failure["evidence"]["quote"], failure["evidence"]["locator"]), ("s1", PASSAGE, "5"))
 
     def test_strength_changes_the_instructions(self):
         briefs = {}
@@ -314,11 +357,30 @@ class RefineRunTests(unittest.TestCase):
         async def reply(store, job, agents, role, payload):
             agents.usage = {"dispatch_count": 1}
             self.assertEqual(payload["target"], "Regular")
-            return {"alternatives": [{"text": "Routine", "note": ""}, {"text": "regular", "note": ""},
-                                     {"text": "3 times", "note": ""}, {"text": "Habitual", "note": ""}]}
+            return {"alternatives": [{"text": "routine", "note": ""}, {"text": "regular", "note": ""},
+                                     {"text": "3 times", "note": ""}, {"text": "habitually", "note": ""},
+                                     {"text": "Habitual", "note": "steady"}]}
         data = self.run_refine(AsyncMock(side_effect=reply), operation="synonyms", scope="sentence", start=0,
                                end=len(FINDING), target_start=0, target_end=7)[0]["data"]
+        # Same word, numbers and a different word form (an adverb for an adjective) are dropped; case follows the target.
         self.assertEqual([row["text"] for row in data["alternatives"]], ["Routine", "Habitual"])
+        self.assertTrue(data["alternatives"][0]["preview"].startswith("Routine walking with a pedometer"))
+
+    def test_a_synonym_that_breaks_the_sentence_is_dropped(self):
+        async def reply(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            return {"alternatives": [{"text": "everyday", "note": ""}, {"text": "routine", "note": ""}]}
+        sentence = "It was a regular walk."
+        self.harness.saved["project"]["sections"][1]["body"] = f"Walking is common. {sentence}"
+        refine = RefineRequest(operation="synonyms", scope="sentence", start=19, end=19 + len(sentence),
+                               target_start=28, target_end=35).model_dump()
+        stage, = plan(refine, self.harness.saved["project"]["sections"], "disc")
+        job = self.harness.job([stage])
+        job["request"].update(task="refine_text", refine=refine)
+        with patch("app.services.orchestra_runs.dispatch", AsyncMock(side_effect=reply)):
+            data = self.harness.run(job).args[1]["data"]
+        self.assertEqual(data["target"], "regular")
+        self.assertEqual([row["text"] for row in data["alternatives"]], ["routine"])  # "a everyday" is not grammatical
 
     def test_summaries_keep_protected_values_and_reject_new_numbers(self):
         async def good(store, job, agents, role, payload):
@@ -414,6 +476,32 @@ class ApplyEndpointTests(unittest.TestCase):
         self.assertEqual(self.apply(BODY.replace("Regular", "Routine")).status_code, 409)
         self.assertEqual(self.apply(BODY, version=1).status_code, 409)
         self.assertEqual(self.record["version"], 2)
+
+    def test_a_suggestion_still_applies_after_another_section_was_saved(self):
+        self.proposal_run(BODY.replace("Regular", "Routine"))
+        self.record = {"version": 3, "project": {**self.record["project"], "sections": [
+            self.record["project"]["sections"][0], {"id": "disc", "title": "Discussion", "body": "Edited elsewhere."},
+            self.record["project"]["sections"][2]]}}
+        response = self.apply(BODY.replace("Regular", "Routine"), version=3)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.record["project"]["sections"][1]["body"], "Edited elsewhere.")
+
+    def test_a_change_outside_the_suggestion_is_refused(self):
+        self.proposal_run(BODY)
+        body = {"version": 2, "run_id": "run1", "source": "proposal", "changes": [
+            {"section_id": "disc", "start": 0, "end": 7, "original": "Walking", "text": "Strolling"}]}
+        with TestClient(self.app) as client:
+            response = client.post(f"/api/v1/studio/projects/{self.project_id}/refine/apply", json=body)
+        self.assertEqual(response.status_code, 422)
+
+    def test_an_edited_candidate_is_checked_again_without_a_model(self):
+        with TestClient(self.app) as client:
+            result = client.post(f"/api/v1/studio/projects/{self.project_id}/refine/check", json={
+                "original": FINDING, "text": FINDING.replace("2,000 steps", "many steps").replace("in older", "in a older"),
+                "mode": "shorten"}).json()
+        self.assertEqual(result["missing_protected"], ["2,000 steps"])
+        self.assertEqual(result["writing"]["introduced"][0]["excerpt"], "a older")
+        self.assertEqual(result["mode"]["status"], "failed")
 
     def test_protected_content_changes_are_refused_unless_the_author_confirms_a_manual_edit(self):
         self.proposal_run(BODY)

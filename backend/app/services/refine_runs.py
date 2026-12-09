@@ -10,7 +10,8 @@ from starlette.concurrency import run_in_threadpool
 from ..telemetry import event
 from .manuscript_engine import GENERATED, claim_passages
 from .manuscript_plan import DETERMINISTIC, section_role
-from .refinement import (BATCH_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, STRENGTHS, batches, check_segment,
+from .refinement import (WRITING_LIMITATIONS, compare_writing, mode_compliance,
+                         BATCH_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, STRENGTHS, batches, check_segment,
                          describe, failure_message, local_suggestions, needs_verification, prepare, semantic_failures,
                          text_hash, unmask)
 from .writing_errors import WritingProviderError
@@ -113,8 +114,18 @@ async def refine_step(app, job, step, saved, agents, store):
         target = body[target_start:target_end]
         sentence = next((row for row in segments if row.start <= target_start and target_end <= row.end), None)
         result = await call("synonyms", {"target": target, "sentence": sentence.masked if sentence else original})
-        alternatives = [row for row in result["alternatives"] if row["text"].casefold() != target.casefold()
-                        and not PLACEHOLDER.search(row["text"]) and not any(ch.isdigit() for ch in row["text"])]
+        alternatives = []
+        context = body[sentence.start:sentence.end] if sentence else original
+        offset = target_start - (sentence.start if sentence else step["start"])
+        for row in result["alternatives"]:
+            text = row["text"].strip()
+            if (not text or text.casefold() == target.casefold() or PLACEHOLDER.search(text) or any(ch.isdigit() for ch in text)
+                    or not _same_form(target, text)):
+                continue
+            preview = context[:offset] + _match_case(target, text) + context[offset + len(target):]
+            if compare_writing(context, preview)["introduced"]:
+                continue  # the sentence would no longer be grammatical with this word
+            alternatives.append({"text": _match_case(target, text), "note": row.get("note", ""), "preview": preview})
         await _save_cache(agents)
         return finish({**base, "status": "proposed", "target": target, "target_start": target_start,
                        "target_end": target_end, "alternatives": alternatives})
@@ -185,6 +196,28 @@ async def refine_step(app, job, step, saved, agents, store):
         else:
             await _save_cache(agents)
     pairs = [(segment, refined[segment.id]) for segment in segments if segment.id in refined]
+    texts = {segment.id: unmask(refined.get(segment.id, segment.masked), table) for segment in segments}
+    frozen = refine.get("frozen") or []
+    introduced, remaining = [], []
+    for segment in segments:
+        if texts[segment.id] == segment.text:
+            remaining += [{**row, "segment": segment.id} for row in compare_writing(segment.text, segment.text, frozen)["remaining"]]
+            continue
+        review = compare_writing(segment.text, texts[segment.id], frozen)
+        remaining += [{**row, "segment": segment.id} for row in review["remaining"]]
+        for row in review["introduced"]:
+            introduced.append({**row, "segment": segment.id})
+            if row["severity"] == "error":
+                failures.append({"code": "writing_error_introduced", "segment": segment.id,
+                                 "detail": f"{row['excerpt']}: {row['explanation']}"})
+    joined_before = "".join(segment.text + segment.gap for segment in segments)
+    joined_after = "".join(texts[segment.id] + segment.gap for segment in segments)
+    compliance = mode_compliance(joined_before, joined_after, refine["mode"])
+    if compliance["status"] == "failed":
+        failures.append({"code": "mode_not_followed", "segment": None, "detail": compliance["detail"]})
+    writing = {"status": "failed" if any(row["severity"] == "error" for row in introduced) else
+               "issues_remain" if remaining or introduced else "passed",
+               "introduced": introduced[:20], "remaining": remaining[:20], "mode": compliance, "limitations": WRITING_LIMITATIONS}
     semantic = {"status": "not_run"}
     if not failures:
         embed = _embedder(getattr(app.state, "ingestion_service", None))
@@ -193,7 +226,6 @@ async def refine_step(app, job, step, saved, agents, store):
 
     changed_claims = []
     verification = {"status": "not_needed"}
-    texts = {segment.id: unmask(refined.get(segment.id, segment.masked), table) for segment in segments}
     for segment in segments:
         if segment.id in refined and refined[segment.id] != segment.masked:
             for claim_id in segment.claim_ids:
@@ -220,7 +252,11 @@ async def refine_step(app, job, step, saved, agents, store):
                 result = statuses.get(alias_of[row["id"]], {})
                 row["status"] = result.get("status", "Not checked")
                 if row["status"] in {"Unsupported", "Conflicting"}:
-                    failures.append({"code": "claim_not_supported", "segment": None, "detail": row["id"]})
+                    claim = next(item for item in claims if item["id"] == row["id"])
+                    segment_id = next((segment.id for segment in segments if row["id"] in segment.claim_ids), None)
+                    failures.append({"code": "claim_not_supported", "segment": segment_id, "detail": row["status"].lower(),
+                                     "evidence": {"quote": (claim.get("passage") or "")[:400], "locator": claim.get("locator"),
+                                                  "source_id": claim.get("sourceId")}})
             verification = {"status": "checked", "claims": len(checkable),
                             "supported": sum(row["status"] == "Supported" for row in checkable)}
             if not any(row["code"] == "claim_not_supported" for row in failures):
@@ -235,6 +271,9 @@ async def refine_step(app, job, step, saved, agents, store):
     refined_text = leading + refined_text
     for row in failures:
         row["message"] = failure_message(row["code"])
+        # Protected-content details name the item itself, never an internal placeholder.
+        if row.get("detail") and PLACEHOLDER.fullmatch(row["detail"]):
+            row["detail"] = table.get(row["detail"], "")
     return finish({**base, "status": "failed" if failures else "proposed", "refined": refined_text,
                    "words_after": len(refined_text.split()),
                    "segments": [{"id": segment.id, "start": segment.start, "end": segment.end, "before": segment.text,
@@ -242,5 +281,24 @@ async def refine_step(app, job, step, saved, agents, store):
                                  "claim_ids": segment.claim_ids} for segment in segments],
                    "claims": changed_claims, "failures": failures,
                    "checks": {"protected": "failed" if any(row["code"].startswith("protected") for row in failures) else "passed",
-                              "semantic": semantic, "verification": verification},
+                              "semantic": semantic, "verification": verification, "writing": writing},
                    "generated_claims": sum(1 for row in claims if row.get("origin") == GENERATED)})
+
+
+_FORMS = (("ing", "ing"), ("ed", "ed"), ("ly", "ly"))
+
+
+def _same_form(target: str, alternative: str) -> bool:
+    """A one-word alternative keeps the target's inflection (-ing, -ed, -ly, plural -s) so the sentence stays grammatical."""
+    if " " in target.strip() or " " in alternative.strip():
+        return True
+    low, alt = target.casefold(), alternative.casefold()
+    for suffix, _ in _FORMS:
+        if low.endswith(suffix) != alt.endswith(suffix) and len(low) > len(suffix) + 2:
+            return False
+    plural = low.endswith("s") and not low.endswith(("ss", "us", "is"))
+    return plural == (alt.endswith("s") and not alt.endswith(("ss", "us", "is"))) or len(low) <= 3
+
+
+def _match_case(target: str, text: str) -> str:
+    return text[:1].upper() + text[1:] if target[:1].isupper() and not text[:1].isupper() else text

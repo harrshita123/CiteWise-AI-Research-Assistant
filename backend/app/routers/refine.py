@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.manuscript_engine import snapshot_section
-from ..services.refinement import (describe, local_suggestions, new_numbers, protected_changes, protected_spans,
+from ..services.refinement import (WRITING_LIMITATIONS, compare_writing, mode_compliance, describe, local_suggestions, new_numbers, protected_changes, protected_spans,
                                    refinement_record, remap_claims, text_hash)
 from ..telemetry import event
 from .orchestra import check_origin, current, lookup, save_checked, state
@@ -27,6 +27,14 @@ HISTORY_LIMIT = 200
 class Analyze(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=60_000)
+    frozen: list[str] = Field(default_factory=list, max_length=40)
+
+
+class Check(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    original: str = Field(max_length=60_000)
+    text: str = Field(max_length=80_000)
+    mode: str = Field(default="standard", max_length=20)
     frozen: list[str] = Field(default_factory=list, max_length=40)
 
 
@@ -73,6 +81,18 @@ async def analyze(project_id: UUID, body: Analyze, request: Request, user: UserR
             "suggestions": local_suggestions(body.text, body.frozen)}
 
 
+@router.post("/{project_id}/refine/check")
+async def check(project_id: UUID, body: Check, request: Request, user: UserResponse = Depends(get_current_user)):
+    """Re-check a candidate after the author accepts some changes or edits it: protected content, new numbers,
+    writing quality and mode direction. Deterministic: no model call."""
+    check_origin(request)
+    await current(state(request), user.id, str(project_id))
+    writing = compare_writing(body.original, body.text, body.frozen)
+    return {"missing_protected": protected_changes(body.original, body.text, body.frozen)[:20],
+            "new_numbers": new_numbers(body.original, body.text)[:20], "writing": {**writing, "limitations": WRITING_LIMITATIONS},
+            "mode": mode_compliance(body.original, body.text, body.mode)}
+
+
 @router.post("/{project_id}/refine/apply")
 async def apply(project_id: UUID, body: Apply, request: Request, user: UserResponse = Depends(get_current_user)):
     """Save approved refined text. Stale text, or protected content changed without the author's confirmation,
@@ -85,8 +105,12 @@ async def apply(project_id: UUID, body: Apply, request: Request, user: UserRespo
         job = await lookup(app, user.id, project, body.run_id)
         if job["request"]["task"] != "refine_text" or job["status"] != "awaiting_review":
             raise HTTPException(409, "This suggestion is no longer waiting for review.")
-        if job["project_version"] != body.version:
-            raise HTTPException(409, "The manuscript changed after this suggestion. Request a new suggestion.")
+        # Other sections may have been saved since (for example while a long manuscript is refined section by
+        # section); what matters is that the refined passage itself is unchanged, which is checked below.
+        proposed_sections = {row["data"].get("section_id") for row in job.get("artifacts", [])
+                             if row["role"] == "polish" and row["data"].get("status") == "proposed"}
+        if body.source in {"proposal", "partial"} and any(change.section_id not in proposed_sections for change in body.changes):
+            raise HTTPException(422, "A change is outside this suggestion.")
     elif body.source in {"proposal", "partial"}:
         raise HTTPException(422, "A suggestion is required.")
     updated = deepcopy(record["project"])

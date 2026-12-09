@@ -17,10 +17,15 @@ OPERATIONS = ("rewrite", "proofread", "synonyms", "summarize")
 SCOPES = ("manuscript", "section", "paragraph", "sentence")
 
 MODES = {
-    "standard": ("Standard", "Improve wording while keeping the meaning and the structure of each sentence."),
-    "academic": ("Academic", "Improve scholarly tone, precision and technical clarity. Prefer precise academic vocabulary."),
-    "fluency": ("Fluency", "Improve sentence flow and transitions with as few changes as possible."),
-    "formal": ("Formal", "Use professional, appropriately formal language. Avoid contractions and colloquial phrases."),
+    "standard": ("Standard", "Balanced rewriting: clearer, more direct sentences with the same meaning and level of "
+                             "formality."),
+    "academic": ("Academic", "Scholarly precision: replace vague or colloquial phrases (such as 'a lot of', 'big', 'get') "
+                             "with precise academic expressions and improve sentence construction, without inflating "
+                             "simple words or adding jargon."),
+    "fluency": ("Fluency", "Natural flow: smooth awkward constructions and transitions between clauses and sentences, "
+                           "keeping the author's wording where it already reads well."),
+    "formal": ("Formal", "Professional expression: full forms instead of contractions, no colloquial phrases, neutral "
+                         "and impersonal tone."),
     "simplify": ("Simplify", "Make difficult explanations easier to understand without removing essential information, "
                              "qualifiers or technical terms that carry meaning."),
     "shorten": ("Shorten", "Remove redundancy and unnecessary words. Never remove a finding, value, qualifier, "
@@ -28,7 +33,8 @@ MODES = {
     "expand": ("Expand", "Explain the existing concepts more clearly. Do not add findings, values, sources, examples "
                          "or claims that the text does not already state."),
     "grammar": ("Grammar only", "Correct grammar, spelling and punctuation only. Keep every other word unchanged."),
-    "natural": ("Natural writing", "Reduce repetitive, awkward or mechanical phrasing while keeping academic register."),
+    "natural": ("Natural writing", "Reduce repetitive, awkward or mechanical phrasing so the text reads as a careful "
+                                   "human author wrote it, keeping academic register."),
     "custom": ("Custom", "Follow the author's instructions below, within the preservation rules."),
 }
 
@@ -300,18 +306,21 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
         if segment.claim_ids or segment.tokens:
             fail("finding_removed")
         return failures
+    words_of = lambda pattern, text: {match.group(0).casefold() for match in pattern.finditer(text)}
     if _HEDGE.search(original_plain) and not _HEDGE.search(plain):
-        fail("uncertainty_removed")
+        fail("uncertainty_removed", ", ".join(sorted(words_of(_HEDGE, original_plain))))
     if _DEFINITIVE.search(plain) and not _DEFINITIVE.search(original_plain) and _HEDGE.search(original_plain):
-        fail("certainty_increased")
+        fail("certainty_increased", ", ".join(sorted(words_of(_DEFINITIVE, plain))))
     before_negations = len(_DETAIL_NEGATION.findall(original_plain))
     after_negations = len(_DETAIL_NEGATION.findall(plain))
     if (before_negations > 0) != (after_negations > 0):
-        fail("possible_reversed_conclusion")
-    if not set(_DETAIL_ATTRIBUTION.findall(original_plain)) <= set(_DETAIL_ATTRIBUTION.findall(plain)):
-        fail("attribution_changed")
+        fail("possible_reversed_conclusion", ", ".join(sorted(words_of(_DETAIL_NEGATION, original_plain)
+                                                              ^ words_of(_DETAIL_NEGATION, plain))))
+    missing_names = set(_DETAIL_ATTRIBUTION.findall(original_plain)) - set(_DETAIL_ATTRIBUTION.findall(plain))
+    if missing_names:
+        fail("attribution_changed", ", ".join(sorted(missing_names)))
     if _LIMITATION.search(original_plain) and not _LIMITATION.search(plain):
-        fail("limitation_removed")
+        fail("limitation_removed", ", ".join(sorted(words_of(_LIMITATION, original_plain))))
     known = _content(segment.masked)
     refined_sentences = _sentences(refined)
     if len(refined_sentences) > len(_sentences(segment.masked)):
@@ -370,6 +379,8 @@ FAILURE_MESSAGES = {
     "segments_mismatch": "The suggestion did not return every sentence exactly once.",
     "invalid_output": "The suggestion was incomplete or malformed.",
     "scope_changed": "The text changed after the request; request a new suggestion.",
+    "writing_error_introduced": "The suggestion introduced a grammar or wording error that the original did not have.",
+    "mode_not_followed": "The suggestion does not do what the selected mode asks for.",
 }
 
 
@@ -502,3 +513,105 @@ def remap_claims(claims: list[dict], section_id: str, old_body: str, start: int,
         claim["refinedBy"] = run_id
         rechecked += claim["status"] == "Not checked"
     return rechecked, removed
+
+
+# --- Writing quality (independent of scientific preservation) -------------------------------------------------------
+# Deterministic rules only. They catch mechanical errors; they cannot judge word choice in context, fluency or tone
+# reliably, so every proposal still needs the author's review.
+WRITING_LIMITATIONS = ("Automatic checks find repeated words, article, agreement, punctuation, capitalisation, sentence "
+                       "completeness and register problems. They cannot reliably judge whether a word fits its context "
+                       "or whether a sentence reads naturally: read the suggestion before approving it.")
+_AGREEMENT = [
+    (re.compile(r"\b(?:the |these |those |our |their |such )?data (?:shows|suggests|indicates|was|has|is)\b", re.I),
+     "'Data' is plural in academic writing: use a plural verb."),
+    (re.compile(r"\b(?:these|those|many|several|both|few)\s+[a-z]+s\s+(?:is|was|has|does|shows|suggests)\b", re.I),
+     "A plural subject needs a plural verb."),
+    (re.compile(r"\b(?:this|that|each|every|one)\s+(?:study|trial|result|finding|model|method|participant|sample)\s+"
+                r"(?:are|were|have|show|suggest)\b", re.I), "A singular subject needs a singular verb."),
+    (re.compile(r"\b(?:it|he|she|this) were\b", re.I), "A singular subject takes 'was'."),
+]
+_CONTRACTION = re.compile(r"\b(?:[A-Za-z]+n't|it's|that's|there's|we're|they're|we've|they've|I'm|let's|can't|won't)\b", re.I)
+_COLLOQUIAL = re.compile(r"\b(?:a lot of|lots of|kind of|sort of|stuff|things like|pretty (?:much|good)|really|huge|"
+                         r"get(?:s|ting)? (?:more|better|worse)|big deal|okay|ok)\b", re.I)
+
+
+def writing_issues(text: str, frozen=()) -> list[dict]:
+    """Mechanical writing problems in text: rule-based grammar findings plus agreement, completeness and register."""
+    def excerpt(row):
+        # A short finding (an article, one letter) is shown with the word after it so it can be found and read.
+        if len(row["original"].strip()) > 3:
+            return row["original"]
+        following = re.match(r"\s*\S+", text[row["end"]:])
+        return row["original"] + (following.group(0) if following else "")
+    rows = [{"category": row["category"], "excerpt": excerpt(row), "severity": row["severity"],
+             "explanation": row["explanation"], "replacement": row["replacement"]}
+            for row in local_suggestions(text, frozen) if row["severity"] == "error"]
+    for pattern, explanation in _AGREEMENT:
+        rows += [{"category": "agreement", "excerpt": match.group(0), "severity": "error", "explanation": explanation,
+                  "replacement": None} for match in pattern.finditer(text)]
+    for pair in ("()", "[]"):
+        if text.count(pair[0]) != text.count(pair[1]):
+            rows.append({"category": "punctuation", "excerpt": pair, "severity": "error",
+                         "explanation": "A bracket is opened or closed without its pair.", "replacement": None})
+    for match in re.finditer(r"([,;:])\s*[,;:.]|\.\.(?!\.)", text):
+        rows.append({"category": "punctuation", "excerpt": match.group(0), "severity": "error",
+                     "explanation": "Doubled punctuation.", "replacement": None})
+    stripped = text.strip()
+    if stripped and len(stripped.split()) > 3 and not re.search(r"[.!?:)\]\"”’]$", stripped):
+        rows.append({"category": "completeness", "excerpt": stripped[-30:], "severity": "error",
+                     "explanation": "The text does not end as a complete sentence.", "replacement": None})
+    rows += [{"category": "register", "excerpt": match.group(0), "severity": "suggestion",
+              "explanation": "Contraction; academic writing normally uses the full form.", "replacement": None}
+             for match in _CONTRACTION.finditer(text)]
+    rows += [{"category": "register", "excerpt": match.group(0), "severity": "suggestion",
+              "explanation": "Informal phrase; prefer a precise academic expression.", "replacement": None}
+             for match in _COLLOQUIAL.finditer(text)]
+    return rows
+
+
+def _issue_keys(rows):
+    from collections import Counter
+    return Counter((row["category"], row["excerpt"].casefold()) for row in rows)
+
+
+def compare_writing(before: str, after: str, frozen=()) -> dict:
+    """Issues the new text introduced, and errors of the original that it still contains."""
+    old, new = writing_issues(before, frozen), writing_issues(after, frozen)
+    old_keys, seen = _issue_keys(old), {}
+    introduced = []
+    for row in new:
+        key = (row["category"], row["excerpt"].casefold())
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > old_keys.get(key, 0):
+            introduced.append(row)
+    new_keys = _issue_keys(new)
+    remaining = [row for row in old if row["severity"] == "error" and new_keys.get((row["category"], row["excerpt"].casefold()))]
+    return {"introduced": introduced, "remaining": remaining}
+
+
+def _profile(text: str):
+    words = _WORD.findall(PLACEHOLDER.sub(" ", text))
+    sentences = max(1, len(_sentences(text)))
+    long_words = sum(1 for word in words if len(word) >= 9)
+    return {"words": len(words), "per_sentence": len(words) / sentences, "long_share": long_words / max(1, len(words))}
+
+
+def mode_compliance(before: str, after: str, mode: str) -> dict:
+    """Whether the changed text moves in the direction the mode asks for. Counts only; tone is checked by register rules."""
+    if before.strip() == after.strip():
+        return {"status": "unchanged"}
+    old, new = _profile(before), _profile(after)
+    problem = None
+    if mode == "shorten" and new["words"] >= old["words"]:
+        problem = f"Shorten made the text longer or kept its length ({old['words']} → {new['words']} words)."
+    elif mode == "expand" and new["words"] <= old["words"]:
+        problem = f"Expand did not add any explanation ({old['words']} → {new['words']} words)."
+    elif mode == "simplify" and (new["per_sentence"] > old["per_sentence"] * 1.1 or new["long_share"] > old["long_share"] + .04):
+        problem = "Simplify made sentences longer or the vocabulary harder."
+    elif mode in {"academic", "formal"}:
+        added = len(_CONTRACTION.findall(after)) + len(_COLLOQUIAL.findall(after)) - \
+            len(_CONTRACTION.findall(before)) - len(_COLLOQUIAL.findall(before))
+        if added > 0:
+            problem = "The suggestion added informal wording, which the selected mode should remove."
+    return {"status": "failed", "detail": problem} if problem else {"status": "passed",
+            "words_before": old["words"], "words_after": new["words"]}

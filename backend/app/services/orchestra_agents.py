@@ -277,15 +277,22 @@ REFINE_POLICY = (
     "plagiarism or AI-detection tools.\n\n"
 )
 REFINE_PROMPTS = {
-    "polish": "Rewrite each sentence in segments and return every segment id exactly once with its refined text. "
-              "Keep each sentence's content in its own segment.",
+    "polish": "Return every segment id exactly once with its refined text, keeping each sentence's content in its own "
+              "segment. Read the segments together as one passage and rewrite whole phrases and sentence structure in "
+              "that context; never swap single words for synonyms one at a time. Every sentence you return must be "
+              "complete, grammatical and natural: check articles, verb forms, subject-verb agreement, prepositions and "
+              "word forms after each change. Always correct existing errors such as repeated words, wrong articles or "
+              "agreement. Change only what improves the sentence for the requested mode; if a sentence already meets it, "
+              "return it unchanged. The strength is a limit, not a target.",
     "proofread": "List grammar, spelling, punctuation, agreement, tense, awkward construction, repetition, terminology, "
                  "length and passive-voice issues in the segments. Copy original exactly from one segment without any ⟦n⟧ "
                  "token, give the corrected replacement, a one-sentence explanation, and severity error for real mistakes "
                  "or suggestion for optional style. Respect established academic conventions such as passive voice in "
                  "methods. Return no suggestions when the text is correct.",
-    "synonyms": "Suggest up to six alternatives for target that fit sentence in meaning, grammatical role and academic "
-                "tone. Keep technical meaning; return none when the target is a technical term without a true equivalent.",
+    "synonyms": "Suggest up to six alternatives for target as it is used in sentence. Each must be the same part of "
+                "speech and inflection (tense, number, -ing, -ed), keep the sentence grammatical when it replaces target "
+                "exactly, keep the domain meaning and suit academic writing. Use note for a short usage hint. Return "
+                "none rather than a loose or generic match, and none for technical terms without a true equivalent.",
     "summarize": "Summarise the segments without adding claims. Keep the main findings with their ⟦n⟧ tokens, the "
                  "limitations and the uncertainty. Fill paragraph or points as requested by style.",
 }
