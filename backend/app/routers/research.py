@@ -1983,6 +1983,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         assessment = EvidenceReview(level="none", chunk_ids=[])
         event("evidence_assessment", outcome="skipped", reason="no_passages")
     assess = getattr(provider, "assess", None)
+    unverified_pdf_assessment = False
     if assess and assessment is None:
         cache_key = None
         if isinstance(provider, OpenRouterAnswerProvider):
@@ -2043,6 +2044,15 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 _assessment_cache.move_to_end(cache_key)
                 if len(_assessment_cache) > _assessment_cache_limit:
                     _assessment_cache.popitem(last=False)
+        external_search = getattr(request.app.state, "external_search", None)
+        if assessment is None and payload.allow_external and external_search is not None and external_search.available():
+            # No PDF passage is treated as established, but the user authorized external research: continue there as
+            # a no-PDF-evidence case, with the PDF section stating that nothing from it was verified.
+            logging.getLogger(__name__).info("research_assessment_rejected request_id=%s route=external",
+                                             payload.request_id or "none")
+            unverified_pdf_assessment = True
+            assessment = EvidenceReview(level="none", chunk_ids=[], missing_information=(
+                "The retrieved PDF passages could not be verified as answering this question."))
         if assessment is None:
             logging.getLogger(__name__).info("research_assessment_rejected request_id=%s",
                                              payload.request_id or "none")
@@ -2256,16 +2266,25 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
              for subject, dimension, status, ids in external_parts])
         cited_external = [_external_source(item) for item in external if item.id in used_ids]
         cited_pdf = [item for item in sources.values() if item.id in used_ids]
-        pdf_section = (checked_pdf if assessment.level == "partial" else PDF_UNVERIFIED_SECTION if prior_pdf else
+        pdf_section = (checked_pdf if assessment.level == "partial" else
+                       PDF_ASSESSMENT_UNVERIFIED if prior_pdf and prior_pdf[0] == PDF_ASSESSMENT_UNVERIFIED else
+                       PDF_UNVERIFIED_SECTION if prior_pdf else
                        "This information was not found in the retrieved passages of your uploaded paper.")
         answer = (f"Evidence from your PDF\n{pdf_section}\n\n"
                   f"Additional information from external sources\n{checked_external}")
         reviewed_status = _reviewed_status(claim_reviews, assessment.level == "partial", external=True)
+        if prior_pdf and reviewed_status == "not_mentioned":
+            # The PDF passages exist but did not verify; "not mentioned" would tell the reader they are absent.
+            reviewed_status = "partially_supported"
         return await save_result(AskResponse(paper_id=payload.paper_id,
             status=reviewed_status,
             answer=answer, sources=cited_pdf, external_sources=cited_external,
             assessment=assessment, claims=claim_reviews))
 
+    if unverified_pdf_assessment:
+        event("external_research_fallback", outcome="started", reason="pdf_assessment_unverified")
+        with stage("external_research_fallback", announce=True):
+            return await fallback_to_external(assessment, (PDF_ASSESSMENT_UNVERIFIED, []))
     pdf_comparison = len(requested_coverage(question_for_retrieval,
                          [source.text for source in sources.values()])[0]) >= 2
     quote_coverage_gap = bool(assessment and assessment.missing_information.startswith(
@@ -2430,6 +2449,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
 
 
 # Shown as the PDF section when every statement drafted from the PDF failed claim verification.
+PDF_ASSESSMENT_UNVERIFIED = ("The passages retrieved from your PDF could not be verified as answering this question, "
+                             "so nothing from them is shown.")
 PDF_UNVERIFIED_SECTION = ("The passages retrieved from your PDF did not verify an answer: the statements drafted from "
                           "them were not supported by the cited text, so none is shown.")
 
