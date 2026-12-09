@@ -15,7 +15,6 @@ import { createOutline, createProject, readProjects, stageLabel, stageOf, storag
 import "../styles/studio.css";
 import OriginalityStage from "../studio/OriginalityStage";
 import RefineStage from "../studio/RefineStage";
-import FormatStage from "../studio/FormatStage";
 
 export default function ResearchStudioPage() {
   const { ownerId, demoMode } = useOutletContext<ConversationState>();
@@ -175,11 +174,10 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         onOriginality={() => changeStage("Originality Check")} />}
       {stage === "Originality Check" && <OriginalityStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}
-        onFormat={() => changeStage("Format")} />}
-      {stage === "Format" && <FormatStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
-        syncProject={sync.syncProject} onReview={() => changeStage("Review & Export")} />}
-      {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})} accountReady={sync.status === "ready"}
-        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} />}
+        onReview={() => changeStage("Review & Export")} />}
+      {stage === "Review & Export" && <StudioReview key={project.id} project={project} update={update} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
+        onOriginality={() => changeStage("Originality Check")} onRefine={() => changeStage("Refine & Polish")} />}
     </> :
       <>
         {query.has("project") && <p role="status">{sync.status === "loading" ? "Opening your project…" : "This project is unavailable for your account."}</p>}

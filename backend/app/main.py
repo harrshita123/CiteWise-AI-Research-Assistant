@@ -358,7 +358,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "X-Request-ID", "X-Operation-ID", ACTIVITY_HEADER],
-    expose_headers=["Retry-After", "X-Request-ID", "X-Recommendation-Operation-ID", "X-CiteWise-Verification", "X-CiteWise-Unverified"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-Recommendation-Operation-ID", "X-CiteWise-Verification", "X-CiteWise-Unverified", "X-CiteWise-Outdated"],
 )
 
 app.add_middleware(SessionRefresh)  # renewed sliding-session cookie (see security.py)

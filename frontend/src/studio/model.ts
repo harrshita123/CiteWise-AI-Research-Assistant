@@ -4,7 +4,7 @@ import type { LiteratureReview } from "./reviewMatrix";
 import type { OrchestraMaterials } from "./orchestraApi";
 
 export type Mode = "new" | "similar";
-export const studioStages = ["Understand", "Research", "Write", "Refine & Polish", "Originality Check", "Format", "Review & Export"] as const;
+export const studioStages = ["Understand", "Research", "Write", "Refine & Polish", "Originality Check", "Review & Export"] as const;
 export type StudioStage = typeof studioStages[number];
 /** Displayed stage names. The stored values stay unchanged so saved projects reopen at the same stage. */
 export const stageLabel = (stage: StudioStage) => stage === "Originality Check" ? "Plagiarism & Originality" : stage;
@@ -96,7 +96,7 @@ export type Project = {
     /** complete | partial | failed. Older saved reviews have no status. Sections in failedSections were not reviewed. */
     status?: "complete" | "partial" | "failed"; failedSections?: string[] };
   tables?: ManuscriptTable[];
-  id: string; mode: Mode; step: number; stage?: StudioStage; planningTopic?: string;
+  id: string; mode: Mode; step: number; stage?: StudioStage | "Format"; planningTopic?: string;
   localReferencePlan?: { sourceId: string; topic: string; direction: string; contribution: string; gap: string; paperType?: string }; updated: string; editor: boolean; title: string; topic: string;
   problem: string; objectives: string; assumptions: string; unknowns: string; contribution: string; researchQuestions?: string; direction?: string; domain?: string; rejectedSources?: string[]; replacedSources?: string[];
   decisions: string; comparison: string; findings: string; paperType: string; reference: Source | null; trace: Trace[];
@@ -128,7 +128,7 @@ export type Project = {
   /** Author choices for the originality review; external_discovery is an explicit opt-in. */
   originalityPolicy?: { external_discovery?: boolean; external_limit?: number; max_revision_attempts?: number } | null;
   /** Publication metadata entered by the author for formatted output; nothing here is generated. */
-  publication?: { template?: string; full_width_figures?: string[]; authors?: { name: string; department: string; organization: string; city: string;
+  publication?: { template?: string; citation_style?: "numeric" | "none"; include_figures?: boolean; ai_disclosure?: string; full_width_figures?: string[]; authors?: { name: string; department: string; organization: string; city: string;
     country: string; email: string; orcid: string; corresponding: boolean }[]; running_title?: string;
     disclosure_of_interests?: string; acknowledgements?: string; page_limit?: number };
 };
@@ -138,6 +138,7 @@ export const steps: Record<Mode, string[]> = {
   similar: ["Reference PDF", "Review extracted structure", "Template Trace", "Original contribution", "Related papers", "Original outline"],
 };
 export function stageOf(project: Project): StudioStage {
+  if (project.stage === "Format") return "Review & Export";
   if (project.stage && studioStages.includes(project.stage)) return project.stage;
   if (project.editor) return "Write";
   return project.step >= (project.mode === "new" ? 2 : 4) ? "Research" : "Understand";

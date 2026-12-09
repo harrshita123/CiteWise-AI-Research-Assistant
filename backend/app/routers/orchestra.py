@@ -645,12 +645,13 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
                   if row["id"] in project["approved"]][:100]
     metadata = await owned_papers(app.paper_repository, user.id, references)
     figures = []
+    wide = set((project.get("publication") or {}).get("full_width_figures") or [])
     for run in dict.fromkeys(body.figures):
         job = await lookup(app, user.id, project_id, run)
         item = next((row["data"] for row in job["artifacts"] if row["role"] == "figure"), None)
         if job.get("decision") != "accepted" or not item:
             raise HTTPException(409, "Review each figure before including it.")
-        figures.append((item, base64.b64decode(item["image_png"])))
+        figures.append(({**item, "span": "full" if run in wide else "column"}, base64.b64decode(item["image_png"])))
     formatted = PUBLICATION_PROFILES[body.venue]["renderer"] in {"ieee", "lncs"}
     if formatted and body.format == "docx":
         # A Word file is only called IEEE or LNCS formatted when it comes from a validated Word template; none is bundled.

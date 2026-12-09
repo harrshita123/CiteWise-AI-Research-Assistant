@@ -16,7 +16,7 @@ import { getStudioProject } from "./studioApi";
 
 type Props = {
   project: Project; update: (patch: Partial<Project>) => void; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
-  adoptServerCopy: (project: Project, version: number) => void; onWrite: (sectionId?: string) => void; onFormat: () => void;
+  adoptServerCopy: (project: Project, version: number) => void; onWrite: (sectionId?: string) => void; onReview: () => void;
 };
 type View = "overview" | "matches" | "scientific";
 type Filter = "all" | "review" | "eligible";
@@ -42,7 +42,7 @@ function followed(runs: OrchestraRun[]) {
     .sort((a, b) => String(b.updated ?? b.created ?? "").localeCompare(String(a.updated ?? a.created ?? "")))[0];
 }
 
-export default function OriginalityStage({ project, update, accountReady, syncProject, adoptServerCopy, onWrite, onFormat }: Props) {
+export default function OriginalityStage({ project, update, accountReady, syncProject, adoptServerCopy, onWrite, onReview }: Props) {
   const [report, setReport] = useState<OriginalityReport>();
   const [loaded, setLoaded] = useState(false);
   const [history, setHistory] = useState<ReportHistoryRow[]>([]);
@@ -222,7 +222,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
         onClick={() => void act("download-pdf", () => downloadOriginalityReport(id, "pdf"))}>
         {busy === "download-pdf" ? "Preparing PDF…" : "Download report (PDF)"}</button>}
       {checked && <button type="button" className={action?.code === "format" ? "studio-button" : "studio-button secondary"} disabled={active}
-        onClick={onFormat}>Continue to Format</button>}
+        onClick={onReview}>Continue to Review &amp; Export</button>}
     </div>
     {error && <p role="alert" className="studio-note">{error}</p>}
     {progress}
