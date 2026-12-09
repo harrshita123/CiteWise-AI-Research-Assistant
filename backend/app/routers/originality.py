@@ -11,7 +11,10 @@ from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.originality import EXAMPLE_POLICY, POLICY_LIMITS, STATUS_LABELS, resolve_policy
-from ..services.originality_document import originality_document, report_filename
+from ..services.originality_document import originality_document, originality_pdf_bundle, report_filename
+from ..services.compile_queue import CompileQueueFull, compile_queue
+from ..services.orchestra_compiler import compile_pdf, compiler_available
+from ..services.writing_errors import WritingProviderError
 from ..services.originality_service import owned_project_papers, public_report, run_check
 from ..services.claim_correction import record_issues, scientific_gate
 from ..services.orchestra_materials import snapshot
@@ -95,19 +98,44 @@ async def latest_report(project_id: UUID, request: Request, user: UserResponse =
 
 @router.get("/{project_id}/originality/report.md")
 async def download_report(project_id: UUID, request: Request, user: UserResponse = Depends(get_current_user)):
-    """The latest report as a Markdown document, written from stored results only (no model call)."""
+    document, filename = await stored_report_document(state(request), user.id, str(project_id))
+    return report_attachment(document, filename, "text/markdown; charset=utf-8")
+
+
+@router.post("/{project_id}/originality/report.pdf")
+async def download_pdf_report(project_id: UUID, request: Request, user: UserResponse = Depends(get_current_user)):
+    check_origin(request)
     app = state(request)
-    record = await project_record(app, user.id, str(project_id))
-    report = await app.originality_reports.latest(user.id, str(project_id))
+    document, filename = await stored_report_document(app, user.id, str(project_id))
+    settings = get_settings()
+    socket = settings.orchestra_latex_socket
+    if not socket or not compiler_available(settings.orchestra_latex_image, socket):
+        raise HTTPException(503, "The restricted PDF compiler is unavailable. Download Markdown instead.")
+    try:
+        async with compile_queue(app, settings).slot():
+            pdf = await run_in_threadpool(compile_pdf, originality_pdf_bundle(document),
+                                          settings.orchestra_latex_image, service_socket=socket)
+    except CompileQueueFull:
+        raise HTTPException(429, "The PDF compiler is busy. Try again shortly.") from None
+    except WritingProviderError:
+        raise HTTPException(503, "The PDF compiler could not finish this report. Download Markdown instead.") from None
+    return report_attachment(pdf, filename.removesuffix(".md") + ".pdf", "application/pdf")
+
+
+async def stored_report_document(app, owner, project_id):
+    record = await project_record(app, owner, project_id)
+    report = await app.originality_reports.latest(owner, project_id)
     if not report:
         raise HTTPException(404, "Check the manuscript before downloading a report.")
     body = public_report(report, record["project"])
-    event("originality_report_download", component="ORIGINALITY", project_id=str(project_id), outcome="complete",
-          status=report.get("status"), outdated=body.get("outdated"))
-    history = await app.originality_reports.history(user.id, str(project_id))
-    return Response(originality_document(body, record["project"], history), media_type="text/markdown; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{report_filename(record["project"])}"',
-                             "Cache-Control": "private, no-store"})
+    history = await app.originality_reports.history(owner, project_id)
+    return originality_document(body, record["project"], history), report_filename(record["project"])
+
+
+def report_attachment(document, filename, media_type):
+    return Response(document, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                                                            "Cache-Control": "private, no-store",
+                                                            "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/{project_id}/originality/history")

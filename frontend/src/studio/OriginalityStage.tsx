@@ -215,7 +215,10 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
       {checked && report && OPEN_STATES.has(report.status) && !active && !reviewOnly && <button type="button" className="studio-button secondary"
         disabled={!accountReady || Boolean(busy)} onClick={() => void revise()}>{busy === "revise" ? "Starting…" : "Revise automatically"}</button>}
       {checked && <button type="button" className="studio-button secondary" disabled={Boolean(busy)}
-        onClick={() => void act("download", () => downloadOriginalityReport(id))}>{busy === "download" ? "Preparing…" : "Download report"}</button>}
+        onClick={() => void act("download", () => downloadOriginalityReport(id))}>{busy === "download" ? "Preparing…" : "Download report (Markdown)"}</button>}
+      {checked && <button type="button" className="studio-button secondary" disabled={Boolean(busy)}
+        onClick={() => void act("download-pdf", () => downloadOriginalityReport(id, "pdf"))}>
+        {busy === "download-pdf" ? "Preparing PDF…" : "Download report (PDF)"}</button>}
       {checked && <button type="button" className={action?.code === "format" ? "studio-button" : "studio-button secondary"} disabled={active}
         onClick={onFormat}>Continue to Format</button>}
     </div>

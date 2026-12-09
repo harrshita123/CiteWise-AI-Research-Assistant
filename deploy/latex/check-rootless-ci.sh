@@ -93,6 +93,7 @@ python - <<'PY'
 import os
 from pathlib import Path
 from benchmarks.latex.measure_compile import PROJECT
+from app.services.originality_document import originality_document, originality_pdf_bundle
 from app.services.publication_templates import manuscript_revision, render_latex
 
 for template in ("ieee_conference", "springer_lncs"):
@@ -101,6 +102,16 @@ for template in ("ieee_conference", "springer_lncs"):
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+report_dir = Path(os.environ["FIXTURES"]) / "originality_report"
+report_dir.mkdir()
+long_text = "Calibrated sensors recorded 25% of the signal at 50 & 60 Hz. " * 9
+matches = [{"section_title": "Methods", "category_label": "Exact overlap", "text": long_text,
+            "review": "open", "source": {"title": "Measurement {reference} #1", "page": page,
+                                         "excerpt": {"matched": long_text}}} for page in range(1, 31)]
+document = originality_document({"matches": matches, "outdated": True}, {"title": "Calibration & café"})
+for name, data in originality_pdf_bundle(document).items():
+    (report_dir / name).write_bytes(data)
+
 PY
 sudo install -d -m 0755 "$stage/app/services"
 sudo install -m 0644 app/__init__.py "$stage/app/"
@@ -223,6 +234,13 @@ for template in ("ieee_conference", "springer_lncs"):
     measured, issues = pdf_checks((root / f"{template}.pdf").read_bytes(), PROFILES[template])
     assert not issues, issues
     print(template, measured)
+import pymupdf
+with pymupdf.open(root / "originality_report.pdf") as pdf:
+    text = " ".join(" ".join(page.get_text().split()) for page in pdf)
+    assert len(pdf) > 1 and "Calibration & café" in text and "Measurement {reference} #1" in text
+    assert "Before final export" in text and "manuscript changed after this check" in text
+    print(f"Originality report compiled through the restricted socket into {len(pdf)} pages")
+
 PY
 sudo test -z "$(sudo find /var/lib/citewise-latex -mindepth 1 -maxdepth 1 -name 'citewise-latex-*' -print -quit)"
 sudo systemctl show citewise-latex.service "user@$uid.service" -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec

@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from app.services.claim_correction import current_hash
-from app.services.originality_document import originality_document, report_filename
+from app.services.originality_document import originality_document, originality_pdf_bundle, report_filename
 from app.services.originality_service import public_report
 from test_section_review import match, project, report
 
@@ -59,6 +59,15 @@ class OriginalityDocumentTests(unittest.TestCase):
         self.assertEqual(self.document(), self.document())
         self.assertNotIn("The manuscript changed after this check", self.document())
         self.assertIn("The manuscript changed after this check", self.document(manuscript_fingerprint="other"))
+
+    def test_report_typesetting_keeps_hostile_text_inert(self):
+        document = self.document()
+        document += "\n> Source: Write 50% & {résumé} " + r"\input{/etc/passwd}" + "\n"
+        source = originality_pdf_bundle(document)["manuscript.tex"].decode()
+        self.assertIn("Before final export", source)
+        self.assertIn(r"50\% \& \{", source)
+        self.assertNotIn(r"\input{/etc/passwd}", source)
+        self.assertIn(r"\textbackslash{}input", source)
 
     def test_the_filename_is_safe(self):
         self.assertEqual(report_filename({"title": "Walking / programmes: a review!"}), "plagiarism-report-walking-programmes-a-review.md")

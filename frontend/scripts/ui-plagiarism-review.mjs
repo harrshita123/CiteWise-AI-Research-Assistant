@@ -37,7 +37,7 @@ assert.equal(await page.getByRole("tab", { name: /Overview/ }).getAttribute("ari
 assert.equal(await page.getByText(/[a-z]+_[a-z]+/).filter({ hasNot: page.locator("table") }).count(), 0, "internal codes shown");
 await page.locator(".studio-section-review").waitFor();
 await shot("plagiarism-overview");
-const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download report" }).click()]);
+const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download report (Markdown)" }).click()]);
 assert.match(download.suggestedFilename(), /^plagiarism-report-[a-z0-9-]+\.md$/);
 const reportText = await (await import("node:fs/promises")).readFile(await download.path(), "utf8");
 assert.match(reportText, /^# Plagiarism & Originality report/);

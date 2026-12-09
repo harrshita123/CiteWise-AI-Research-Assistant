@@ -337,6 +337,35 @@ class ServiceAndEndpointTests(unittest.TestCase):
             app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
             self.assertEqual(client.get(url).status_code, 404)
 
+    def test_pdf_download_requires_owner_and_uses_only_restricted_socket(self):
+        app, project_id, reports = self._app()
+        base = f"/api/v1/studio/projects/{project_id}/originality"
+        url = base + "/report.pdf"
+        settings = SimpleNamespace(cors_origins=["http://localhost:5173"], orchestra_latex_socket="",
+                                   orchestra_latex_image="pinned-test-image",
+                                   orchestra_latex_concurrency=1, orchestra_latex_queue=1)
+        with (TestClient(app) as client,
+              patch("app.routers.originality.get_settings", return_value=settings),
+              patch("app.routers.originality.compiler_available", return_value=True),
+              patch("app.routers.originality.compile_pdf", return_value=b"%PDF-1.5") as compile):
+            self.assertEqual(client.post(url).status_code, 401)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            self.assertEqual(client.post(base, json={"version": 2}).json()["status"], "revision_required")
+            self.assertEqual(client.post(url).status_code, 503)
+            compile.assert_not_called()
+            settings.orchestra_latex_socket = "/run/restricted-test.sock"
+            self.assertEqual(client.post(url, headers={"Origin": "https://other.example"}).status_code, 403)
+            response = client.post(url)
+            self.assertEqual((response.status_code, response.content), (200, b"%PDF-1.5"))
+            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="plagiarism-report-manuscript.pdf"')
+            self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+            self.assertEqual(compile.call_args.kwargs, {"service_socket": "/run/restricted-test.sock"})
+            self.assertIn(b"Before final export", compile.call_args.args[0]["manuscript.tex"])
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
+            self.assertEqual(client.post(url).status_code, 404)
+            self.assertEqual(len(reports), 1)
+            compile.assert_called_once()
+
     def test_anonymous_requests_are_rejected(self):
         app, project_id, _ = self._app()
         with TestClient(app) as client:
