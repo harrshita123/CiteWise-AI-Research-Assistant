@@ -55,6 +55,9 @@ class EvidenceContextTests(unittest.TestCase):
         self.assertEqual((first.section, first.experiment, first.page_number), ("Materials and methods", "Experiment 1", 2))
         self.assertEqual((second.section, second.experiment, second.page_number), ("Results", "Experiment 2", 3))
 
+    def test_a_heading_followed_by_another_heading_is_not_a_passage(self):
+        self.assertFalse(any(row.text.strip() in {"Experiment 1", "Experiment 2"} for row in self.chunks))
+
     def test_general_sections_end_the_experiment_and_keep_their_parent(self):
         discussion = self.chunk("Both experiments used one task")
         self.assertIsNone(discussion.experiment)
@@ -108,6 +111,17 @@ class ReferenceExclusionTests(unittest.TestCase):
             self.assertEqual([row.section for row in found], ["Methods"])
             both = vectors.search("owner", "paper", [1.0, 0.0], 5, question=question)
             self.assertEqual(len(both), 2)
+
+    def test_a_named_experiment_ranks_its_own_passages_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            vectors = VectorRepository(Path(directory))
+            chunks = [TextChunk(0, 9, "Participants. 24 individuals were enrolled in this experiment.", "a", "Materials and methods",
+                                "Experiment 2"),
+                      TextChunk(1, 5, "Participants. Twenty-nine participants were recruited.", "b", "Materials and methods",
+                                "Experiment 1")]
+            vectors.save("owner", "paper", chunks, [[1.0, 0.0], [0.9, 0.1]])
+            found = vectors.search("owner", "paper", [1.0, 0.0], 2, question="How many participants completed Experiment 1?")
+            self.assertEqual(found[0].experiment, "Experiment 1")
 
     def test_methods_sections_answer_how_a_study_was_done(self):
         with tempfile.TemporaryDirectory() as directory:

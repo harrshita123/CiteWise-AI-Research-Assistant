@@ -223,6 +223,10 @@ def create_chunks(
                     section = f"{parent} > {heading}"
             segment_end = boundaries[segment_index + 1][0] if segment_index + 1 < len(boundaries) else len(page.text)
             segment = page.text[segment_start:segment_end]
+            if starts_section and segment.strip() == heading:
+                # A heading followed directly by another heading ("Experiment 1" then "Methods") is not a passage;
+                # its context is kept in the next chunk's section and experiment labels.
+                continue
             offsets = tokenizer.encode(segment, add_special_tokens=False).offsets
             start = 0
             while start < len(offsets):

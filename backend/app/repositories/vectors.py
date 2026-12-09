@@ -9,6 +9,7 @@ from ..services.direct_counts import count_pattern, direct_counts
 from ..services.pdf_processing import TextChunk
 
 
+_EXPERIMENT_LABEL = re.compile(r"\b(?:experiment|study|trial|cohort)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b", re.I)
 _METHOD_QUESTION = re.compile(
     r"\b(?:how (?:did|was|were|do|does|is|are)\b.{0,80}?\b(?:measur|assess|record|collect|recruit|sampl|design|"
     r"analy[sz]|monitor|follow)\w*|methods?|methodolog\w*|study design|research design|follow-?up (?:period|duration|"
@@ -166,6 +167,10 @@ class VectorRepository:
             question_terms = self._terms(question)
             passages = sorted(passages, key=lambda item: not (
                 _METHOD_SECTION.search(item.section or "") and question_terms & self._terms(item.text)))
+        named = {" ".join(label.split()).casefold() for label in _EXPERIMENT_LABEL.findall(question or "")}
+        if named and not comparison:
+            # A question naming one experiment or study prefers passages indexed under it (stored PDF structure).
+            passages = sorted(passages, key=lambda item: (" ".join((item.experiment or "").split()).casefold() not in named))
         count = count_pattern(question or "")
         if count:
             passages.sort(key=lambda passage: not direct_counts(count, passage.text))
