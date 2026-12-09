@@ -43,7 +43,7 @@ const START_ERRORS: Record<string, string> = {
 };
 const KIND_LABEL: Record<string, string> = { citation: "Citations", doi: "DOIs", link: "Links", number: "Numerical values",
   statistic: "Statistics", name: "Algorithms and model names", term: "Technical terms", equation: "Equations",
-  figure_table: "Figure and table references", quotation: "Quotations", study: "Study identifiers", frozen: "Frozen by you" };
+  figure_table: "Figure and table references", quotation: "Quotations", study: "Study identifiers", method: "Methods", literal: "Protected text", frozen: "Frozen by you" };
 const QUEUE_LABEL = { waiting: "waiting", running: "refining…", failed: "failed", review: "ready for review", done: "no changes needed" };
 const ELIGIBLE = (title: string, body: string) => body.trim() && !/^references?$|^bibliography$/i.test(title.trim());
 

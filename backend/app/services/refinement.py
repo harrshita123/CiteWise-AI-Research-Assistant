@@ -56,7 +56,9 @@ LOOSE_MODES = {"simplify", "shorten", "expand"}
 VERIFY_STRENGTHS = {"balanced", "substantial", "extensive"}
 ALWAYS_VERIFY_MODES = {"expand", "custom"}
 
-PLACEHOLDER = re.compile(r"⟦(\d{1,3})⟧")
+PLACEHOLDER = re.compile(r"⟦CWKEEP[A-P]+⟧")
+PLACEHOLDER_ARTIFACT = re.compile(r"⟦|⟧|CWKEEP", re.I)
+_HEX_LETTERS = str.maketrans("0123456789abcdef", "ABCDEFGHIJKLMNOP")
 BATCH_CHARACTERS = 2200
 # Proofreading answers per sentence, so its batches are small enough that a compact reply never reaches the output limit.
 PROOFREAD_CHARACTERS = 700
@@ -64,6 +66,7 @@ MAX_SEGMENTS = 14
 MAX_SCOPE_CHARACTERS = 40_000
 
 REASONS = {
+    "literal": "Existing text that resembles a protected marker is kept exactly.",
     "equation": "Mathematical expressions are kept exactly.",
     "link": "Links and identifiers are kept exactly.",
     "doi": "DOIs identify the source and are kept exactly.",
@@ -75,6 +78,7 @@ REASONS = {
     "statistic": "Statistical results are reported exactly.",
     "number": "Numbers, units and percentages are research values and are never reworded.",
     "name": "Algorithm, model and dataset names are not replaced with synonyms.",
+    "method": "Named methods and study designs are kept exactly.",
     "term": "Technical terms keep their established meaning.",
 }
 
@@ -82,11 +86,12 @@ _CITATION = (r"\[\d+(?:\s*[,–-]\s*\d+)*\]"
              r"|\((?:[A-Z][A-Za-z'’-]+(?: et al\.?)?(?:,? (?:and|&) [A-Z][A-Za-z'’-]+)?,? (?:19|20)\d{2}[a-z]?(?:;\s*)?)+\)"
              r"|\b[A-Z][A-Za-z'’-]+ et al\.? \((?:19|20)\d{2}[a-z]?\)")
 _UNITS = (r"%|percent|per cent|°C|°F|°|K|mg|µg|μg|ng|g|kg|ml|mL|µL|L|nm|µm|μm|mm|cm|km|m|ms|µs|ns|s|min|h|hours?|days?|"
-          r"weeks?|months?|years?|Hz|kHz|MHz|GHz|mW|kW|MW|GW|W|mV|kV|V|mA|A|Pa|kPa|MPa|hPa|J|kJ|eV|keV|MeV|GeV|TeV|mol|mmol|"
+          r"minutes?|seconds?|weeks?|months?|years?|Hz|kHz|MHz|GHz|mW|kW|MW|GW|W|mV|kV|V|mA|A|Pa|kPa|MPa|hPa|J|kJ|eV|keV|MeV|GeV|TeV|mol|mmol|"
           r"µmol|mM|µM|μM|nM|ppm|ppb|dB|mmHg|kcal|bps|Mbps|Gbps|KB|MB|GB|TB|FLOPs|participants|patients|people|"
           r"respondents|samples|images|tokens|parameters|epochs|steps|cities|countries|neighbourhoods|neighborhoods|sites|"
           r"studies|trials|subjects|adults|children|households|cells|genes|documents|papers|articles|sentences|words")
 PATTERNS = (
+    ("literal", re.compile(r"⟦[^⟦⟧\n]*⟧|⟦|⟧|CWKEEP", re.I)),
     ("equation", re.compile(r"\$\$.+?\$\$|\$[^$\n]{1,200}\$|\\\(.+?\\\)|\\\[.+?\\\]|\\begin\{(\w+\*?)\}.*?\\end\{\1\}", re.S)),
     ("link", re.compile(r"https?://[^\s<>\"]+[^\s<>\".,;:)]")),
     ("doi", re.compile(r"\b(?:doi:\s*)?10\.\d{4,9}/[^\s,;)\]]+[^\s,;.)\]]", re.I)),
@@ -94,15 +99,16 @@ PATTERNS = (
     ("citation", re.compile(_CITATION)),
     ("figure_table", re.compile(r"\b(?:Fig(?:ure)?s?\.?|Tables?|Eq(?:uation)?s?\.?|Appendix|Supplementary (?:Table|Figure)s?)"
                                 r"\s*(?:\(\d+[a-z]?\)|[A-Z]?\d+[a-z]?)(?:\s*(?:–|-|and)\s*[A-Z]?\d+[a-z]?)?")),
-    ("study", re.compile(r"\b(?:Study|Experiment|Trial|Cohort|Phase|Wave)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b|\bNCT\d{8}\b")),
+    ("study", re.compile(r"\b(?:Study|Experiment|Trial|Cohort|Phase|Wave)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b|\bNCT\d{8}\b|\b[A-Z]{2,}(?:[-–][A-Z]{2,})+\b")),
     ("statistic", re.compile(r"(?<!\w)(?:[pPnNrRtFdβχ]²?|CI|OR|RR|HR|SD|SE|IQR|AUC|R²|R2)\s*(?:[=<>≤≥]|:)\s*[-−]?\d[\d.,]*"
                              r"(?:\s*[–-]\s*[-−]?\d[\d.,]*)?|\b\d{2}\s?% (?:CI|confidence interval)\b")),
     ("number", re.compile(rf"(?<![\w.⟦-])[-−±]?\d[\d,]*(?:\.\d+)?(?:\s?(?:{_UNITS})(?![A-Za-z]))?")),
+    ("method", re.compile(r"\b[A-Za-z]+(?:[-–][A-Za-z]+)*[-–](?:based|assisted|controlled|blind|matched)\b")),
     ("name", re.compile(r"\b(?:[A-Z]{2,}[A-Za-z]*(?:-?\d+[A-Za-z]*)*(?:-[a-z]+\b)?|[A-Z][a-z]+[A-Z][A-Za-z0-9]*(?:-\d+)?"
                         r"|[A-Za-z]+-\d+[A-Za-z]*|[a-z]+[A-Z][A-Za-z0-9]*|[a-z]+\d+[a-z]+)\b")),
 )
-_ORDER = ("equation", "link", "doi", "quotation", "citation", "frozen", "figure_table", "study", "statistic", "number",
-          "name", "term")
+_ORDER = ("equation", "link", "doi", "quotation", "citation", "literal", "frozen", "figure_table", "study", "statistic", "number",
+          "method", "name", "term")
 _NOT_NAMES = {"I", "II", "III", "IV", "AI"}
 
 _ABBREVIATION = re.compile(r"(?:\b(?:et al|e\.g|i\.e|cf|vs|approx|Fig|Figs|Eq|Eqs|No|Dr|Prof|Ref|Refs|Vol|pp|ca)|\b[A-Z])\.$")
@@ -220,14 +226,18 @@ def split_segments(text: str, spans: list[Span], offset: int = 0) -> list[Segmen
 
 
 def mask(segments: list[Segment], spans: list[Span], offset: int = 0) -> dict[str, str]:
-    """Replace protected spans with numbered placeholders; returns placeholder -> original text."""
+    """Assign a stable non-numeric marker to each occurrence, including repeated values."""
+    source = "".join(segment.text + segment.gap for segment in segments)
+    namespace = text_hash(source)[:6].translate(_HEX_LETTERS)
+    while f"cwkeep{namespace.lower()}" in source.casefold():
+        namespace += "A"
     table, number = {}, 0
     for segment in segments:
         parts, cursor = [], segment.start - offset
         for row in spans:
             if row.start >= segment.start - offset and row.end <= segment.end - offset:
                 number += 1
-                token = f"⟦{number}⟧"
+                token = f"⟦CWKEEP{namespace}{format(number, 'x').translate(_HEX_LETTERS)}⟧"
                 table[token] = row.text
                 parts += [segment.text[cursor - (segment.start - offset):row.start - (segment.start - offset)], token]
                 segment.tokens.append(token)
@@ -238,7 +248,11 @@ def mask(segments: list[Segment], spans: list[Span], offset: int = 0) -> dict[st
 
 
 def unmask(text: str, table: dict[str, str]) -> str:
-    return PLACEHOLDER.sub(lambda match: table.get(match.group(), match.group()), text)
+    # Validate on the masked input so literal marker-like source text can be
+    # restored exactly. A single substitution never interprets restored text.
+    if PLACEHOLDER_ARTIFACT.search(PLACEHOLDER.sub("", text)):
+        raise ValueError("Malformed protected-content marker")
+    return PLACEHOLDER.sub(lambda match: table[match.group()], text)
 
 
 def prepare(body: str, start: int, end: int, frozen=(), claims=()) -> tuple[list[Segment], dict[str, str], list[Span]]:
@@ -296,14 +310,16 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
 
     returned = PLACEHOLDER.findall(refined)
     for token in segment.tokens:
-        count = returned.count(token[1:-1])
-        if count != 1:
+        if returned.count(token) != 1:
             fail("protected_content_changed", token)
-    for number in returned:
-        token = f"⟦{number}⟧"
+    for token in dict.fromkeys(returned):
         if token not in segment.tokens:
             fail("protected_content_moved" if token in all_tokens else "protected_content_invented", token)
+    if set(returned) == set(segment.tokens) and len(returned) == len(segment.tokens) and returned != segment.tokens:
+        fail("protected_content_moved")
     plain = PLACEHOLDER.sub(" ", refined)
+    if PLACEHOLDER_ARTIFACT.search(plain):
+        fail("protected_content_invented")
     original_plain = PLACEHOLDER.sub(" ", segment.masked)
     if re.search(r"\d", plain) and not re.search(r"\d", original_plain):
         fail("new_number")
@@ -333,6 +349,8 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
     known = _content(segment.masked)
     refined_sentences = _sentences(refined)
     if len(refined_sentences) > len(_sentences(segment.masked)):
+        if segment.tokens:
+            fail("protected_content_moved")
         # An added sentence that reports a result in mostly new words is a new claim, not a clearer explanation.
         for sentence in refined_sentences:
             words = _content(sentence)
@@ -370,7 +388,7 @@ def semantic_failures(pairs: list[tuple[Segment, str]], mode: str, strength: str
 
 FAILURE_MESSAGES = {
     "protected_content_changed": "A protected item (citation, number, name, quotation or equation) was changed or dropped.",
-    "protected_content_moved": "A protected item was moved into a different sentence.",
+    "protected_content_moved": "Protected items changed order or were moved away from their original sentence.",
     "protected_content_invented": "The suggestion contained a protected-content marker that was never in the text.",
     "new_number": "The suggestion introduced a number that is not in the original.",
     "new_citation": "The suggestion added a citation, link or identifier that is not in the original.",

@@ -90,6 +90,48 @@ class ProtectedContentTests(unittest.TestCase):
         self.assertNotIn("2,000", segments[0].masked)
 
 
+    def test_reported_walking_trial_values_are_atomic_and_restore_exactly(self):
+        original = "PACE-UP reported 33 minutes of pedometer-based activity [1]. PACE-UP again reported 33 minutes [2]."
+        (first, second), table, _ = r.prepare(original, 0, len(original))
+        self.assertEqual(list(table.values()), ["PACE-UP", "33 minutes", "pedometer-based", "[1]",
+                                                 "PACE-UP", "33 minutes", "[2]"])
+        self.assertTrue(set(first.tokens).isdisjoint(second.tokens))
+        self.assertTrue(all(not any(char.isdigit() for char in token) for token in table))
+        self.assertEqual(r.check_segment(first, first.masked, "academic", "balanced", set(table)), [])
+        self.assertEqual(r.unmask(first.masked, table), first.text)
+        for index, corruption in ((0, "9–10"), (1, "3 minutes")):
+            token = first.tokens[index]
+            failures = r.check_segment(first, first.masked.replace(token, corruption), "academic", "balanced", set(table))
+            self.assertIn("protected_content_changed", {row["code"] for row in failures})
+            self.assertIn("new_number", {row["code"] for row in failures})
+
+    def test_marker_literals_and_nested_protected_spans_round_trip(self):
+        original = 'The label ⟦CWKEEPABC⟧ follows the quotation “33 minutes in PACE-UP” and $x = 3$.'
+        (segment,), table, _ = r.prepare(original, 0, len(original))
+        self.assertTrue(set(table).isdisjoint({"⟦CWKEEPABC⟧"}))
+        self.assertEqual(list(table.values()), ["⟦CWKEEPABC⟧", "“33 minutes in PACE-UP”", "$x = 3$"])
+        self.assertEqual(r.unmask(segment.masked, table), original)
+
+    def test_marker_changes_cannot_be_restored_as_a_valid_rewrite(self):
+        original = "Study A reported 33 minutes [1] while Study B reported 48 minutes [2]."
+        (segment,), table, _ = r.prepare(original, 0, len(original))
+        study, duration, *_ = segment.tokens
+        for changed in (
+            segment.masked.replace(duration, ""),
+            segment.masked.replace(duration, duration.lower()),
+            segment.masked.replace(duration, duration[1:-1]),
+            segment.masked + " " + duration,
+            segment.masked + " ⟦CWKEEPZZ⟧",
+            segment.masked + " ⟦CWKEEPABCD⟧",
+            segment.masked.replace(study, "~").replace(duration, study).replace("~", duration),
+            segment.masked.replace(" while ", ". While "),
+        ):
+            with self.subTest(changed=changed):
+                self.assertTrue(r.check_segment(segment, changed, "academic", "balanced", set(table)))
+        with self.assertRaises(ValueError):
+            r.unmask(segment.masked.replace(duration, duration.lower()), table)
+
+
 class SegmentCheckTests(unittest.TestCase):
     def setUp(self):
         self.segments, self.table, _ = r.prepare(BODY, 0, len(BODY), claims=project()["claims"])
@@ -131,7 +173,7 @@ class SegmentCheckTests(unittest.TestCase):
     def test_each_scientific_change_is_rejected_with_its_reason(self):
         first = self.first.masked
         cases = {
-            "protected_content_changed": first.replace("⟦1⟧", "about two thousand steps"),
+            "protected_content_changed": first.replace(self.first.tokens[0], "about two thousand steps"),
             "protected_content_invented": first + " ⟦99⟧",
             "new_number": first.replace("older adults", "45 older adults"),
             "new_citation": first.replace("older adults", "older adults [7]"),
@@ -152,7 +194,7 @@ class SegmentCheckTests(unittest.TestCase):
         self.assertTrue({"attribution_changed", "certainty_increased", "uncertainty_removed"} <= changed)
 
     def test_strength_limits_and_grammar_mode_limit_rewriting(self):
-        rewritten = "Older people who walked using step counters took ⟦1⟧ more each day ⟦2⟧."
+        rewritten = f"Older people who walked using step counters took {self.first.tokens[0]} more each day {self.first.tokens[1]}."
         self.assertIn("grammar_rewrote_text", self.codes(self.first, rewritten, mode="grammar"))
         self.assertIn("change_exceeds_strength", self.codes(self.first, rewritten, strength="minimal"))
         self.assertNotIn("change_exceeds_strength", self.codes(self.first, rewritten, strength="extensive"))
@@ -288,7 +330,7 @@ class RefineRunTests(unittest.TestCase):
         segment = next(row for row in data["segments"] if row["id"] == failure["segment"])
         self.assertIn("may not generalise", segment["before"])
         self.assertIn("do not generalise", segment["after"])
-        data = self.run_refine(polish_reply(change=lambda text: text.replace("⟦1⟧", "two thousand steps")), mode="academic")[0]["data"]
+        data = self.run_refine(polish_reply(change=lambda text: r.PLACEHOLDER.sub("two thousand steps", text, count=1)), mode="academic")[0]["data"]
         self.assertEqual(next(row for row in data["failures"] if row["code"] == "protected_content_changed")["detail"], "2,000 steps")
 
     def test_an_unsupported_rewrite_shows_its_source_evidence(self):
@@ -324,7 +366,7 @@ class RefineRunTests(unittest.TestCase):
         self.assertTrue(data["failures"][0]["message"])
 
     def test_changed_protected_content_is_rejected(self):
-        reply = polish_reply(change=lambda text: text.replace("⟦1⟧", "two thousand steps"))
+        reply = polish_reply(change=lambda text: r.PLACEHOLDER.sub("two thousand steps", text, count=1))
         data = self.run_refine(reply, mode="academic")[0]["data"]
         self.assertEqual(data["status"], "failed")
         self.assertIn("protected_content_changed", {row["code"] for row in data["failures"]})
@@ -362,7 +404,7 @@ class RefineRunTests(unittest.TestCase):
             return {"suggestions": [
                 {"segment_id": "s2", "original": "generalise", "replacement": "generalize", "category": "spelling",
                  "severity": "suggestion", "explanation": "American spelling."},
-                {"segment_id": "s1", "original": "⟦1⟧", "replacement": "2000", "category": "grammar", "severity": "error",
+                {"segment_id": "s1", "original": r.PLACEHOLDER.search(payload["segments"][0]["text"]).group(), "replacement": "2000", "category": "grammar", "severity": "error",
                  "explanation": "Touches protected content."}]}
         data = self.run_refine(AsyncMock(side_effect=reply), operation="proofread")[0]["data"]
         self.assertEqual(data["dropped_suggestions"], 1)
@@ -434,7 +476,8 @@ class RefineRunTests(unittest.TestCase):
     def test_summaries_keep_protected_values_and_reject_new_numbers(self):
         async def good(store, job, agents, role, payload):
             agents.usage = {"dispatch_count": 1}
-            return {"paragraph": "", "points": ["Pedometer walking added ⟦1⟧ ⟦2⟧.", "The small trial may not generalise."]}
+            count, citation = r.PLACEHOLDER.findall(payload["segments"][0]["text"])
+            return {"paragraph": "", "points": [f"Pedometer walking added {count} {citation}.", "The small trial may not generalise."]}
         data = self.run_refine(AsyncMock(side_effect=good), operation="summarize")[0]["data"]
         self.assertEqual(data["points"][0], "Pedometer walking added 2,000 steps [1].")
 
@@ -447,7 +490,8 @@ class RefineRunTests(unittest.TestCase):
 
         async def numbered(store, job, agents, role, payload):
             agents.usage = {"dispatch_count": 1}
-            return {"paragraph": "", "points": ["1. Pedometer walking added ⟦1⟧ ⟦2⟧.", "2) The small trial may not generalise."]}
+            count, citation = r.PLACEHOLDER.findall(payload["segments"][0]["text"])
+            return {"paragraph": "", "points": [f"1. Pedometer walking added {count} {citation}.", "2) The small trial may not generalise."]}
         data = self.run_refine(AsyncMock(side_effect=numbered), operation="summarize", attempt=1)[0]["data"]
         self.assertEqual(data["status"], "proposed", data.get("failures"))  # list markers are layout, not values
         self.assertEqual(data["points"][1], "The small trial may not generalise.")

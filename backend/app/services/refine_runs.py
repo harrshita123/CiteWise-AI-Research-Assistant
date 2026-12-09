@@ -13,7 +13,7 @@ from ..telemetry import event
 from .manuscript_engine import GENERATED, claim_passages
 from .manuscript_plan import DETERMINISTIC, section_role
 from .refinement import (WRITING_LIMITATIONS, compare_writing, mode_compliance,
-                         BATCH_CHARACTERS, PROOFREAD_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, STRENGTHS, batches, check_segment,
+                         BATCH_CHARACTERS, PROOFREAD_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, PLACEHOLDER_ARTIFACT, STRENGTHS, batches, check_segment,
                          describe, failure_message, local_suggestions, needs_verification, prepare, semantic_failures,
                          text_hash, unmask)
 from .writing_errors import WritingProviderError
@@ -122,7 +122,7 @@ async def refine_step(app, job, step, saved, agents, store):
         offset = target_start - (sentence.start if sentence else step["start"])
         for row in result["alternatives"]:
             text = row["text"].strip()
-            if (not text or text.casefold() in {"none", "n/a", target.casefold()} or PLACEHOLDER.search(text) or any(ch.isdigit() for ch in text)
+            if (not text or text.casefold() in {"none", "n/a", target.casefold()} or PLACEHOLDER_ARTIFACT.search(text) or any(ch.isdigit() for ch in text)
                     or not _same_form(target, text)):
                 continue
             preview = context[:offset] + _match_case(target, text) + context[offset + len(target):]
@@ -139,10 +139,13 @@ async def refine_step(app, job, step, saved, agents, store):
         # A list marker ("1.", "2)") is layout, not a value from the text.
         result["points"] = [_ENUMERATOR.sub("", row) for row in result["points"]]
         texts = [result["paragraph"], *result["points"]]
-        used = {token for text in texts for token in (f"⟦{number}⟧" for number in PLACEHOLDER.findall(text))}
         failures = []
-        if used - set(table):
-            failures.append({"code": "protected_content_invented", "detail": ", ".join(sorted(used - set(table)))})
+        for text in texts:
+            tokens = PLACEHOLDER.findall(text)
+            if set(tokens) - set(table) or PLACEHOLDER_ARTIFACT.search(PLACEHOLDER.sub("", text)):
+                failures.append({"code": "protected_content_invented"})
+            if len(tokens) != len(set(tokens)):
+                failures.append({"code": "protected_content_changed"})
         added = sorted({match for text in texts for match in re.findall(r"\d[\d.,]*", PLACEHOLDER.sub("", text))})
         if added:  # every number in the source text is a placeholder, so any digit left was written by the model
             failures.append({"code": "new_number", "detail": ", ".join(added[:6])})
@@ -161,7 +164,7 @@ async def refine_step(app, job, step, saved, agents, store):
             result = await call("proofread", {"segments": [{"id": row.id, "text": row.masked} for row in group]})
             for row in result["suggestions"]:
                 segment = by_id.get(row["segment_id"])
-                if (segment is None or PLACEHOLDER.search(row["original"] + row["replacement"])
+                if (segment is None or PLACEHOLDER_ARTIFACT.search(row["original"] + row["replacement"])
                         or row["original"] not in segment.text or row["original"] not in segment.masked
                         or row["original"] == row["replacement"]):
                     dropped += 1
@@ -202,8 +205,10 @@ async def refine_step(app, job, step, saved, agents, store):
         group_failures = []
         for row in result["segments"]:
             segment = next(item for item in group if item.id == row["id"])
-            refined[row["id"]] = row["text"]
-            group_failures += check_segment(segment, row["text"], refine["mode"], refine["strength"], all_tokens)
+            rejected = check_segment(segment, row["text"], refine["mode"], refine["strength"], all_tokens)
+            group_failures.extend(rejected)
+            if not any(failure["code"].startswith("protected_content_") for failure in rejected):
+                refined[row["id"]] = row["text"]
         if group_failures:
             agents.cache_write = None
             failures += group_failures
