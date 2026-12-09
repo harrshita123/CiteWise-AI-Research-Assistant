@@ -8,7 +8,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 
@@ -63,12 +63,37 @@ class Figure(BaseModel):
     assisted: bool = False
 
 
+class RefineRequest(BaseModel):
+    """Refine & Polish settings; the proposal they produce is applied only after the author approves it."""
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["rewrite", "proofread", "synonyms", "summarize"] = "rewrite"
+    scope: Literal["manuscript", "section", "paragraph", "sentence"] = "section"
+    mode: Literal["standard", "academic", "fluency", "formal", "simplify", "shorten", "expand", "grammar", "natural",
+                  "custom"] = "standard"
+    strength: Literal["minimal", "light", "balanced", "substantial", "extensive"] = "balanced"
+    frozen: list[str] = Field(default_factory=list, max_length=40)
+    instructions: str = Field(default="", max_length=600)
+    summary_style: Literal["paragraph", "key_points"] = "key_points"
+    start: int = Field(default=0, ge=0, le=200_000)
+    end: int = Field(default=0, ge=0, le=200_000)
+    target_start: int = Field(default=0, ge=0, le=200_000)
+    target_end: int = Field(default=0, ge=0, le=200_000)
+    # An explicit retry gets a new run; an identical request otherwise returns the earlier proposal without a call.
+    attempt: int = Field(default=0, ge=0, le=50)
+
+    @field_validator("frozen")
+    @classmethod
+    def _frozen(cls, value):
+        rows = [" ".join(str(item).split())[:80] for item in value]
+        return list(dict.fromkeys(row for row in rows if row))
+
+
 class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1, le=2_000_000_000)
     task: Literal["outline", "literature", "section", "refine", "verify", "figure", "manuscript", "review_manuscript", "matrix",
                   "verify_manuscript", "assist", "section_action", "originality_revision", "claim_correction",
-                  "originality_rewrite"]
+                  "originality_rewrite", "refine_text"]
     section_id: str | None = Field(default=None, max_length=128)
     # For claim_correction: the saved claim to correct from its own approved source (applied only after approval).
     claim_id: str | None = Field(default=None, max_length=128)
@@ -83,6 +108,7 @@ class StartRun(BaseModel):
     materials: Materials | None = None
     figure: Figure | None = None
     prepare_matrix: bool = False
+    refine: RefineRequest | None = None
     # A full manuscript ends with the deterministic originality check (and bounded revision when the policy requires it).
     originality_check: bool = True
     # A writing target, not a guarantee: the evidence decides the final length and nothing is padded.
@@ -318,6 +344,8 @@ async def review(project_id: UUID, run: str, body: RunReview, request: Request, 
     app, project = state(request), str(project_id)
     job = await lookup(app, user.id, project, run)
     await current(app, user.id, project, body.version)
+    if body.decision == "accepted" and job["request"]["task"] == "refine_text":
+        raise HTTPException(409, "Apply refined text through Refine & Polish, where it is checked again before saving.")
     if body.decision == "accepted":
         if body.version != job["project_version"]:
             raise HTTPException(409, "Research context changed. Prepare a new run.")

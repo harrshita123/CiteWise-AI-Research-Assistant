@@ -25,6 +25,7 @@ from .routers.evaluation import router as evaluation_router
 from .routers.discovery import router as discovery_router
 from .routers.studio import router as studio_router
 from .routers.orchestra import router as orchestra_router
+from .routers.refine import router as refine_router
 from .repositories.studio_projects import StudioProjectRepository
 from .repositories.orchestra_runs import OrchestraRunRepository
 from .repositories.orchestra_cache import OrchestraCache
@@ -354,6 +355,7 @@ app.include_router(discovery_router)
 app.include_router(formatting_router)
 app.include_router(studio_router)
 app.include_router(orchestra_router)
+app.include_router(refine_router)
 app.include_router(originality_router)
 app.include_router(research_router)
 app.include_router(evaluation_router)

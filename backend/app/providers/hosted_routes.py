@@ -29,6 +29,9 @@ QA_TASK_ROLES = ("numerical", "multi_paper", "external_evidence")
 STUDIO_ROLES = {
     "section": "manuscript_generation", "literature": "manuscript_generation",
     "refine": "manuscript_refinement", "revise": "manuscript_refinement",
+    # Refine & Polish editing of the author's manuscript text.
+    "polish": "manuscript_refinement", "proofread": "manuscript_refinement", "synonyms": "manuscript_refinement",
+    "summarize": "manuscript_refinement",
     "verify": "manuscript_verification", "manuscript_review": "manuscript_verification",
     # Planning and analysis dispatches (optional): outline, purpose check, literature matrix, assistant, figure plan.
     "outline": "manuscript_planning", "purpose_review": "manuscript_planning", "matrix": "manuscript_planning",
