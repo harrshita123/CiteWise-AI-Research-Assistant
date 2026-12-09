@@ -352,6 +352,22 @@ class OpenRouterAnswerTests(unittest.TestCase):
         self.assertEqual(results[0].url, "https://example.edu/study")
         self.assertEqual(post.call_args.kwargs["json"]["include_answer"], False)
 
+    def test_external_search_ranks_and_labels_scholarly_sources(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {"results": [
+            {"title": "Walking guidance for adults", "url": "https://fitness-tips.example.com/walking",
+             "content": "Walking guidance for adults: walk more every day."},
+            {"title": "Walking guidance for adults trial", "url": "https://journal.example.com/article/10.1234/abc.5",
+             "content": "Walking guidance for adults was evaluated in a trial."},
+            {"title": "Walking guidance", "url": "https://openaccess.example.ac.uk/1/walking.pdf",
+             "content": "Walking guidance for adults in primary care."},
+        ]}
+        with patch("app.providers.external_search.requests.post", return_value=response):
+            results = TavilyExternalSearch("test-key").search("walking guidance for adults")
+        self.assertEqual([row.source_type for row in results], ["scholarly", "scholarly", "web"])
+        self.assertEqual(results[-1].url, "https://fitness-tips.example.com/walking")
+        self.assertEqual(results[0].provenance()["source_type"], "scholarly")
+
     def test_external_search_discards_missing_metadata_and_keeps_stable_valid_ids(self):
         response = Mock(status_code=200)
         response.json.return_value = {"results": [

@@ -238,6 +238,7 @@ class ExternalSource(BaseModel):
     publisher: str | None = None
     author: str | None = None
     source_host: str | None = None
+    source_type: str | None = None
     verified_publication_date: str | None = None
 
 
@@ -307,7 +308,7 @@ def _external_source(item: ExternalEvidence) -> ExternalSource:
     return ExternalSource(id=item.id, title=item.title, url=item.url,
         published_date=item.published_date, verified_publication_date=item.verified_publication_date,
         source_host=urlparse(item.url).hostname, publisher=item.publisher, author=item.author,
-        excerpt=item.content[:3000])
+        excerpt=item.content[:3000], source_type=item.source_type)
 
 
 class EvidenceReview(BaseModel):
@@ -1032,6 +1033,17 @@ def _evidence_context(question: str, text: str) -> str:
     return " ".join(sentences[item] for item in sorted(selected)).strip() or text[:2400].strip()
 
 
+def _passage_locator(source: ChunkResponse) -> dict[str, str]:
+    """Where a passage sits in its PDF, so the model can attribute a finding to the right section or experiment.
+    Verification still checks quotes against the passage text only; a locator can never serve as a supporting quote."""
+    locator = {"page": str(source.page_number)} if source.page_number > 0 else {}
+    if source.section:
+        locator["section"] = source.section[:120]
+    if source.experiment:
+        locator["experiment"] = source.experiment[:60]
+    return locator
+
+
 def _log_evidence_handoff(request_id: str | None, stage: str,
                           ids: list[str], sources: dict[str, AnswerSource],
                           excerpts: dict[str, str] | None = None) -> None:
@@ -1377,6 +1389,23 @@ def _external_query(question: str, missing: str) -> str:
     return " ".join([gap, *context]).strip()[:500]
 
 
+_FOLLOW_UP_SCAFFOLD = re.compile(r"Previous question: (?P<previous>.*?)(?:\nPrevious verified PDF claim: .*?)*"
+                                 r"\nFollow-up question: (?P<follow_up>.*)\Z", re.S)
+_QUERY_STOPWORDS = {"what", "which", "where", "when", "why", "how", "does", "did", "the", "and", "for", "from", "with",
+                    "this", "that", "were", "was", "are", "asked", "about", "into", "their", "they", "paper", "study"}
+
+
+def _external_search_text(question: str) -> str:
+    """A web search query for a resolved follow-up: the follow-up itself plus the earlier question's key terms.
+    The internal "Previous question / Follow-up question" scaffold is for the model, not for a search engine."""
+    match = _FOLLOW_UP_SCAFFOLD.match(question.strip())
+    if not match:
+        return question
+    terms = [word for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9-]+", match["previous"])
+             if len(word) > 2 and word.casefold() not in _QUERY_STOPWORDS]
+    return f"{match['follow_up'].strip()} {' '.join(list(dict.fromkeys(terms))[:6])}".strip()
+
+
 def _fallback_query(question: str, missing: str, first: str) -> str | None:
     """One narrower retry, retaining entities and topic words from the question."""
     terms = re.findall(r"[A-Za-z0-9-]+", f"{question} {missing}")
@@ -1514,12 +1543,16 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
 
     def retrieve() -> list[ChunkResponse]:
         embedding = ingestion.embeddings.embed([question])[0]
+        # Reference lists are searched only when the question is about the works a paper cites.
+        cites = bool(re.search(r"\b(?:references?|bibliograph\w*|cit(?:e|es|ed|ing|ation\w*)|reading list)\b",
+                               question, re.I))
         broad = bool(re.search(r"\b(?:both|compar\w*|combined|together|overall|universally)\b", question, re.I))
         # Inspect alternatives for conflicting counts before using a single
         # passage, even if the caller requested only one result.
         limit = 25 if expand and count else payload.limit
         candidates = ingestion.vectors.search(user.id, payload.paper_id, embedding, limit,
-                                          question=question, candidate_limit=50 if broad else 25)
+                                          question=question, candidate_limit=50 if broad else 25,
+                                          exclude_references=not cites)
         initial = candidates[:payload.limit]
         if expand and count:
             matches = {}
@@ -1534,7 +1567,8 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
                 and provider.rerank_enabled and provider.available()
                 and not request.scope.get("citewise_evaluation")):
             candidates = ingestion.vectors.search(user.id, payload.paper_id, embedding, RERANK_CANDIDATES,
-                                                  question=question, candidate_limit=50 if broad else 25)
+                                                  question=question, candidate_limit=50 if broad else 25,
+                                                  exclude_references=not cites)
             if len(candidates) > payload.limit:
                 try:
                     order = provider.rerank(question, [item.text for item in candidates], payload.limit)
@@ -1571,7 +1605,8 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
         selected = {(item.chunk_index, item.content_hash): item for item in initial}
         for focused_question, vector in zip(focused, vectors):
             candidates = ingestion.vectors.search(user.id, payload.paper_id, vector, 4,
-                                                  question=focused_question, candidate_limit=50)
+                                                  question=focused_question, candidate_limit=50,
+                                                  exclude_references=not cites)
             logging.getLogger(__name__).info("research_coverage stage=focused candidate_ids=%s",
                 [f"c{item.chunk_index}-{item.content_hash[:12]}" for item in candidates])
             for candidate in candidates:
@@ -1741,7 +1776,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             state, checks = answer_report(status=result.status, answer=result.answer, claims=result.claims,
                 sources=result.sources, external=result.external_sources, question=question_for_retrieval,
                 unavailable=retryable_draft or bool(search_trace.external_search_errors))
-            citation_check.update(answer_state=state, unsupported_claims=search_trace.verification_failures)
+            citation_check.update(answer_state=state, unsupported_claims=search_trace.verification_failures,
+                                  claim_count=len(result.claims), pdf_citations=len(result.sources),
+                                  external_citations=len(result.external_sources))
             if state != "VERIFIED":
                 citation_check["outcome"] = "inconclusive"
         result.answer_state = state
@@ -1800,9 +1837,13 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
               pdf_citations=len(result.sources), external_citations=len(result.external_sources))
         return result
 
-    with stage("question_context"):
+    with stage("question_context") as context:
         question_for_retrieval = _question_with_context(payload.question, conversation,
                                                        payload.reply_to_message_id)
+        context.update(conversation_present=conversation is not None,
+                       explicit_parent=bool(payload.reply_to_message_id),
+                       previous_messages=len((conversation or {}).get("messages") or []),
+                       context_applied=question_for_retrieval != payload.question)
     if demo_mode:
         response.headers["X-CiteWise-Demo"] = "true"
         if not payload.question.strip():
@@ -1966,7 +2007,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             provenance["authors"] = ", ".join(str(author)[:120] for author in authors[:12])
         if year := identity.get("year"):
             provenance["year"] = str(year)
-    evidence = [Evidence(id=source.id, text=_evidence_context(question_for_retrieval, source.text), provenance=provenance)
+    evidence = [Evidence(id=source.id, text=_evidence_context(question_for_retrieval, source.text),
+                         provenance={**provenance, **_passage_locator(source)})
                 for source in sources.values()]
     _log_evidence_handoff(payload.request_id, "retrieved", list(sources), sources)
     _log_evidence_handoff(payload.request_id, "assessment_input", [item.id for item in evidence],
@@ -1983,6 +2025,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         assessment = EvidenceReview(level="none", chunk_ids=[])
         event("evidence_assessment", outcome="skipped", reason="no_passages")
     assess = getattr(provider, "assess", None)
+    unverified_pdf_assessment = False
     if assess and assessment is None:
         cache_key = None
         if isinstance(provider, OpenRouterAnswerProvider):
@@ -2043,6 +2086,15 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 _assessment_cache.move_to_end(cache_key)
                 if len(_assessment_cache) > _assessment_cache_limit:
                     _assessment_cache.popitem(last=False)
+        external_search = getattr(request.app.state, "external_search", None)
+        if assessment is None and payload.allow_external and external_search is not None and external_search.available():
+            # No PDF passage is treated as established, but the user authorized external research: continue there as
+            # a no-PDF-evidence case, with the PDF section stating that nothing from it was verified.
+            logging.getLogger(__name__).info("research_assessment_rejected request_id=%s route=external",
+                                             payload.request_id or "none")
+            unverified_pdf_assessment = True
+            assessment = EvidenceReview(level="none", chunk_ids=[], missing_information=(
+                "The retrieved PDF passages could not be verified as answering this question."))
         if assessment is None:
             logging.getLogger(__name__).info("research_assessment_rejected request_id=%s",
                                              payload.request_id or "none")
@@ -2095,8 +2147,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                            f"Missing: {assessment.missing_information}" if assessment.level == "partial"
                            else "The retrieved PDF passages do not establish an answer. External search is not configured.")
             return await save_result(no_web_answer(explanation))
-        query = (_external_query(question_for_retrieval, assessment.missing_information)
-                 if assessment.level == "partial" else question_for_retrieval)
+        search_text = _external_search_text(question_for_retrieval)
+        query = (_external_query(search_text, assessment.missing_information)
+                 if assessment.level == "partial" else search_text)
         if _shared_ollama(provider):
             # Send only the typed question to external search, not retrieved PDF text or prior claims.
             query = payload.question.strip()
@@ -2204,6 +2257,12 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     answer=("The selected PDF passages contain related evidence, but the external "
                             "answer could not be verified against its sources. No external claim is presented."),
                     sources=pdf_sources, assessment=assessment)
+            if not (external_text or "").strip() and not external_ids:
+                # The model found no answer in the external excerpts: say so, not that linking failed.
+                return AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
+                    answer=("The PDF does not answer this question, and the external sources found did not establish "
+                            "an answer either. No external claim is presented."),
+                    sources=pdf_sources, assessment=assessment)
             return AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
                 answer="The external answer could not be linked to its sources.",
                 sources=pdf_sources, assessment=assessment)
@@ -2224,7 +2283,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     provider, question_for_retrieval, pdf_text if assessment.level == "partial" else "",
                     external_text, pdf_ids, external_ids, sources, external_by_id,
                     request_id=payload.request_id, raise_unavailable=True,
-                    quality=quality, pdf_provenance={key: provenance for key in pdf_ids})
+                    quality=quality, pdf_provenance={key: {**provenance, **(_passage_locator(sources[key]) if key in sources else {})} for key in pdf_ids})
                 verification["claim_count"] = len(claim_reviews)
         except Exception as exc:
             if _ollama_pilot(provider) or _shared_ollama(provider):
@@ -2256,16 +2315,25 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
              for subject, dimension, status, ids in external_parts])
         cited_external = [_external_source(item) for item in external if item.id in used_ids]
         cited_pdf = [item for item in sources.values() if item.id in used_ids]
-        pdf_section = (checked_pdf if assessment.level == "partial" else PDF_UNVERIFIED_SECTION if prior_pdf else
+        pdf_section = (checked_pdf if assessment.level == "partial" else
+                       PDF_ASSESSMENT_UNVERIFIED if prior_pdf and prior_pdf[0] == PDF_ASSESSMENT_UNVERIFIED else
+                       PDF_UNVERIFIED_SECTION if prior_pdf else
                        "This information was not found in the retrieved passages of your uploaded paper.")
         answer = (f"Evidence from your PDF\n{pdf_section}\n\n"
                   f"Additional information from external sources\n{checked_external}")
         reviewed_status = _reviewed_status(claim_reviews, assessment.level == "partial", external=True)
+        if prior_pdf and reviewed_status == "not_mentioned":
+            # The PDF passages exist but did not verify; "not mentioned" would tell the reader they are absent.
+            reviewed_status = "partially_supported"
         return await save_result(AskResponse(paper_id=payload.paper_id,
             status=reviewed_status,
             answer=answer, sources=cited_pdf, external_sources=cited_external,
             assessment=assessment, claims=claim_reviews))
 
+    if unverified_pdf_assessment:
+        event("external_research_fallback", outcome="started", reason="pdf_assessment_unverified")
+        with stage("external_research_fallback", announce=True):
+            return await fallback_to_external(assessment, (PDF_ASSESSMENT_UNVERIFIED, []))
     pdf_comparison = len(requested_coverage(question_for_retrieval,
                          [source.text for source in sources.values()])[0]) >= 2
     quote_coverage_gap = bool(assessment and assessment.missing_information.startswith(
@@ -2333,7 +2401,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 provider, question_for_retrieval, answer.strip(), "", cited, [],
                 sources if local_assessment else {item: sources[item] for item in cited},
                 {}, request_id=payload.request_id, raise_unavailable=True, quality=quality,
-                pdf_provenance={key: provenance for key in cited})
+                pdf_provenance={key: {**provenance, **(_passage_locator(sources[key]) if key in sources else {})} for key in cited})
             verification["claim_count"] = len(claim_reviews)
     except AnswerRateLimitError as exc:
         if _ollama_pilot(provider) or _shared_ollama(provider):
@@ -2430,6 +2498,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
 
 
 # Shown as the PDF section when every statement drafted from the PDF failed claim verification.
+PDF_ASSESSMENT_UNVERIFIED = ("The passages retrieved from your PDF could not be verified as answering this question, "
+                             "so nothing from them is shown.")
 PDF_UNVERIFIED_SECTION = ("The passages retrieved from your PDF did not verify an answer: the statements drafted from "
                           "them were not supported by the cited text, so none is shown.")
 
@@ -2517,6 +2587,19 @@ async def _compare_passages(request, user, paper, paper_id, question, parts):
             chosen.append((chunk, focus))
             seen.add(chunk.chunk_index)
     return chosen
+
+
+def _short_study_title(title: str, limit: int = 60) -> str:
+    """A whole-word study label for a paper without author metadata: the main title before a subtitle when that
+    is distinctive, otherwise the title cut at a word boundary. A label cut mid-word was copied into answers."""
+    title = " ".join(title.split())
+    main = re.split(r"\s*[:\u2013\u2014]\s+|\s+-\s+", title, maxsplit=1)[0].strip()
+    if 2 <= len(main.split()) and len(main) <= limit:
+        return main
+    if len(title) <= limit:
+        return title
+    cut = title[:limit + 1].rsplit(" ", 1)[0].rstrip(" ,;:-\u2013\u2014")
+    return f"{cut}\u2026"
 
 
 def _study_compare_parts(question: str, names: list[str | None], index: int) -> tuple[str, list[str]]:
@@ -2623,12 +2706,16 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
     rows = []
     author_lists = [(paper.get("publication_identity") or {}).get("authors") or [] for paper in papers]
     names = [authors[0].split()[-1] if authors and authors[0].strip() else None for authors in author_lists]
+    titles = [(paper.get("publication_identity") or {}).get("title") or paper.get("filename") or "" for paper in papers]
+    # A paper without author metadata is identified by its whole-word title label in statements and attribution.
+    names = [name or (_short_study_title(title).rstrip("\u2026") if len(_short_study_title(title).split()) >= 2 else None)
+             for name, title in zip(names, titles)]
     for index, paper in enumerate(papers):
         identity = paper.get("publication_identity") or {}
         name = identity.get("title") or paper.get("filename") or "Untitled paper"
         authors = author_lists[index]
         surname = names[index]
-        label = (f"{surname} et al." if surname and len(authors) > 1 else surname or name[:60])
+        label = (f"{surname} et al." if surname and len(authors) > 1 else surname or _short_study_title(name))
         label += f" ({identity['year']})" if identity.get("year") else ""
         focus, parts = _study_compare_parts(question, names, index)
         chunks = await _compare_passages(request, user, paper, paper_ids[index], focus, parts)
@@ -2647,7 +2734,8 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                                papers=[ComparedPaper(**row, addressed=False) for row in rows])
     # The study label helps the model attribute statements; verification uses only the passage text, so a label can
     # never serve as a supporting quote.
-    evidence = [Evidence(item.id, f"(Study: {labels[item.id]}) {item.text}", {"origin": "pdf"}) for item in compact.values()]
+    evidence = [Evidence(item.id, f"(Study: {labels[item.id]}) {item.text}", {"origin": "pdf", **_passage_locator(item)})
+                for item in compact.values()]
     calls = 0
     # Same per-question context as /ask: owner-scoped usage (papers and their indexed versions), a dispatch cap
     # for this question and the call trace. Hosted providers refuse a call without this scope.
@@ -2668,7 +2756,7 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                 _, _, claims = await _verified_sections(provider, question, drafted, "",
                                                         list(generated.evidence_ids or []), [], compact, {},
                                                         payload.request_id, raise_unavailable=True,
-                                                        pdf_provenance={key: {"study": label}
+                                                        pdf_provenance={key: {"study": label, **_passage_locator(sources[key])}
                                                                         for key, label in labels.items()})
                 calls += 1
     except AnswerRateLimitError as exc:

@@ -22,6 +22,8 @@ export type ConversationState = {
   refreshConversations: () => Promise<void>;
 };
 
+export const FOCUS_MODE_EVENT = "citewise:focus-mode";
+
 export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser; demoMode: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,6 +65,12 @@ export default function WorkspaceLayout({ user, demoMode }: { user: SignedInUser
   };
 
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    // A writing workspace can ask for more room: collapse (or restore) the navigation without changing it on phones.
+    const focus = (event: Event) => setSidebarCollapsed(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener(FOCUS_MODE_EVENT, focus);
+    return () => window.removeEventListener(FOCUS_MODE_EVENT, focus);
+  }, []);
   useEffect(() => {
     // The server keeps generating while signed out; after signing in again the same page and project reopen.
     const expired = () => navigate(loginReturning(window.location), { replace: true });

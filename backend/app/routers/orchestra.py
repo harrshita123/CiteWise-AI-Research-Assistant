@@ -8,7 +8,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response
 
@@ -17,9 +17,9 @@ from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.manuscript_plan import VERIFIED_IDENTITIES
 from ..services.compile_queue import CompileQueueFull, compile_queue
-from ..services.claim_correction import (InvalidStatement, StaleProposal, apply_correction, confirm_issue, correct_claim,
+from ..services.claim_correction import (InvalidStatement, StaleProposal, apply_correction, confirm_issue, correct_claim, current_hash,
                                          manual_correction, open_issues, record_check_failure, record_rejection, scientific_gate)
-from ..services.manuscript_engine import claim_passages
+from ..services.manuscript_engine import claim_passages, snapshot_section
 from ..services.orchestra_materials import version as index_version
 from ..services.originality_service import owned_project_papers
 from ..services.revision_evidence import review_passages, source_passages
@@ -63,11 +63,37 @@ class Figure(BaseModel):
     assisted: bool = False
 
 
+class RefineRequest(BaseModel):
+    """Refine & Polish settings; the proposal they produce is applied only after the author approves it."""
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["rewrite", "proofread", "synonyms", "summarize"] = "rewrite"
+    scope: Literal["manuscript", "section", "paragraph", "sentence"] = "section"
+    mode: Literal["standard", "academic", "fluency", "formal", "simplify", "shorten", "expand", "grammar", "natural",
+                  "custom"] = "standard"
+    strength: Literal["minimal", "light", "balanced", "substantial", "extensive"] = "balanced"
+    frozen: list[str] = Field(default_factory=list, max_length=40)
+    instructions: str = Field(default="", max_length=600)
+    summary_style: Literal["paragraph", "key_points"] = "key_points"
+    start: int = Field(default=0, ge=0, le=200_000)
+    end: int = Field(default=0, ge=0, le=200_000)
+    target_start: int = Field(default=0, ge=0, le=200_000)
+    target_end: int = Field(default=0, ge=0, le=200_000)
+    # An explicit retry gets a new run; an identical request otherwise returns the earlier proposal without a call.
+    attempt: int = Field(default=0, ge=0, le=50)
+
+    @field_validator("frozen")
+    @classmethod
+    def _frozen(cls, value):
+        rows = [" ".join(str(item).split())[:80] for item in value]
+        return list(dict.fromkeys(row for row in rows if row))
+
+
 class StartRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1, le=2_000_000_000)
     task: Literal["outline", "literature", "section", "refine", "verify", "figure", "manuscript", "review_manuscript", "matrix",
-                  "verify_manuscript", "assist", "section_action", "originality_revision", "claim_correction"]
+                  "verify_manuscript", "assist", "section_action", "originality_revision", "claim_correction",
+                  "originality_rewrite", "refine_text"]
     section_id: str | None = Field(default=None, max_length=128)
     # For claim_correction: the saved claim to correct from its own approved source (applied only after approval).
     claim_id: str | None = Field(default=None, max_length=128)
@@ -82,6 +108,7 @@ class StartRun(BaseModel):
     materials: Materials | None = None
     figure: Figure | None = None
     prepare_matrix: bool = False
+    refine: RefineRequest | None = None
     # A full manuscript ends with the deterministic originality check (and bounded revision when the policy requires it).
     originality_check: bool = True
     # A writing target, not a guarantee: the evidence decides the final length and nothing is padded.
@@ -207,6 +234,7 @@ async def capabilities(request: Request, user: UserResponse = Depends(get_curren
             "model_provider": "DeepSeek" if drafting else getattr(transport, "name", None),
             "model": drafting.model if drafting else getattr(transport, "model", None),
             "hosted_roles": sorted(hosted[1]) if hosted else [],
+            "refine_model": getattr(getattr(app, "refine_transport", None) or transport, "model", None),
             "pdf_export": compiler_available(get_settings().orchestra_latex_image, get_settings().orchestra_latex_socket)}
 
 
@@ -223,6 +251,8 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
     check_origin(request)
     if body.task == "claim_correction" and not get_settings().orchestra_ai_claim_correction_enabled:
         raise HTTPException(409, "Model-written correction proposals are experimental and disabled. Correct the claim manually.")
+    if body.task == "originality_rewrite" and not get_settings().orchestra_originality_rewrite_proposals_enabled:
+        raise HTTPException(409, "Suggested rewrites are turned off. Edit the passage in the section editor.")
     app, project = state(request), str(project_id)
     record = await current(app, user.id, project, body.version)
     if not record["project"].get("topic", "").strip():
@@ -267,7 +297,7 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
             raise HTTPException(409, "Improve writing already found no safe improvement for this text. Edit the section "
                                      "or use Regenerate instead.")
     if body.task in {"literature", "manuscript", "verify", "verify_manuscript", "assist", "section_action",
-                     "claim_correction"} and not papers:
+                     "claim_correction", "originality_rewrite"} and not papers:
         raise HTTPException(422, "Approve at least one indexed source first.")
     capacities = [route.max_input_tokens + route.max_output_tokens for route in (hosted[1].values() if hosted else [])]
     capacities += [transport.request_capacity] if transport is not None and hasattr(transport, "request_capacity") else []
@@ -315,6 +345,8 @@ async def review(project_id: UUID, run: str, body: RunReview, request: Request, 
     app, project = state(request), str(project_id)
     job = await lookup(app, user.id, project, run)
     await current(app, user.id, project, body.version)
+    if body.decision == "accepted" and job["request"]["task"] == "refine_text":
+        raise HTTPException(409, "Apply refined text through Refine & Polish, where it is checked again before saving.")
     if body.decision == "accepted":
         if body.version != job["project_version"]:
             raise HTTPException(409, "Research context changed. Prepare a new run.")
@@ -322,6 +354,7 @@ async def review(project_id: UUID, run: str, body: RunReview, request: Request, 
         if not source_versions_match(job["source_versions"], papers):
             raise HTTPException(409, "Indexed evidence changed. Prepare a new run.")
     correction = await review_correction(app, user.id, project, run, job, body)
+    correction = correction or await review_rewrite(app, user.id, project, run, job, body)
     partial = job["status"] in {"failed", "cancelled"} and job["request"]["task"] == "manuscript" and any(
         row["role"] == "verify" and row["data"].get("claims") and
         all(claim["status"] == "Supported" and claim.get("support") for claim in row["data"]["claims"])
@@ -373,6 +406,42 @@ async def review_correction(app, owner, project_id, run, job, body):
     event("CLAIM_CORRECTION_APPLIED", project_id=project_id, run_id=run, evidence_recheck=entry["evidenceRecheck"]["status"])
     return {"status": "applied", "version": version, "evidence_recheck": entry["evidenceRecheck"],
             "scientific": scientific_gate(updated), "originality": originality}
+
+
+async def review_rewrite(app, owner, project_id, run, job, body):
+    """Apply an approved section rewrite, or record its rejection. A stale proposal is never applied."""
+    result = next((row["data"] for row in job["artifacts"] if row["role"] == "originality_rewrite"), None)
+    if job["request"]["task"] != "originality_rewrite" or job["status"] != "awaiting_review" or not result:
+        return None
+    proposal = result.get("proposal") if result.get("accepted") else None
+    if not proposal:
+        if body.decision == "accepted":
+            raise HTTPException(409, "There is no checked replacement to apply.")
+        return {"status": "closed"}
+    record = await current(app, owner, project_id, body.version)
+    updated = deepcopy(record["project"])
+    if body.decision == "rejected":
+        event("ORIGINALITY_REWRITE_REJECTED", project_id=project_id, run_id=run, section_id=proposal["section_id"])
+        return {"status": "rejected"}
+    section = next((row for row in updated.get("sections", []) if row.get("id") == proposal["section_id"]), None)
+    claims = {row["id"]: row for row in updated.get("claims", [])}
+    if (not section or section.get("body") != proposal["section_before"]
+            or any(claim_id not in claims or current_hash(claims[claim_id]) != digest
+                   for claim_id, digest in proposal["replaced_claims"].items())):
+        event("ORIGINALITY_REWRITE_STALE", project_id=project_id, run_id=run, section_id=proposal["section_id"])
+        raise HTTPException(409, "The section changed after this rewrite was proposed. Request a new rewrite.")
+    snapshot_section(updated, section["id"], run)  # the previous version stays restorable
+    section["body"] = proposal["section_after"]
+    updated["claims"] = [row for row in updated["claims"] if row["id"] not in proposal["replaced_claims"]] + proposal["claims"]
+    version = await save_checked(app, owner, project_id, record, updated)
+    originality = None
+    if getattr(app, "originality_reports", None):
+        report = await originality_check(app, owner, project_id, {"project": updated, "version": version},
+                                         trigger="rewrite_applied", run_id=run)
+        originality = {"status": report["status"], "adjusted_similarity": report["metrics"].get("adjusted_similarity"),
+                       "open_issues": report["summary"]["open_issues"]}
+    event("ORIGINALITY_REWRITE_APPLIED", project_id=project_id, run_id=run, section_id=section["id"])
+    return {"status": "applied", "version": version, "originality": originality}
 
 
 @router.post("/{project_id}/scientific-issues/{issue_id}")
@@ -576,12 +645,13 @@ async def export(project_id: UUID, body: ExportRequest, request: Request, user: 
                   if row["id"] in project["approved"]][:100]
     metadata = await owned_papers(app.paper_repository, user.id, references)
     figures = []
+    wide = set((project.get("publication") or {}).get("full_width_figures") or [])
     for run in dict.fromkeys(body.figures):
         job = await lookup(app, user.id, project_id, run)
         item = next((row["data"] for row in job["artifacts"] if row["role"] == "figure"), None)
         if job.get("decision") != "accepted" or not item:
             raise HTTPException(409, "Review each figure before including it.")
-        figures.append((item, base64.b64decode(item["image_png"])))
+        figures.append(({**item, "span": "full" if run in wide else "column"}, base64.b64decode(item["image_png"])))
     formatted = PUBLICATION_PROFILES[body.venue]["renderer"] in {"ieee", "lncs"}
     if formatted and body.format == "docx":
         # A Word file is only called IEEE or LNCS formatted when it comes from a validated Word template; none is bundled.

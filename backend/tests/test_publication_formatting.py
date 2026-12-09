@@ -533,6 +533,16 @@ class RealCompilationTests(unittest.TestCase):
         measured, issues = pdf_checks(pdf, PROFILES["ieee_conference"])
         self.assertEqual((measured["page_count"], measured["columns_detected"], issues), (1, 2, []))
 
+    def test_very_short_ieee_body_may_occupy_just_the_left_column(self):
+        body = "Record the instrument settings and calibration date. " * 4
+        sections = [{"id": role, "title": role.title(), "body": body}
+                    for role in ("abstract", "introduction", "methods", "discussion")]
+        pdf, _ = self.compile("ieee_conference", {**PROJECT, "title": "Audio test", "sections": sections,
+                                                   "claims": [], "approved": []})
+        measured, issues = pdf_checks(pdf, PROFILES["ieee_conference"])
+        self.assertEqual(measured["page_count"], 1)
+        self.assertEqual(issues, [])
+
     def test_ieee_figures_equations_long_headings_and_multiple_pages(self):
         import pymupdf
         pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 400, 240), 0)

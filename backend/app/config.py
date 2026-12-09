@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     orchestra_automatic_originality_revision_enabled: bool = False
     # Experimental model-written correction proposals for flagged claims; manual author corrections never need this.
     orchestra_ai_claim_correction_enabled: bool = False
+    # Author-requested, evidence-grounded rewrites of one flagged passage. Each is only a proposal: it is checked
+    # (citations, claim verification, preservation, originality recheck) and changes nothing until the author approves.
+    orchestra_originality_rewrite_proposals_enabled: bool = False
     orchestra_latex_image: str = ""
     orchestra_latex_socket: str = ""
     # Optional parent folder for sandbox build directories. It must be shared with the container runtime
@@ -48,10 +51,18 @@ class Settings(BaseSettings):
     ollama_shared_minute_requests: int = Field(default=0, ge=0, le=60)
     ollama_pilot_admin_only: bool = False
     ollama_owner_minute_requests: int = Field(default=0, ge=0, le=59)
+    # Fair scheduling between research answers and manuscript jobs on the shared local model. Off by default:
+    # the single slot, queue and start limits are unchanged; only waiting order and wait limits differ when on.
+    ollama_fair_scheduling_enabled: bool = False
+    ollama_interactive_wait_seconds: int = Field(default=90, ge=1, le=300)
+    ollama_background_wait_seconds: int = Field(default=60, ge=1, le=120)
     studio_ollama_context_tokens: int = Field(default=8192, ge=4096, le=8192)
     studio_ollama_output_tokens: int = Field(default=1100, ge=256, le=1800)
     studio_ollama_timeout_seconds: int = Field(default=150, ge=10, le=200)
     studio_ollama_think: bool = False
+    # Refine & Polish may use its own installed local model (an instruction model suits editing better than a
+    # reasoning model). Empty: refinement uses studio_ollama_model. Manuscript writing and Research Q&A are unaffected.
+    studio_refine_ollama_model: str = Field(default="", max_length=80)
     studio_gemini_enabled: bool = False
     studio_gemini_api_key: SecretStr | None = None
     studio_gemini_project: str = ""
@@ -84,7 +95,8 @@ class Settings(BaseSettings):
     max_pdf_size_mb: int = Field(default=25, ge=1, le=25)
     max_pdf_pages: int = Field(default=300, ge=1, le=1000)
     max_pdf_characters: int = Field(default=2_000_000, ge=1000)
-    embedding_batch_size: int = Field(default=32, ge=1, le=64)
+    # Small batches keep the embedding peak low on a 2 GB server (measured: 8 is also faster than 32 on CPU).
+    embedding_batch_size: int = Field(default=8, ge=1, le=64)
     openrouter_api_key: SecretStr | None = None
     openrouter_generation_model: str = GENERATION_MODEL
     openrouter_external_generation_model: str = ""
@@ -126,6 +138,11 @@ class Settings(BaseSettings):
             raise ValueError("The Ollama pilot requires a shared request limit.")
         if self.ollama_owner_minute_requests and self.ollama_owner_minute_requests >= self.ollama_shared_minute_requests:
             raise ValueError("The per-account limit must be below the shared request limit.")
+        if (self.ollama_fair_scheduling_enabled
+                and self.ollama_background_wait_seconds + self.studio_ollama_timeout_seconds > 230):
+            # A queued manuscript call must start and finish inside its run's four-minute lease, or another worker
+            # could claim the same run while the call is still pending.
+            raise ValueError("The background wait plus the Studio call timeout must stay within the run lease.")
         if self.studio_ollama_enabled and (self.citewise_demo_mode or self.studio_gemini_enabled or self.studio_groq_enabled):
             raise ValueError("Local Ollama requires regular Studio with Gemini and Groq disabled.")
         if self.studio_groq_enabled and (self.citewise_demo_mode or self.studio_gemini_enabled or not all((

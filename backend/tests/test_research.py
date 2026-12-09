@@ -2005,19 +2005,22 @@ class ResearchTests(unittest.TestCase):
         conversation = self.client.get(f"/api/v1/research/conversations/{partial.json()['conversation_id']}")
         self.assertEqual(conversation.json()["messages"][0]["external_sources"][0]["id"], "ext1")
 
+        # An assessment that fails validation establishes nothing from the PDF, but web research is enabled, so
+        # the question continues to external search with the PDF section saying nothing from it was verified.
         provider.assessment = EvidenceAssessment("partial", ["unknown"], "Beta details")
         count = len(search.queries)
-        invalid = self.client.post("/api/v1/research/ask", json=payload)
-        self.assertEqual(invalid.status_code, 200)
-        self.assertEqual(invalid.json()["status"], "insufficient_evidence")
-        self.assertEqual(len(search.queries), count)
-
-        provider.assessment = EvidenceAssessment("partial", ["c0-hash-a"], "Beta details",
-            [EvidenceQuote("c0-hash-a", "Invented result")])
-        invalid_quote = self.client.post("/api/v1/research/ask", json=payload)
-        self.assertEqual(invalid_quote.status_code, 200)
-        self.assertEqual(invalid_quote.json()["status"], "insufficient_evidence")
-        self.assertEqual(len(search.queries), count)
+        for proposed in (EvidenceAssessment("partial", ["unknown"], "Beta details"),
+                         EvidenceAssessment("partial", ["c0-hash-a"], "Beta details",
+                                            [EvidenceQuote("c0-hash-a", "Invented result")])):
+            provider.assessment = proposed
+            invalid = self.client.post("/api/v1/research/ask", json=payload)
+            self.assertEqual(invalid.status_code, 200)
+            self.assertEqual(invalid.json()["status"], "partially_supported")
+            self.assertEqual(invalid.json()["sources"], [])
+            self.assertEqual(invalid.json()["external_sources"][0]["id"], "ext1")
+            self.assertIn("could not be verified as answering", invalid.json()["answer"])
+            self.assertNotIn("Invented result", invalid.json()["answer"])
+        self.assertEqual(len(search.queries), count + 2)
 
         provider.assessment = EvidenceAssessment("none", [])
         none = self.client.post("/api/v1/research/ask", json={"paper_id": "paper-1", "question": "India biometric law"})
@@ -2026,7 +2029,7 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(none.json()["sources"], [])
         self.assertEqual(none.json()["external_sources"], [])
         self.assertEqual(none.json()["status"], "insufficient_evidence")
-        self.assertEqual(provider.external_calls, 3)
+        self.assertEqual(provider.external_calls, 5)
         self.assertIn("external sources", none.json()["answer"])
         self.assertEqual(none.json()["search_trace"]["tavily_calls"], 1)
 
@@ -2034,7 +2037,7 @@ class ResearchTests(unittest.TestCase):
             "question": "What was the p-value of the study?"})
         self.assertEqual(specific.status_code, 200)
         self.assertIn("do not establish the requested statistic", specific.json()["answer"])
-        self.assertEqual(len(search.queries), count + 1)
+        self.assertEqual(len(search.queries), count + 3)
 
     def test_tavily_trace_distinguishes_fresh_request_from_cache_hit(self):
         self.client.app.state.answer_provider = AssessedAnswers(EvidenceAssessment("none", []))
@@ -2424,7 +2427,7 @@ class ResearchTests(unittest.TestCase):
         self.assertNotIn("Private question", "\n".join(logs.output))
         self.assertNotIn("Private invented quotation", "\n".join(logs.output))
 
-    def test_missing_assessment_quote_returns_safe_abstention_without_external_search(self):
+    def test_missing_assessment_quote_returns_safe_abstention_when_external_research_is_off(self):
         provider = AssessedAnswers(EvidenceAssessment("sufficient", ["c0-hash-a"],
             supporting_quotes=[EvidenceQuote("c0-hash-a", "An invented attendance requirement of 85 percent")]))
         external = ExternalSearch()
@@ -2432,7 +2435,7 @@ class ResearchTests(unittest.TestCase):
         self.client.app.state.external_search = external
         with self.assertLogs("uvicorn.error", level="INFO") as logs:
             response = self.client.post("/api/v1/research/ask", json={
-                "paper_id": "paper-1", "question": "What is the attendance requirement?"})
+                "paper_id": "paper-1", "question": "What is the attendance requirement?", "allow_external": False})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "insufficient_evidence")
         self.assertEqual(response.json()["sources"], [])
@@ -3179,6 +3182,28 @@ class MultiPaperQuestionTests(unittest.TestCase):
         self.assertTrue(all(claim["status"] == "supported" for claim in body["claims"]))
         # Each study's passage is labelled with its study for the model.
         self.assertTrue(all(item.text.startswith("(Study: ") for item in provider.evidence))
+
+    def test_study_without_authors_gets_a_whole_word_label_used_for_attribution(self):
+        repository = self.client.app.state.paper_repository
+        original = repository.find
+
+        async def find(owner_id, paper_id):
+            paper = await original(owner_id, paper_id)
+            if paper_id == "p-b":
+                paper = {**paper, "publication_identity": {"title": "Cohort Birch: a two-year follow-up of adolescents "
+                                                                     "attending secondary schools in three regions"}}
+            return paper
+
+        repository.find = find
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. "
+                                 "Cohort Birch enrolled 120 adults [{0}].")
+        body = self.ask(provider).json()
+        self.assertEqual([row["label"] for row in body["papers"]], ["Ruiz et al. (2021)", "Cohort Birch"])
+        self.assertIn("Cohort Birch", provider.question)
+        # The statement names the second study but quotes the first study's passage: misattributed, not shown.
+        misattributed = next(claim for claim in body["claims"] if claim["text"].startswith("Cohort Birch"))
+        self.assertEqual((misattributed["status"], misattributed["reason_code"]), ("unsupported", "misattributed_study"))
+        self.assertNotIn("Cohort Birch enrolled", body["answer"])
 
     def test_pooled_estimate_is_removed_and_uncovered_study_named(self):
         provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. The pooled sample across both studies was 1,020 participants [{1}].")

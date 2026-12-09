@@ -75,6 +75,7 @@ def build_context(ingestion, owner, snapshot, papers, heading, instructions, *, 
                          "source_id": bank[paper_id]["source_id"], "paper_id": paper_id,
                          "identity": bank[paper_id]["identity"], "title": bank[paper_id]["title"],
                          "page": chunk.page_number if chunk.page_number > 0 else None, "section": chunk.section,
+                         "experiment": getattr(chunk, "experiment", None),
                          "source_format": "pdf" if chunk.page_number > 0 else "xml",
                          "version": version(papers[paper_id]), "text": chunk.text[:1200]})
     return {"evidence": evidence, "citation_bank": {row["key"]: row for row in bank.values()},

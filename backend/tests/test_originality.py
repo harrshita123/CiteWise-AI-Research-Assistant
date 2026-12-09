@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.dependencies import get_current_user
 from app.models import UserResponse
+from app.services.compile_queue import CompileQueueFull
 from app.services import originality as o
 from app.services.originality_corpus import build_corpus
 from app.services.originality_service import comparable_sections, run_check
@@ -22,7 +23,7 @@ COVERED = {"text_sources": 1, "coverage_ratio": 1.0}
 
 def doc(text, source_id="s1", doc_id=None, page=3, kind="source"):
     return o.SourceDoc(id=doc_id or f"{source_id}:0", kind=kind, text=text, source_id=source_id, paper_id="p-" + source_id,
-                       title="Source " + source_id, page=page).prepare()
+                       title="Source " + source_id, page=page, source_section="Results").prepare()
 
 
 def run(body, docs, claims=(), policy=None, embed=None, sections=None, coverage=COVERED, decisions=None):
@@ -74,7 +75,7 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(match["category"], "exact_overlap")
         self.assertEqual(match["severity"], "high")
         self.assertEqual(match["text"], COPIED[:-1])  # the highlight is the original manuscript text
-        self.assertEqual(match["source"]["page"], 3)
+        self.assertEqual((match["source"]["page"], match["source"]["section"]), (3, "Results"))
         self.assertEqual(match["source"]["excerpt"]["matched"], COPIED[:-1])
         self.assertEqual(report["status"], "revision_required")
         self.assertEqual(report["affected_sections"], ["s"])
@@ -228,7 +229,7 @@ class CorpusTests(unittest.TestCase):
         class Collection:
             def get(self, where, include, limit):
                 calls.append(where)
-                return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 4}]}
+                return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 4, "section": "Methods > Outcomes"}]}
         vectors = SimpleNamespace(collection=Collection(), paper_filter=lambda owner, paper: {"owner": owner, "paper": paper})
         project = {"approved": ["a", "b", "c"], "candidates": [
             {"id": "a", "title": "Indexed", "paperId": "p1"}, {"id": "b", "title": "Abstract", "abstract": "Short abstract text here."},
@@ -239,7 +240,7 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual([row.kind for row in docs], ["source", "abstract"])
         self.assertEqual((coverage["full_text_sources"], coverage["abstract_only_sources"], coverage["unavailable_sources"]), (1, 1, 1))
         self.assertEqual(coverage["coverage_ratio"], 0.333)
-        self.assertEqual(docs[0].page, 4)
+        self.assertEqual((docs[0].page, docs[0].source_section), (4, "Methods > Outcomes"))
 
 
 class ServiceAndEndpointTests(unittest.TestCase):
@@ -281,6 +282,9 @@ class ServiceAndEndpointTests(unittest.TestCase):
             async def latest(self, owner, project):
                 return next((row for row in reversed(reports) if row["owner"] == owner and row["project"] == project), None)
 
+            async def history(self, owner, project):
+                return [row for row in reversed(reports) if row["owner"] == owner and row["project"] == project]
+
         class Collection:
             def get(self, where, include, limit):
                 return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 2}]}
@@ -313,6 +317,86 @@ class ServiceAndEndpointTests(unittest.TestCase):
         with TestClient(app) as client:
             self.assertEqual(client.get(f"/api/v1/studio/projects/{project_id}/originality").status_code, 404)
             self.assertEqual(client.post(f"/api/v1/studio/projects/{project_id}/originality", json={"version": 2}).status_code, 404)
+
+    def test_markdown_download_is_owner_scoped_and_available_with_unresolved_matches(self):
+        app, project_id, reports = self._app()
+        base = f"/api/v1/studio/projects/{project_id}/originality"
+        url = base + "/report.md"
+        with TestClient(app) as client:
+            self.assertEqual(client.get(url).status_code, 401)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            self.assertEqual(client.get(url).status_code, 404)
+            self.assertEqual(client.post(base, json={"version": 2}).json()["status"], "revision_required")
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["content-disposition"], 'attachment; filename="plagiarism-report-manuscript.md"')
+            self.assertEqual(response.headers["content-type"], "text/markdown; charset=utf-8")
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertIn("## Recorded check history", response.text)
+            self.assertIn("## Before final export", response.text)
+            self.assertEqual(len(reports), 1)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
+            self.assertEqual(client.get(url).status_code, 404)
+
+    def test_pdf_download_requires_owner_and_uses_only_restricted_socket(self):
+        app, project_id, reports = self._app()
+        base = f"/api/v1/studio/projects/{project_id}/originality"
+        url = base + "/report.pdf"
+        settings = SimpleNamespace(cors_origins=["http://localhost:5173"], orchestra_latex_socket="",
+                                   orchestra_latex_image="pinned-test-image",
+                                   orchestra_latex_concurrency=1, orchestra_latex_queue=1)
+        with (TestClient(app) as client,
+              patch("app.routers.originality.get_settings", return_value=settings),
+              patch("app.routers.originality.compiler_available", return_value=True),
+              patch("app.routers.originality.compile_pdf", return_value=b"%PDF-1.5") as compile):
+            self.assertEqual(client.post(url).status_code, 401)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            self.assertEqual(client.post(base, json={"version": 2}).json()["status"], "revision_required")
+            self.assertEqual(client.post(url).status_code, 503)
+            compile.assert_not_called()
+            settings.orchestra_latex_socket = "/run/restricted-test.sock"
+            self.assertEqual(client.post(url, headers={"Origin": "https://other.example"}).status_code, 403)
+            response = client.post(url)
+            self.assertEqual((response.status_code, response.content), (200, b"%PDF-1.5"))
+            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="plagiarism-report-manuscript.pdf"')
+            self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+            self.assertEqual(compile.call_args.kwargs, {"service_socket": "/run/restricted-test.sock"})
+            self.assertIn(b"Before final export", compile.call_args.args[0]["manuscript.tex"])
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
+            self.assertEqual(client.post(url).status_code, 404)
+            self.assertEqual(len(reports), 1)
+            compile.assert_called_once()
+            # A full compiler queue refuses the request and says when to retry.
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            app.state.latex_compile_queue = SimpleNamespace(slot=lambda: (_ for _ in ()).throw(CompileQueueFull()))
+            busy = client.post(url)
+            self.assertEqual((busy.status_code, busy.headers.get("Retry-After")), (429, "30"))
+            compile.assert_called_once()
+
+    @unittest.skipUnless(os.getenv("CITEWISE_TEST_LATEX_SOCKET"), "restricted compiler fixture not configured")
+    def test_originality_attachment_through_rootless_socket(self):
+        import pymupdf
+
+        app, project_id, _ = self._app()
+        base = f"/api/v1/studio/projects/{project_id}/originality"
+        with TestClient(app) as client:
+            self.assertEqual(client.post(base + "/report.pdf").status_code, 401)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            report = client.post(base, json={"version": 2}).json()
+            self.assertEqual(report["status"], "revision_required")
+            pdf = client.post(base + "/report.pdf")
+            self.assertEqual(pdf.status_code, 200, pdf.text[:250] if pdf.status_code != 200 else "")
+            self.assertIn(".pdf", pdf.headers["Content-Disposition"])
+            self.assertEqual(pdf.headers["Cache-Control"], "private, no-store")
+            with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+                text = " ".join(" ".join(page.get_text().split()) for page in document)
+            self.assertIn("Plagiarism & Originality report", text)
+            self.assertIn("project version 2", text)
+            unresolved = report["summary"]["open_issues"]
+            self.assertIn(f"Unresolved matches {unresolved}", text)
+            self.assertIn(f"| Unresolved matches | {unresolved} |", client.get(base + "/report.md").text)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
+            self.assertEqual(client.post(base + "/report.pdf").status_code, 404)
 
     def test_anonymous_requests_are_rejected(self):
         app, project_id, _ = self._app()

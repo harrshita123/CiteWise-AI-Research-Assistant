@@ -8,6 +8,12 @@ on:
       - 'backend/tests/**'
       - 'backend/requirements*.txt'
       - 'deploy/latex/**'
+      - 'deploy/staging/**'
+      - 'frontend/src/**'
+      - 'frontend/scripts/staging-originality-downloads.mjs'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/vite.config.ts'
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ permissions:
 jobs:
   studio:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: backend
@@ -45,8 +51,8 @@ jobs:
           PYTHONPATH: .:tests
         run: |
           python -m unittest discover -s tests -p 'test_originality*.py' -v
-          python -m unittest test_revision_gate test_ollama_studio test_final_verification -v
-          python -m unittest test_ollama_health test_ollama_answers test_origin_guard -v
+          python -m unittest test_revision_gate test_ollama_studio test_final_verification test_refinement test_component_readiness -v
+          python -m unittest test_ollama_health test_ollama_answers test_origin_guard test_ollama_scheduler -v
       - name: Build the small TeX image and pin its runner-local digest
         run: |
           docker run -d --name citewise-ci-registry -p 127.0.0.1:5000:5000 registry:2
@@ -69,6 +75,54 @@ jobs:
           if not result.wasSuccessful() or not result.testsRun or result.skipped:
               raise SystemExit("Real LaTeX compilation must run successfully in CI")
           PY
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the frontend for the browser staging check
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          # The staging browser check drives the runner's installed Chrome; nothing is added to package.json.
+          npm install --no-save playwright@1.65.1
+          npm run build
+      - name: Start an isolated MongoDB for the browser staging check
+        run: |
+          docker run -d --name citewise-ci-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+          for attempt in $(seq 1 60); do
+            if docker exec citewise-ci-mongo mongosh --quiet --eval 'db.runCommand({ping: 1}).ok' 2>/dev/null | grep -qx 1; then
+              echo "MongoDB is ready"; exit 0
+            fi
+            sleep 1
+          done
+          docker ps -a --filter name=citewise-ci-mongo
+          docker logs --tail 40 citewise-ci-mongo
+          exit 1
+      - name: Test database-backed job recovery
+        env:
+          PYTHONPATH: .:tests
+          ORCHESTRA_TEST_MONGO: mongodb://127.0.0.1:27017
+          CITEWISE_IDENTITY_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+        run: |
+          python -m unittest test_orchestra.MongoRunTests test_identity_worker_mongodb.IdentityMongoTests.test_real_worker_process_restart -v
       - name: Probe the rootless compiler on AMD64 staging
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: bash ../deploy/latex/check-rootless-ci.sh "$(sed -n 's/^ORCHESTRA_LATEX_IMAGE=//p' .env)"
+      # Reports and screenshots from the browser staging check, for manual inspection. The test accounts in
+      # state.json are not uploaded.
+      - name: Upload the originality reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: originality-staging-reports
+          path: |
+            ${{ runner.temp }}/originality-staging/report.pdf
+            ${{ runner.temp }}/originality-staging/report.md
+            ${{ runner.temp }}/originality-staging/report.json
+            ${{ runner.temp }}/originality-staging/simultaneous-*.pdf
+            ${{ runner.temp }}/originality-staging/queue.json
+            ${{ runner.temp }}/originality-staging/*.png
+          if-no-files-found: warn
+          retention-days: 14

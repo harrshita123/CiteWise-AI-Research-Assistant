@@ -53,7 +53,7 @@ def build_corpus(ingestion, owner: str, project: dict, papers: dict) -> tuple[li
             for row in chunks:
                 docs.append(SourceDoc(id=f"{paper_id}:{row.get('chunk_index')}", kind=kind, text=row["text"],
                                       source_id=source.get("id") or "", paper_id=paper_id, title=title, doi=doi, url=url,
-                                      page=row.get("page_number")).prepare())
+                                      page=row.get("page_number"), source_section=str(row.get("section") or "")[:120]).prepare())
             available.append({**entry, "paper_id": paper_id, "chunks": len(chunks), "basis": "indexed full text"})
         elif str(source.get("abstract") or "").strip():
             docs.append(SourceDoc(id=f"abstract:{source.get('id')}", kind="abstract", text=source["abstract"],

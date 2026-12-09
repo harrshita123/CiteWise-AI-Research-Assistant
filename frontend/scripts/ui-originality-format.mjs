@@ -1,4 +1,4 @@
-// Browser walkthrough of the Originality Check and Format stages with an isolated test project (no model calls).
+// Browser walkthrough of the Plagiarism & Originality and Format stages with an isolated test project (no model calls).
 // Usage: node scripts/ui-originality-format.mjs <base-url> <out-dir> [theme] [WxH] [project-id]
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -28,9 +28,9 @@ await page.fill("input[name=email]", "browser-new@example.com");
 await page.fill("input[name=password]", "local-e2e-password");
 await Promise.all([page.waitForURL(url => !url.pathname.startsWith("/login")), page.click("button[type=submit]")]);
 await page.goto(`${base}/studio?project=${project}`);
-await page.getByRole("button", { name: "Originality Check", exact: true }).click();
+await page.getByRole("button", { name: "Plagiarism & Originality", exact: true }).click();
 await page.waitForSelector(".studio-originality");
-const again = page.getByRole("button", { name: /Check again|Check originality/ });
+const again = page.getByRole("button", { name: /Check again|Check plagiarism/ });
 await again.click();
 await page.waitForFunction(() => !document.body.innerText.includes("Checking…"), null, { timeout: 60000 });
 await page.waitForTimeout(500);

@@ -1,7 +1,7 @@
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
-  | "verify_manuscript" | "assist" | "section_action" | "originality_revision" | "claim_correction";
+  | "verify_manuscript" | "assist" | "section_action" | "originality_revision" | "claim_correction" | "originality_rewrite" | "refine_text";
 export type SectionAction = "regenerate" | "expand" | "improve" | "review" | "correct";
 export type OrchestraVenue = "article" | "cvpr2025" | "iclr2025";
 export type ExportVenue = OrchestraVenue | "ieee_conference" | "springer_lncs";
@@ -67,7 +67,7 @@ export const orchestraRuns = (id: string, signal?: AbortSignal) => json<Orchestr
 export const orchestraRun = (id: string, run: string, signal?: AbortSignal) => json<OrchestraRun>(runPath(id, run), undefined, signal);
 export const startOrchestra = (id: string, body: { version: number; task: OrchestraTask; section_id?: string;
   instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
-  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string; claim_id?: string }) =>
+  length?: "concise" | "standard" | "detailed"; action?: SectionAction; refine?: object; replace?: boolean; excerpt?: string; claim_id?: string }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
 export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);

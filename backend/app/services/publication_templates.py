@@ -17,7 +17,7 @@ from .orchestra_export import (_CITATION, accepted_tables, bib_entry, cyrillic_p
                                table_placement, unverified_records, with_claim_citations)
 
 VENDOR = Path(__file__).resolve().parents[1] / "vendor" / "publication_templates"
-RENDERER_VERSION = "publication-render-v3"
+RENDERER_VERSION = "publication-render-v4"
 
 PROFILES = {
     "article": {
@@ -519,7 +519,15 @@ def pdf_checks(pdf: bytes, profile: dict, page_limit: int | None = None) -> tupl
             if len(blocks) < 2 or not area:
                 continue
             narrow = sum(1 for block in blocks if block[2] - block[0] < 0.6 * area)
-            detected.append(2 if narrow >= 2 * (len(blocks) - narrow) else 1)
+            columns_found = 2 if narrow >= 2 * (len(blocks) - narrow) else 1
+            # A short IEEE paper may occupy only the left column. Its text union
+            # then underestimates the available width. Treat left-only blocks
+            # ending near the gutter as inconclusive, not a full-width body.
+            if (columns_found == 1 and profile["columns"] == 2
+                    and all(block[2] <= width / 2 + 2 for block in blocks)
+                    and any(block[0] <= width * 0.2 and block[2] - block[0] >= width / 3 for block in blocks)):
+                continue
+            detected.append(columns_found)
     columns = max(sorted(set(detected)), key=detected.count) if detected else None
     measurements = {"page_count": pages, "page_size_points": [round(width, 1), round(height, 1)], "columns_detected": columns}
     if columns is not None and columns != profile["columns"]:

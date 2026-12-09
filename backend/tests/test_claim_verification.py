@@ -271,6 +271,34 @@ class ClaimVerificationTests(unittest.TestCase):
             ClaimQuote(negative.id, negative.text)], [])], [negative])[0]
         self.assertNotEqual(review.status, "supported")
 
+    def test_numbers_may_come_from_the_quoted_sentence_but_not_from_its_neighbours(self):
+        passage = ("Table 4 lists the plot means. After 2 seasons at the upland site, both treatments raised yield "
+                   "over the untreated plots: compost +412 kg/ha (95% CI: 120-704); biochar +388 kg/ha "
+                   "(95% CI: 96-680). At the lowland site after 5 seasons, neither treatment differed from control.")
+        evidence = [Evidence("c7", passage)]
+        quote = ClaimQuote("c7", "compost +412 kg/ha (95% CI: 120-704); biochar +388 kg/ha (95% CI: 96-680)")
+        for claim, expected in (
+            ("Compost added 412 kg/ha and biochar 388 kg/ha over untreated plots after 2 seasons at the upland site.",
+             "supported"),
+            ("Compost added 412 kg/ha over untreated plots after 5 seasons at the upland site.", "unsupported"),
+            ("Compost added 421 kg/ha over untreated plots after 2 seasons at the upland site.", "unsupported"),
+        ):
+            with self.subTest(claim=claim):
+                reviewed = review_claims([Claim("k1", claim, "pdf", ["c7"])],
+                                         [ClaimAssessment("k1", "supported", [quote], [])], evidence)[0]
+                self.assertEqual(reviewed.status, expected)
+                self.assertEqual(reviewed.supporting, [quote] if expected == "supported" else [])
+
+    def test_same_sentence_does_not_allow_swapping_reported_condition_percentages(self):
+        passage = Evidence("c7", "Mean accuracy was as follows: incongruent = 94.8%, audio-only = 96.9%.")
+        support = ClaimQuote("c7", "incongruent = 94.8%, audio-only = 96.9%")
+        for value, expected in (("94.8%", "supported"), ("96.9%", "unsupported")):
+            with self.subTest(value=value):
+                claim = Claim("k1", f"Mean accuracy under the incongruent condition was {value}.", "pdf", ["c7"])
+                assessment = ClaimAssessment("k1", "supported", [support], [])
+                checked = review_claims([claim], [assessment], [passage])[0]
+                self.assertEqual(checked.status, expected)
+
     def test_numeric_validation_ignores_only_citation_markers(self):
         quote = ClaimQuote("c4-7afe1c5514ef", "The study included 2,400 students")
         self.assertTrue(_numbers_supported("The study included 2,400 students [c4-7afe1c5514ef]", [quote]))
@@ -761,3 +789,37 @@ class LineBreakHyphenQuoteTests(unittest.TestCase):
         self.assertTrue(_verbatim(ClaimQuote("c1", "participants in each condition completed"), evidence))
         self.assertTrue(_verbatim(ClaimQuote("c1", "completed the self-reported scale"), evidence))
         self.assertFalse(_verbatim(ClaimQuote("c1", "completed the self-reported scales"), evidence))
+
+
+class QuoteFailureDiagnosisTests(unittest.TestCase):
+    """The diagnosis names why a quote failed without changing whether it is accepted."""
+
+    def test_failed_quotes_are_classified_without_their_text(self):
+        from app.services.claim_verification import _quote_failure
+        from app.providers.answers import ClaimQuote, Evidence
+        evidence = {
+            "c1-1": Evidence("c1-1", "Physical activity was measured with accelerometers worn for seven days.", {"origin": "pdf"}),
+            "c2-1": Evidence("c2-1", "Participants recorded daily steps in a diary for four weeks.", {"origin": "pdf"}),
+            "ext1": Evidence("ext1", "Adults should do 150 minutes of activity a week.", {"origin": "web"}),
+        }
+        self.assertEqual(_quote_failure(ClaimQuote("c9-9", "measured with accelerometers"), evidence), "unknown_source")
+        self.assertEqual(_quote_failure(ClaimQuote("c1-1", "worn"), evidence), "too_short")
+        self.assertEqual(_quote_failure(ClaimQuote("ext1", "Adults should … a week"), evidence), "web_ellipsis")
+        # The exact words come from the other paper's passage, not the cited one.
+        self.assertEqual(_quote_failure(ClaimQuote("c1-1", "recorded daily steps in a diary"), evidence), "other_passage")
+        self.assertEqual(_quote_failure(ClaimQuote("c1-1", "activity was measured using accelerometers for seven days"), evidence),
+                         "paraphrase_88")
+        self.assertEqual(_quote_failure(ClaimQuote("c1-1", "pedometers and step-recording diaries were used"), evidence), "absent_0")
+
+    def test_the_diagnosis_is_logged_and_the_claim_is_still_rejected(self):
+        from app.services.claim_verification import review_claims
+        from app.providers.answers import ClaimAssessment, ClaimQuote, Evidence
+        evidence = [Evidence("c1-1", "Physical activity was measured with accelerometers worn for seven days.", {"origin": "pdf"}),
+                    Evidence("c2-1", "Participants recorded daily steps in a diary for four weeks.", {"origin": "pdf"})]
+        claim = Claim("k1", "Study A used step diaries.", "pdf", ["c1-1"])
+        proposed = [ClaimAssessment("k1", "supported", [ClaimQuote("c1-1", "recorded daily steps in a diary")], [], "")]
+        with self.assertLogs("app.services.claim_verification", level="INFO") as logs:
+            reviewed, = review_claims([claim], proposed, evidence)
+        self.assertNotEqual(reviewed.status, "supported")
+        self.assertTrue(any("reason=quote_mismatch quote_failures=['other_passage']" in line for line in logs.output))
+        self.assertFalse(any("recorded daily steps" in line for line in logs.output))

@@ -17,7 +17,7 @@ from uuid import uuid4
 from .manuscript_engine import apply_verification, claim_hash, complete_sentence, snapshot_section
 from .revision_evidence import check_statement, evidence_gaps
 
-SERVER_OWNED = ("scientificReview", "corrections")
+SERVER_OWNED = ("scientificReview", "corrections", "refinements")
 ISSUE_LIMIT = 24  # claims checked per originality step
 AUDIT_LIMIT = 60
 # Outcomes that leave the claim unchanged: the same claim with the same evidence is not proposed again automatically.

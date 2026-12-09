@@ -77,12 +77,12 @@ export function sectionProgress(run: OrchestraRun) {
 type Props = {
   project: Project; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
   adoptServerCopy: (project: Project, version: number) => void; onRunChange: (run: OrchestraRun | undefined) => void;
-  onResearch: () => void; onReview: () => void; onOriginality?: () => void; request?: SectionRequest;
+  onResearch: () => void; onReview: () => void; onOriginality?: () => void; onRefine?: () => void; request?: SectionRequest;
   /** Called once a section request is accepted, so the caller clears it and a re-mount cannot submit it again. */
   onRequestTaken?: () => void;
 };
 
-export default function ManuscriptGenerator({ project, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview, onOriginality, request, onRequestTaken }: Props) {
+export default function ManuscriptGenerator({ project, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview, onOriginality, onRefine, request, onRequestTaken }: Props) {
   const [capabilities, setCapabilities] = useState<OrchestraCapabilities>();
   const [run, setRun] = useState<OrchestraRun>();
   const [busy, setBusy] = useState(false);
@@ -223,6 +223,8 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
           onClick={() => void act(async () => setRun(await performRunAction(id, run.id, "retry")))}>Resume</button>}
       {run?.status === "completed" && onOriginality && (run.task === "manuscript" || run.task === "originality_revision") &&
         <button className="studio-button" type="button" onClick={onOriginality}>Originality report</button>}
+      {run?.status === "completed" && onRefine && (run.task === "manuscript" || run.task === "originality_revision") &&
+        <button className="studio-button secondary" type="button" onClick={onRefine}>Refine & Polish (optional)</button>}
       {run?.status === "completed" && <button className="studio-button secondary" type="button" onClick={onReview}>Review &amp; export</button>}
     </div>
     {!accountReady && <p role="status">Connect account storage to generate and save your manuscript.</p>}

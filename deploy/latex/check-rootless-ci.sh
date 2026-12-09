@@ -60,14 +60,20 @@ as_compiler docker --host "unix://$runtime/docker.sock" info \
 sudo cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
 docker start citewise-ci-registry >/dev/null
 curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 3 http://127.0.0.1:5000/v2/ >/dev/null
-child=$(as_compiler cat "$runtime/dockerd-rootless/child_pid")
-[[ "$child" =~ ^[1-9][0-9]*$ ]]
+# The daemon can report active before rootlesskit has written its child PID; wait for it.
+child=
+for attempt in {1..30}; do
+    child=$(as_compiler cat "$runtime/dockerd-rootless/child_pid" 2>/dev/null || true)
+    [[ "$child" =~ ^[1-9][0-9]*$ ]] && break
+    sleep 1
+done
+[[ "$child" =~ ^[1-9][0-9]*$ ]] || { echo "The rootless daemon did not record its child process" >&2; exit 1; }
 test "$(sudo readlink "/proc/$child/ns/net")" != "$(readlink /proc/self/ns/net)"
 bridge=$(sudo mktemp -d /run/citewise-registry.XXXXXX)
 
 stop_bridge() {
     sudo systemctl stop citewise-registry-guest.service citewise-registry-host.service
-    sudo rm -f "$bridge/registry.sock"
+    sudo rm -f "$bridge/registry.sock" "$bridge/manifest.json"
     sudo rmdir "$bridge"
 }
 trap stop_bridge EXIT
@@ -76,10 +82,17 @@ sudo systemd-run --quiet --unit=citewise-registry-host socat \
 sudo systemd-run --quiet --unit=citewise-registry-guest nsenter --target "$child" --net socat \
     TCP4-LISTEN:5000,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$bridge/registry.sock"
 digest=${image##*@}
+# Hash only a completed response. Streaming curl retries can duplicate a partial body.
+manifest="$bridge/manifest.json"
 sudo nsenter --target "$child" --net curl --fail --silent --show-error --retry 5 --retry-all-errors \
-    --max-time 5 -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
-    "http://127.0.0.1:5000/v2/citewise-latex/manifests/$digest" |
-    sha256sum | awk '{print "sha256:" $1}' | grep -Fx "$digest"
+    --max-time 5 -o "$manifest" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+    "http://127.0.0.1:5000/v2/citewise-latex/manifests/$digest"
+actual=$(sudo sha256sum "$manifest" | awk '{print "sha256:" $1}')
+if [[ "$actual" != "$digest" ]]; then
+    printf 'Pinned manifest digest mismatch: expected %s, received %s\n' "$digest" "$actual" >&2
+    exit 1
+fi
 time as_compiler timeout 90s docker --host "unix://$runtime/docker.sock" pull "$image"
 as_compiler docker --host "unix://$runtime/docker.sock" image inspect "$image" --format '{{.Os}}/{{.Architecture}}' |
     grep -Fx linux/amd64
@@ -93,6 +106,7 @@ python - <<'PY'
 import os
 from pathlib import Path
 from benchmarks.latex.measure_compile import PROJECT
+from app.services.originality_document import originality_document, originality_pdf_bundle
 from app.services.publication_templates import manuscript_revision, render_latex
 
 for template in ("ieee_conference", "springer_lncs"):
@@ -101,6 +115,16 @@ for template in ("ieee_conference", "springer_lncs"):
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+report_dir = Path(os.environ["FIXTURES"]) / "originality_report"
+report_dir.mkdir()
+long_text = "Calibrated sensors recorded 25% of the signal at 50 & 60 Hz. " * 9
+matches = [{"section_title": "Methods", "category_label": "Exact overlap", "text": long_text,
+            "review": "open", "source": {"title": "Measurement {reference} #1", "page": page,
+                                         "excerpt": {"matched": long_text}}} for page in range(1, 31)]
+document = originality_document({"matches": matches, "outdated": True}, {"title": "Calibration & café"})
+for name, data in originality_pdf_bundle(document).items():
+    (report_dir / name).write_bytes(data)
+
 PY
 sudo install -d -m 0755 "$stage/app/services"
 sudo install -m 0644 app/__init__.py "$stage/app/"
@@ -123,6 +147,14 @@ printf 'DOCKER_HOST=unix://%s/docker.sock\nORCHESTRA_LATEX_IMAGE=%s\n' "$runtime
 sudo systemctl daemon-reload
 trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
 sudo systemctl start citewise-latex.socket citewise-latex.service
+# Run the report endpoint against this worker under the socket-only identity.
+sudo cp -R app/. "$stage/app/"
+sudo install -m 0644 tests/test_originality.py "$stage/"
+sudo install -m 0644 .env "$stage/.env"
+sudo -u nobody env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$stage" \
+    CITEWISE_TEST_LATEX_SOCKET=/run/citewise-latex.sock ORCHESTRA_LATEX_SOCKET=/run/citewise-latex.sock \
+    ORCHESTRA_LATEX_IMAGE="$image" "$(command -v python)" -m unittest \
+    test_originality.ServiceAndEndpointTests.test_originality_attachment_through_rootless_socket
 load_dir=$(mktemp -d "$RUNNER_TEMP/citewise-index-load.XXXXXX")
 PYTHONPATH="$PWD" python ../deploy/latex/ci-index-load.py "$load_dir" &
 load_pid=$!
@@ -209,6 +241,8 @@ print(f"Worker recovered after the timeout: {directory.name} compiled in {monoto
 PY
 stop_load
 trap 'sudo journalctl -u citewise-latex.service -n 20 --no-pager; sudo systemctl stop citewise-latex.socket citewise-latex.service' EXIT
+# Browser, application and restricted compiler together, as deployed.
+bash ../deploy/staging/check-originality-staging.sh "$stage" "$image" "$runtime" "$compiler"
 # The output folder belongs to the application identity (0700), so the glob is expanded by root.
 sudo sh -c 'cp "$1"/output/*.pdf "$2"/' copy "$stage" "$FIXTURES"
 test -z "$(as_compiler env DOCKER_HOST="unix://$runtime/docker.sock" docker ps -aq --filter name=citewise-latex-)"
@@ -223,6 +257,13 @@ for template in ("ieee_conference", "springer_lncs"):
     measured, issues = pdf_checks((root / f"{template}.pdf").read_bytes(), PROFILES[template])
     assert not issues, issues
     print(template, measured)
+import pymupdf
+with pymupdf.open(root / "originality_report.pdf") as pdf:
+    text = " ".join(" ".join(page.get_text().split()) for page in pdf)
+    assert len(pdf) > 1 and "Calibration & café" in text and "Measurement {reference} #1" in text
+    assert "Before final export" in text and "manuscript changed after this check" in text
+    print(f"Originality report compiled through the restricted socket into {len(pdf)} pages")
+
 PY
 sudo test -z "$(sudo find /var/lib/citewise-latex -mindepth 1 -maxdepth 1 -name 'citewise-latex-*' -print -quit)"
 sudo systemctl show citewise-latex.service "user@$uid.service" -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec

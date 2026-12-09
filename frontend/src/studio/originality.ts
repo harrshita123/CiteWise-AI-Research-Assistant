@@ -1,7 +1,7 @@
 // Pure helpers for the originality report and publication formatting views (no network, no model).
 
 export type MatchSource = { kind: string; source_id: string; paper_id: string; title: string; doi: string; url: string;
-  page: number | null; section_id: string; excerpt: { before: string; matched: string; after: string } };
+  page: number | null; section?: string; section_id: string; excerpt: { before: string; matched: string; after: string } };
 export type OriginalityMatch = { id: string; section_id: string; section_title: string; start: number; end: number; text: string;
   words: number; method: "exact" | "near_duplicate" | "semantic"; score: number; details: Record<string, number>;
   category: string; category_label: string; severity: "high" | "medium" | "low"; attributed: boolean; quoted: boolean;
@@ -12,6 +12,7 @@ export type SectionMetric = { section_id: string; title: string; eligible: boole
 export type OriginalityReport = { id?: string; status: string; status_label: string; outdated?: boolean; created?: string;
   automatic_revision_enabled?: boolean;
   ai_correction_enabled?: boolean;
+  rewrite_proposals_enabled?: boolean;
   /** Claims behind flagged passages that the deterministic evidence check recorded for scientific review. */
   scientific?: { recorded: number; open: number; version?: number; deferred?: boolean };
   attempt?: number; trigger?: string; run_id?: string | null; policy?: Record<string, unknown> & { label?: string; overall_threshold?: number;
@@ -26,7 +27,16 @@ export type OriginalityReport = { id?: string; status: string; status_label: str
     unavailable: { title: string; reason: string }[];
     external?: { enabled: boolean; discovered: number; accessible: number; compared: number; query_basis: string;
       unavailable: { title: string; reason: string }[]; compared_sources: { title: string; doi?: string | null }[]; error?: string } };
-  affected_sections?: string[]; model_calls?: number; duration_ms?: number };
+  affected_sections?: string[]; model_calls?: number; duration_ms?: number;
+  /** Per-section status derived on the server from the stored report and the current manuscript. */
+  section_review?: SectionReview[];
+  next_action?: { code: "check" | "sources" | "review_section" | "recheck" | "format"; message: string; section_id?: string } };
+
+export type SectionReviewStatus = "not_checked" | "recheck_required" | "needs_originality_review" | "needs_scientific_review"
+  | "author_review_required" | "insufficient_evidence" | "eligible";
+export type SectionReview = { section_id: string; title: string; status: SectionReviewStatus; label: string; reason: string;
+  similarity: number | null; open_matches: number; blocking_matches: number; high_severity: number; scientific_issues: number;
+  attributed_matches: number };
 
 export const OPEN_STATES = new Set(["revision_required", "human_review_required"]);
 
@@ -92,7 +102,7 @@ export type TemplateProfile = { id: string; name: string; publisher: string; pub
   figure_rules: string; table_rules: string; keyword_label?: string };
 export type ValidationIssue = { code: string; severity: "blocking" | "advisory"; message: string };
 export type FormattingArtifact = { id: string; template: string; template_version: string; created: string; outdated: boolean;
-  revision: { version: number; fingerprint: string }; has_pdf: boolean; model_calls: number; options?: { final?: boolean };
+  revision: { version: number; fingerprint: string }; has_pdf: boolean; model_calls: number; options?: { final?: boolean; allow_unverified?: boolean };
   measurements: { page_count?: number; columns_detected?: number | null; page_size_points?: number[] };
   validation: { status: string; label: string; blocking: number; advisory: number; issues: ValidationIssue[] } };
 export type Author = { name: string; department: string; organization: string; city: string; country: string; email: string;

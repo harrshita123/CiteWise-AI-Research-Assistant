@@ -1,0 +1,33 @@
+/** Why a suggested rewrite was not offered, in plain words. The section is never changed in these cases. */
+export const REWRITE_REASONS: Record<string, string> = {
+  no_rewritable_passage: "This passage is your own writing or has no generated statements linked to a source, so it is not rewritten for you.",
+  claims_changed: "The statements in this passage changed or are no longer linked to their sources.",
+  passage_changed: "The section changed while the rewrite was prepared.",
+  source_not_approved: "A statement in this passage cites a source that is no longer approved.",
+  claim_evidence_incomplete: "The cited source passages do not fully cover these statements, so a rewrite could not be checked. Review the scientific claims first.",
+  insufficient_bounded_evidence: "These statements rely on too many source passages to check one rewrite reliably.",
+  ambiguous_citation_window: "The cited source passages could not be matched unambiguously.",
+  invalid_revision_citations: "The suggestion cited passages outside the approved evidence.",
+  unknown_citation: "The suggestion cited passages outside the approved evidence.",
+  missing_revision_findings: "The suggestion left out statements the original passage made.",
+  invalid_revision_segments: "The suggestion added statements that are not findings from the cited sources.",
+  invalid_agent_output: "The suggestion was incomplete or malformed.",
+  truncated: "The suggestion was cut off before it was complete.",
+  embedded_markup: "The suggestion contained formatting or markup instead of plain text.",
+  unverified_author_material: "The suggestion described your own study or results, which a rewrite may not invent.",
+  revision_lost_during_manuscript_validation: "Some statements in the suggestion did not pass the manuscript checks.",
+  unchanged_proposal: "The suggestion was identical to your current text.",
+  new_quotation_in_revision: "The suggestion added a new quotation.",
+  verification_batch_limit: "The suggestion had more statements than one check can verify.",
+  evidence_not_fully_supported: "The verifier could not confirm every statement in the suggestion against the cited passages.",
+  verification_incomplete: "Verification did not finish for every statement in the suggestion.",
+  claim_requires_distinct_citations: "The suggestion combined findings that need separate citations.",
+  claim_preservation: "The suggestion changed the meaning of the original statements.",
+  quality_gate: "The suggestion lost a number, method, attribution or detail from the original.",
+  originality_corpus_changed: "The compared sources changed during the check.",
+  originality_issues_increased: "The suggestion created new similarity issues.",
+  originality_matched_words_not_reduced: "The suggestion did not reduce the wording that matches the source.",
+  originality_unavailable: "The similarity check is unavailable.",
+};
+
+export const rewriteReason = (reason: string) => REWRITE_REASONS[reason] ?? `Not offered (${reason.replaceAll("_", " ")}).`;

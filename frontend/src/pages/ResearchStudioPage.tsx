@@ -10,11 +10,11 @@ import { sameSource } from "../studio/academicDiscovery";
 import { useProjectSync } from "../studio/useProjectSync";
 import { answerGenerationAvailable } from "../services/researchApi";
 import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
-import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
+import { createOutline, createProject, readProjects, stageLabel, stageOf, storageKey, studioLog, studioStages,
   suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
 import "../styles/studio.css";
 import OriginalityStage from "../studio/OriginalityStage";
-import FormatStage from "../studio/FormatStage";
+import RefineStage from "../studio/RefineStage";
 
 export default function ResearchStudioPage() {
   const { ownerId, demoMode } = useOutletContext<ConversationState>();
@@ -133,7 +133,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
   const ordered = [...projects].sort((first, second) => second.updated.localeCompare(first.updated));
   const saved = [...new Map(ordered.flatMap(item => item.candidates.filter(source => item.approved.includes(source.id))).map(source => [source.id, source])).values()];
 
-  return <main className={`studio ${stage === "Write" ? "studio-wide" : ""}`}>
+  return <main className={`studio ${stage === "Write" || stage === "Refine & Polish" ? "studio-wide" : ""}`}>
     <header className={`studio-header${project ? " studio-header-project" : ""}`}>
       {project && <Link to="/studio">← Research Studio</Link>}
       <h1 ref={heading} tabIndex={-1}>{project ? project.title || (stage !== "Understand" ? projectTitle(project) : project.mode === "new" ? "Start New Research" : "Build on Existing Research") : "Research Studio"}</h1>
@@ -158,7 +158,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
           disabled={item !== stage && (generating || (item !== "Understand" && (!project.topic.trim() || (item === "Research"
             ? stage === "Understand" && !project.objectives && project.step === 0
             : !project.sections.length))))}
-          onClick={() => changeStage(item)}>{item}</button></li>)}
+          onClick={() => changeStage(item)}>{stageLabel(item)}</button></li>)}
       </ol></nav>
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         pendingReference={pendingReference} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}
@@ -168,14 +168,16 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
         onGenerationChange={setGeneratingProject}
         onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")}
+        onOriginality={() => changeStage("Originality Check")} onRefine={() => changeStage("Refine & Polish")} />}
+      {stage === "Refine & Polish" && <RefineStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}
         onOriginality={() => changeStage("Originality Check")} />}
       {stage === "Originality Check" && <OriginalityStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}
-        onFormat={() => changeStage("Format")} />}
-      {stage === "Format" && <FormatStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
-        syncProject={sync.syncProject} onReview={() => changeStage("Review & Export")} />}
-      {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})} accountReady={sync.status === "ready"}
-        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} />}
+        onReview={() => changeStage("Review & Export")} />}
+      {stage === "Review & Export" && <StudioReview key={project.id} project={project} update={update} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
+        onOriginality={() => changeStage("Originality Check")} onRefine={() => changeStage("Refine & Polish")} />}
     </> :
       <>
         {query.has("project") && <p role="status">{sync.status === "loading" ? "Opening your project…" : "This project is unavailable for your account."}</p>}

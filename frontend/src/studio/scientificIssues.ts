@@ -41,6 +41,17 @@ const RULES: Record<string, string> = {
 };
 export const ruleText = (rule: string) => RULES[rule] ?? rule.replaceAll("_", " ");
 
+const EXPLANATIONS: Record<string, string> = {
+  missing_method_or_named_term: "The method in your manuscript does not match the method described in the cited source.",
+  missing_finding: "None of the cited passages states this finding.",
+  conflicting_condition_value: "This value belongs to a different condition in the source.",
+  conflicting_experiment_evidence: "The source reports this result for a different experiment.",
+  source_attribution_unresolved: "CiteWise could not find the passage this statement cites.",
+  missing_number: "A number in your statement does not appear in the cited passage.",
+};
+/** A complete, plain sentence for the author: what is wrong with the statement. */
+export const issueExplanation = (rule: string) => EXPLANATIONS[rule] ?? `This statement needs checking: ${ruleText(rule)}.`;
+
 export const PROPOSAL_STATUS: Record<string, string> = {
   insufficient_evidence: "The approved sources contain no passage that supports a correction. Edit the claim yourself, remove it, or keep it after checking the source.",
   no_supported_proposal: "CiteWise could not write a correction that the verifier found fully supported, so nothing was proposed. Edit the claim yourself or keep it after checking the source.",

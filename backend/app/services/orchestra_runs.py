@@ -189,6 +189,10 @@ def plan_job(kind, sections, selected, assisted_figure=False, paper_type="Review
         return [{"role": "originality_check", "attempt": 0}]
     if kind == "assist":
         return [{"role": "assist", "section": selected}]
+    if kind == "originality_rewrite":
+        if not selected:
+            raise WritingProviderError("section_required")
+        return [{"role": "originality_rewrite", "section": selected, "estimated_batches": 2}]
     if kind == "claim_correction":
         if not selected or not claim:
             raise WritingProviderError("claim_required")
@@ -238,7 +242,12 @@ def new_job(owner, project, record, requested, papers, provider=None):
     materials = snapshot(project_data, inputs["materials"], inputs["section_id"])
     if inputs["section_id"] and not any(row["id"] == inputs["section_id"] for row in materials["sections"]):
         raise WritingProviderError("section_not_found")
-    if inputs["task"] == "matrix":
+    if inputs["task"] == "refine_text":
+        from .refine_runs import plan as refine_plan
+        if not inputs.get("refine"):
+            raise WritingProviderError("refinement_settings_required")
+        stages = refine_plan(inputs["refine"], materials["sections"], inputs["section_id"])
+    elif inputs["task"] == "matrix":
         stages = [{"role": "matrix", "paper": paper_id, "assisted": provider is not None} for paper_id in list(papers)[:8]]
         if not stages:
             raise WritingProviderError("indexed_evidence_required")
@@ -271,8 +280,10 @@ def new_job(owner, project, record, requested, papers, provider=None):
 
 
 def _passages(context):
+    # The experiment or study part keeps multi-study findings attached to the right study.
     return [{"id": row["alias"], "text": row["text"][:850], "section": row["section"],
-             "page": row["page"], "format": row["source_format"], "work": row["title"][:90]}
+             "page": row["page"], "format": row["source_format"], "work": row["title"][:90],
+             **({"study_part": row["experiment"]} if row.get("experiment") else {})}
             for row in context["evidence"][:10]]
 
 
@@ -522,6 +533,14 @@ async def execute_step(app, job):
             data = {"kind": "preserve_verified", "section": step["section"], **written}
         elif role == "claim_correction":
             data, artifact_usage = await claim_correction_step(app, job, step, agents, store)
+        elif role == "originality_rewrite":
+            data = await originality_rewrite_step(app, job, step, saved, agents, store)
+            artifact_usage = agents.usage
+        elif role == "polish":
+            from .refine_runs import refine_step
+            agents.transport = getattr(app.state, "refine_transport", None) or agents.transport
+            data, calls = await refine_step(app, job, step, saved, agents, store)
+            artifact_usage = combined_usage(calls)
         elif role == "correct_issue":
             await check_source_versions(app, job)
             saved_project = (await app.state.studio_repository.find(job["owner"], job["project"]))["project"]
@@ -1610,7 +1629,22 @@ STAGE_ROUTES = {
     "final_verify": {"manuscript_verification", "manuscript_refinement"},
     "correct_issue": {"manuscript_refinement", "manuscript_verification"},
     "claim_correction": {"manuscript_refinement", "manuscript_verification"},
+    "originality_rewrite": {"manuscript_refinement", "manuscript_verification"},
+    "polish": {"manuscript_refinement", "manuscript_verification"},
 }
+
+
+def combined_usage(calls):
+    """One artifact's usage over several model calls: the model, summed calls, tokens and durations."""
+    total = {"model": next((row.get("model") for row in calls if row.get("model")), None),
+             "provider": next((row.get("provider") for row in calls if row.get("provider")), None),
+             "dispatch_count": sum(row.get("dispatch_count", 0) for row in calls),
+             "cache_hits": sum(1 for row in calls if row.get("cache_hit"))}
+    for key in ("input_tokens", "output_tokens", "duration_ms"):
+        values = [row[key] for row in calls if isinstance(row.get(key), (int, float))]
+        if values:
+            total[key] = round(sum(values), 2)
+    return total
 
 
 def required_hosted_routes(job):
@@ -1727,8 +1761,11 @@ def originality_open_matches(report, section_id=None):
             and row.get("category") != "repeated_content" and (section_id is None or row.get("section_id") == section_id)]
 
 
-async def revise_originality_passage(app, job, step, project, agents, store):
-    """Assess the proposal on a copy. Only a verified improvement may reach the saved project."""
+async def revise_originality_passage(app, job, step, project, agents, store, propose=False):
+    """Assess the proposal on a copy. Only a verified improvement may reach the saved project.
+
+    With ``propose`` nothing is saved: a replacement that passes every check is returned for the author to approve.
+    """
     section_id = step["section"]
     target = step.get("passage")
     attempt = step["attempt"]
@@ -1793,7 +1830,8 @@ async def revise_originality_passage(app, job, step, project, agents, store):
         passage = support[row["id"]]
         source_format = passage.get("sourceFormat")
         locator = passage.get("locator")
-        row.update(page=locator if source_format != "xml" else None, section=locator if source_format == "xml" else None,
+        row.update(page=locator if source_format != "xml" else None,
+                   section=locator if source_format == "xml" else passage.get("section"), experiment=passage.get("experiment"),
                    title=passage["title"], version=passage["version"], identity=passage["identity"], source_format=source_format)
     sources = {row["alias"]: row for row in evidence}
     matched_ranges = target.get("matched_ranges", [])
@@ -1920,6 +1958,18 @@ async def revise_originality_passage(app, job, step, project, agents, store):
     if after > before or (after == before and not resolved_attribution):
         return decision("originality_matched_words_not_reduced", stage="originality", **metrics)
 
+    if propose:
+        proposal = {"section_id": section_id, "section_title": section["title"], "section_before": body,
+                    "section_after": revised["body"], "passage_before": text, "passage_after": replacement,
+                    "replaced_claims": {row["id"]: current_hash(row) for row in original}, "claims": new_claims,
+                    "citations": [{"alias": alias, "title": row["title"], "section": row.get("section") or None,
+                                   "page": int(row["page"]) if str(row.get("page") or "").isdigit() else None,
+                                   "quote": next((part["quote"] for claim in checked["claims"] for part in claim["support"]
+                                                  if part.get("alias") == alias), "")}
+                                  for alias, row in sources.items()
+                                  if any(part.get("alias") == alias for claim in checked["claims"] for part in claim["support"])]}
+        return decision("checks_passed_awaiting_approval", accepted=True, stage="originality", proposal=proposal, **metrics)
+
     def apply(saved):
         snapshot_section(saved, section_id, job["_id"])
         target_section = next(row for row in saved["sections"] if row["id"] == section_id)
@@ -1928,6 +1978,23 @@ async def revise_originality_passage(app, job, step, project, agents, store):
 
     await persist(app, job, apply)
     return decision("verified_improvement", accepted=True, stage="originality", **metrics)
+
+
+async def originality_rewrite_step(app, job, step, saved, agents, store):
+    """One author-requested rewrite of the first flagged, rewritable passage in a section, returned as a proposal."""
+    section_id = step["section"]
+    base = {"kind": "originality_passage", "accepted": False, "attempt": 1, "section": section_id}
+    if getattr(app.state, "originality_reports", None) is None:
+        return {**base, "reason": "originality_unavailable"}
+    report = await originality_check(app.state, job["owner"], job["project"], saved, trigger="rewrite_request", run_id=job["_id"])
+    targets = originality_targets(saved["project"], report).get(section_id) or []
+    if not targets:
+        return {**base, "reason": "no_rewritable_passage"}
+    target = targets[0]
+    target["digest"] = stable_hash([section_id, target["text"], target["claim_ids"]])
+    result = await revise_originality_passage(app, job, {**step, "passage": target, "attempt": 1}, saved["project"],
+                                              agents, store, propose=True)
+    return {**result, "section": section_id, "report_id": report["_id"]}
 
 
 def originality_issue_delta(baseline, updated, section_id):

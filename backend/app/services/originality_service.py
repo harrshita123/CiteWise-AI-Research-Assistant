@@ -13,6 +13,7 @@ from .originality import ALGORITHM_VERSION, STATUS_LABELS, evaluate, manuscript_
 from .originality import corpus_fingerprint
 from .originality_corpus import build_corpus, project_sources
 from .originality_external import fetch_texts, search_records
+from .section_review import next_action, section_fingerprint, section_review
 
 
 def comparable_sections(project: dict) -> list[dict]:
@@ -107,6 +108,7 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
     report = await repository.create({
         "owner": owner, "project": project_id, "project_version": record["version"], "cache_key": key,
         "manuscript_fingerprint": manuscript_print, "corpus_fingerprint": coverage["fingerprint"],
+        "section_fingerprints": {row["id"]: section_fingerprint(row) for row in sections},
         "policy": policy, "algorithm_version": ALGORITHM_VERSION, "trigger": trigger, "attempt": attempt, "run_id": run_id,
         "coverage": {k: v for k, v in coverage.items() if k != "fingerprint"}, "duration_ms": round((monotonic() - began) * 1000, 2),
         "model_calls": 0, **result})
@@ -122,12 +124,21 @@ async def run_check(state, owner: str, project_id: str, record: dict, *, policy_
 def public_report(report: dict | None, project: dict | None = None) -> dict:
     settings = get_settings()
     flags = {"automatic_revision_enabled": settings.orchestra_automatic_originality_revision_enabled,
-             "ai_correction_enabled": settings.orchestra_ai_claim_correction_enabled}
+             "ai_correction_enabled": settings.orchestra_ai_claim_correction_enabled,
+             "rewrite_proposals_enabled": getattr(settings, "orchestra_originality_rewrite_proposals_enabled", False)}
     if not report:
-        return {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"], **flags}
+        empty = {"status": "not_checked", "status_label": STATUS_LABELS["not_checked"], **flags}
+        if project is not None:
+            empty["section_review"] = section_review(None, project, comparable_sections(project))
+            empty["next_action"] = next_action(None, empty["section_review"], False)
+        return empty
     body = {key: value for key, value in report.items() if key not in {"owner", "cache_key", "_id", "decisions"}}
     body["id"] = report["_id"]
     body.update(flags)
     if project is not None:
-        body["outdated"] = manuscript_fingerprint(comparable_sections(project)) != report.get("manuscript_fingerprint")
+        sections = comparable_sections(project)
+        body["outdated"] = manuscript_fingerprint(sections) != report.get("manuscript_fingerprint")
+        body["section_review"] = section_review(report, project, sections)
+        body["next_action"] = next_action(report, body["section_review"], body["outdated"])
+    body.pop("section_fingerprints", None)
     return body

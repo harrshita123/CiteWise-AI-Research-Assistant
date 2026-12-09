@@ -46,12 +46,12 @@ WINDOW = 4     # winnowing window
 SHINGLE = 3    # word shingle length for near-duplicate Jaccard
 
 STATUS_LABELS = {
-    "not_checked": "Not checked", "preparing_corpus": "Preparing comparison corpus", "checking": "Checking similarity",
+    "not_checked": "Not checked", "preparing_corpus": "Preparing comparison corpus", "checking": "Checking",
     "reviewing": "Reviewing matched passages", "revision_required": "Revision required",
     "regenerating": "Regenerating manuscript", "rechecking": "Rechecking",
-    "no_unresolved_issues": "No unresolved issues detected under selected policy",
+    "no_unresolved_issues": "Passed checks",
     "human_review_required": "Human review required", "insufficient_source_coverage": "Insufficient source coverage",
-    "failed": "Check failed or unavailable",
+    "failed": "Unable to verify",
 }
 
 CATEGORY_LABELS = {
@@ -233,6 +233,7 @@ class SourceDoc:
     doi: str = ""
     url: str = ""
     page: int | None = None
+    source_section: str = ""   # the source paper's own section heading, from its indexed structure
     section_id: str = ""       # for kind == "section"
     tokens: list[Token] = field(default_factory=list)
     words: list[str] = field(default_factory=list)
@@ -664,6 +665,7 @@ def evaluate(manuscript: list[dict], docs: list[SourceDoc], claims: list[dict], 
             "quoted": row.quoted, "permitted": row.category in PERMITTED, "action": ACTIONS[row.category],
             "source": {"kind": row.doc.kind, "source_id": row.doc.source_id, "paper_id": row.doc.paper_id, "title": row.doc.title,
                        "doi": row.doc.doi, "url": row.doc.url, "page": row.doc.page, "section_id": row.doc.section_id,
+                       **({"section": row.doc.source_section} if row.doc.source_section else {}),
                        "excerpt": _excerpt(row.doc, row.source_start, row.source_end)},
             "review": decision.get("decision") or "open", "review_reason": decision.get("reason", ""),
         })

@@ -3,13 +3,16 @@ import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import dotenv_values
+from starlette.concurrency import run_in_threadpool
 from pymongo import AsyncMongoClient, MongoClient
 
 from .config import get_settings
+from .dependencies import require_admin
+from .models import UserResponse
 from .telemetry import MongoConnectionTelemetry, RequestTelemetry, configure_logging, event, exception_fields, stage
 from .repositories.users import UserRepository
 from .repositories.sessions import SessionRepository
@@ -20,11 +23,12 @@ from .repositories.papers import PaperRepository
 from .repositories.conversations import ConversationRepository
 from .repositories.evaluations import EvaluationRepository
 from .routers.papers import router as papers_router
-from .routers.research import router as research_router
+from .routers.research import research_capabilities, router as research_router
 from .routers.evaluation import router as evaluation_router
 from .routers.discovery import router as discovery_router
 from .routers.studio import router as studio_router
-from .routers.orchestra import router as orchestra_router
+from .routers.orchestra import capabilities as studio_capabilities, router as orchestra_router
+from .routers.refine import router as refine_router
 from .repositories.studio_projects import StudioProjectRepository
 from .repositories.orchestra_runs import OrchestraRunRepository
 from .repositories.orchestra_cache import OrchestraCache
@@ -42,6 +46,7 @@ from .services.studio_model_runtime import StudioModelRuntime
 from .services.orchestra_runs import run_worker as run_orchestra_worker
 from .services.paper_discovery import AcademicClient, PaperDiscoveryService
 from .services.ingestion import IngestionService
+from .services.orchestra_compiler import compiler_available
 from .services.identity_worker import run_worker
 from .services.provider_coordination import ProviderCoordinator
 from .providers.ollama_answers import OllamaAnswerProvider
@@ -76,6 +81,18 @@ async def _connect_ollama_studio(app, transport):
     return True
 
 
+async def _connect_refine_model(app, transport):
+    """A separate local model for Refine & Polish. If it is not installed, refinement keeps the Studio model."""
+    try:
+        await asyncio.to_thread(transport.preflight)
+    except OllamaStudioError as exc:
+        event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="failed", reason=exc.category,
+              fallback="studio_model")
+        return
+    app.state.refine_transport = transport
+    event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
+
+
 async def _reconnect_ollama_studio(app, transport):
     while True:
         await asyncio.sleep(30)
@@ -89,7 +106,10 @@ async def _lifespan(app: FastAPI):
     event("configuration_validation", outcome="ok")
     app.state.ollama_admission = (
         OllamaAdmission(settings.ollama_shared_minute_requests, admin_only=settings.ollama_pilot_admin_only,
-                        owner_requests=settings.ollama_owner_minute_requests)
+                        owner_requests=settings.ollama_owner_minute_requests,
+                        fair=settings.ollama_fair_scheduling_enabled,
+                        interactive_wait_seconds=settings.ollama_interactive_wait_seconds,
+                        background_wait_seconds=settings.ollama_background_wait_seconds)
         if settings.ollama_shared_minute_requests else None
     )
     disconnected_studio = None
@@ -167,6 +187,12 @@ async def _lifespan(app: FastAPI):
                     await app.state.orchestra_cache.ensure_indexes()
                     if not await _connect_ollama_studio(app, transport):
                         disconnected_studio = transport
+                    refine_model = settings.studio_refine_ollama_model.strip()
+                    if refine_model and refine_model != settings.studio_ollama_model:
+                        await _connect_refine_model(app, OllamaRESTTransport(
+                            settings.studio_ollama_context_tokens, settings.studio_ollama_output_tokens,
+                            settings.studio_ollama_timeout_seconds, think=False, base_url=settings.studio_ollama_url,
+                            model=refine_model, admission=app.state.ollama_admission))
 
         with stage("research_services", announce=True):
             _configure_services(app, resources)
@@ -339,7 +365,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type", "X-Request-ID", "X-Operation-ID", ACTIVITY_HEADER],
-    expose_headers=["Retry-After", "X-Request-ID", "X-Recommendation-Operation-ID", "X-CiteWise-Verification", "X-CiteWise-Unverified"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-Recommendation-Operation-ID", "X-CiteWise-Verification", "X-CiteWise-Unverified", "X-CiteWise-Outdated"],
 )
 
 app.add_middleware(SessionRefresh)  # renewed sliding-session cookie (see security.py)
@@ -354,6 +380,7 @@ app.include_router(discovery_router)
 app.include_router(formatting_router)
 app.include_router(studio_router)
 app.include_router(orchestra_router)
+app.include_router(refine_router)
 app.include_router(originality_router)
 app.include_router(research_router)
 app.include_router(evaluation_router)
@@ -373,3 +400,48 @@ async def readiness(request: Request):
     except Exception:
         return JSONResponse({"status": "unavailable"}, status_code=503)
     return {"status": "ready"}
+
+
+def _retrieval_available(app: FastAPI) -> bool:
+    ingestion = app.state.ingestion_service
+    data = ingestion.settings.data_directory
+    model = ingestion.embeddings.model.DOWNLOAD_PATH / "onnx"
+    if not (data / "chroma" / "chroma.sqlite3").is_file():
+        return False
+    if not all((model / filename).is_file() for filename in ("model.onnx", "tokenizer.json")):
+        return False
+    ingestion.vectors.collection.count()
+    return True
+
+
+@app.get("/api/v1/admin/readiness", include_in_schema=False)
+async def component_readiness(request: Request, user: UserResponse = Depends(require_admin)) -> dict[str, str]:
+    """Operational details without changing the liveness or database probe contracts."""
+    app = request.app
+
+    async def probe(check, *args):
+        try:
+            async with asyncio.timeout(4):
+                return await check(*args)
+        except Exception as exc:
+            event("component_readiness", outcome="unavailable", **exception_fields(exc))
+            return None
+
+    database, retrieval, qa, studio = await asyncio.gather(
+        readiness(request),
+        probe(run_in_threadpool, _retrieval_available, app),
+        probe(research_capabilities, request, user),
+        probe(studio_capabilities, request, user),
+    )
+    config = get_settings()
+    socket = config.orchestra_latex_socket
+    pdf = compiler_available(config.orchestra_latex_image, socket) and (not socket or os.access(socket, os.W_OK))
+    demo = getattr(app.state, "demo_mode", False)
+    return {
+        "backend": "available",
+        "database": "available" if isinstance(database, dict) else "unavailable",
+        "document_retrieval": "available" if retrieval is True else "unavailable",
+        "research_inference": "disabled" if demo else (qa or {}).get("model_status", "unavailable"),
+        "studio_inference": "disabled" if demo else (studio or {}).get("model_status", "unavailable"),
+        "pdf_compilation": "configured" if pdf and not demo else "unavailable",
+    }
