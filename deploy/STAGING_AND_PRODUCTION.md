@@ -66,3 +66,35 @@ owner's approval. The existing deployment steps are in [README.md](README.md); h
 - Data: restore from the backup taken in step 1 only if the release corrupted data; new sign-in sessions created by
   this release then stop working (users sign in again).
 - Rehearse the application rollback on staging before the production deployment.
+
+## Originality, scientific review and formatting release (review-only)
+
+Not deployed. Follow the staging and production steps above; this section lists only what this release adds.
+
+**Settings.** Keep both release switches off (the defaults):
+`ORCHESTRA_AUTOMATIC_ORIGINALITY_REVISION_ENABLED=false` (the originality check reports; it never rewrites text) and
+`ORCHESTRA_AI_CLAIM_CORRECTION_ENABLED=false` (the experimental correction proposal is hidden and its run is refused).
+Authors correct flagged claims themselves; no model call is made by the check, the corrections or formatting.
+PDF formatting stays unavailable until `ORCHESTRA_LATEX_IMAGE` and `ORCHESTRA_LATEX_SOCKET` are set by the separate,
+approved compiler installation in [latex/README.md](latex/README.md); LaTeX source, BibTeX and the other exports work
+without it.
+
+**Data.** New collections `originality_reports` and `formatting_artifacts` (indexes by owner, project and cache key are
+created on start). Studio projects gain `scientificReview`, `corrections` and `publication` fields, which older
+projects simply lack; nothing existing is rewritten. Formatting artifacts store compiled PDFs (97 KB and 183 KB for the 4- and 8-page validation manuscripts);
+watch Atlas storage after release.
+
+**Installation.**
+1. Back up as in Production step 1, and record the current values of the `ORCHESTRA_*` settings.
+2. Deploy the reviewed commit with both switches off and compilation unconfigured; restart; check `/health`, `/ready`,
+   sign-in and one passage search.
+3. On a test project owned by a test account: run an originality check, open a flagged claim, check a correction
+   without applying it, and export LaTeX source. Confirm the journal shows `ORIGINALITY_REPORT_COMPLETED` and no 5xx.
+4. Only after the compiler is installed and approved: set the image digest and socket, restart, format IEEE and
+   Springer LNCS previews for the test project and confirm a not-ready manuscript's download returns 409.
+
+**Rollback.** Restore the previous application commit, frontend build and environment, and restart. The new
+collections and project fields are ignored by the previous release and can stay; do not delete reports, audits or
+manuscript versions, which record authors' decisions. To withdraw PDF formatting alone, clear `ORCHESTRA_LATEX_IMAGE`
+and `ORCHESTRA_LATEX_SOCKET`, restart, and stop `citewise-latex.socket`. Restore data from the backup only if the
+release corrupted it.

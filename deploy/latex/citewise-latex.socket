@@ -1,0 +1,13 @@
+[Unit]
+Description=CiteWise restricted local PDF compiler socket
+
+[Socket]
+ListenStream=/run/citewise-latex.sock
+SocketUser=root
+SocketGroup=citewise
+SocketMode=0660
+Backlog=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

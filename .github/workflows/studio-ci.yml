@@ -1,0 +1,73 @@
+name: Research Studio CI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-ci.yml'
+      - 'backend/app/**'
+      - 'backend/tests/**'
+      - 'backend/requirements*.txt'
+      - 'deploy/latex/**'
+
+permissions:
+  contents: read
+
+jobs:
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Configure test fixtures
+        run: |
+          cat > .env <<'EOF'
+          GOOGLE_CLIENT_ID=studio-ci.apps.googleusercontent.com
+          MONGODB_URI=mongodb://127.0.0.1:27017
+          JWT_SECRET=studio-ci-fixture-only-do-not-use-in-production
+          CLOUDINARY_CLOUD_NAME=studio-ci
+          CLOUDINARY_API_KEY=fixture-key
+          CLOUDINARY_API_SECRET=fixture-secret
+          EOF
+      - name: Test originality and revision safety without inference
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          python -m unittest discover -s tests -p 'test_originality*.py' -v
+          python -m unittest test_revision_gate test_ollama_studio test_final_verification -v
+      - name: Build the small TeX image and pin its runner-local digest
+        run: |
+          docker run -d --name citewise-ci-registry -p 127.0.0.1:5000:5000 registry:2
+          image=localhost:5000/citewise-latex:ci
+          docker build -t "$image" ../deploy/latex
+          docker push "$image"
+          pin=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')
+          test -n "$pin"
+          printf 'ORCHESTRA_LATEX_IMAGE=%s\n' "$pin" >> .env
+      - name: Test IEEE and Springer formatting with real PDF compilation
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          python - <<'PY'
+          import unittest
+
+          result = unittest.TextTestRunner(verbosity=2).run(
+              unittest.defaultTestLoader.loadTestsFromName("test_publication_formatting")
+          )
+          if not result.wasSuccessful() or not result.testsRun or result.skipped:
+              raise SystemExit("Real LaTeX compilation must run successfully in CI")
+          PY
+      - name: Probe the rootless compiler on AMD64 staging
+        timeout-minutes: 12
+        run: bash ../deploy/latex/check-rootless-ci.sh "$(sed -n 's/^ORCHESTRA_LATEX_IMAGE=//p' .env)"

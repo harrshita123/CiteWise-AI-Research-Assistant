@@ -13,6 +13,8 @@ import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSou
 import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
   suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
 import "../styles/studio.css";
+import OriginalityStage from "../studio/OriginalityStage";
+import FormatStage from "../studio/FormatStage";
 
 export default function ResearchStudioPage() {
   const { ownerId, demoMode } = useOutletContext<ConversationState>();
@@ -165,7 +167,13 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
       {stage === "Write" && <StudioEditor key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         saved={!saveError && !sync.pending} accountReady={sync.status === "ready"} syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy}
         onGenerationChange={setGeneratingProject}
-        onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")} />}
+        onResearch={() => changeStage("Research")} onReview={() => changeStage("Review & Export")}
+        onOriginality={() => changeStage("Originality Check")} />}
+      {stage === "Originality Check" && <OriginalityStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})}
+        onFormat={() => changeStage("Format")} />}
+      {stage === "Format" && <FormatStage key={project.id} project={project} update={update} accountReady={sync.status === "ready"}
+        syncProject={sync.syncProject} onReview={() => changeStage("Review & Export")} />}
       {stage === "Review & Export" && <StudioReview project={project} update={update} onWrite={sectionId => openWriting(sectionId ? { current: sectionId } : {})} accountReady={sync.status === "ready"}
         syncProject={sync.syncProject} adoptServerCopy={sync.adoptServerCopy} />}
     </> :

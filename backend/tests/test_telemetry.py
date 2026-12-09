@@ -161,6 +161,9 @@ class StartupLoggingTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(main, "EvaluationRepository", return_value=repository),
                     patch.object(main, "StudioProjectRepository", return_value=repository),
                     patch.object(main, "OrchestraRunRepository", return_value=repository),
+                    patch.object(main, "OriginalityReportRepository", return_value=repository),
+                    patch.object(main, "FormattingArtifactRepository", return_value=repository),
+                    patch.object(main, "ExternalTextCache", return_value=repository),
                     patch.object(main, "run_orchestra_worker", new_callable=AsyncMock),
                     self.assertLogs("uvicorn.error", level="INFO") as logs,
                 ):
@@ -183,7 +186,7 @@ class StartupLoggingTests(unittest.IsolatedAsyncioTestCase):
                     coordination.assert_not_called()
                 else:
                     self.assertEqual(names[-1], "api_ready")
-                    self.assertEqual(repository.ensure_indexes.await_count, 7)  # includes the sign-in session store
+                    self.assertEqual(repository.ensure_indexes.await_count, 10)  # includes sessions, originality reports, external texts, formatting
                     providers = next(item for item in events if item["event"] == "provider_configuration")
                     self.assertEqual((providers["openrouter"], providers["tavily"]), ("configured", "configured"))
                     coordination.return_value.close.assert_called_once()

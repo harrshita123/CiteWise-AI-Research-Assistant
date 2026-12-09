@@ -1,0 +1,36 @@
+[Unit]
+Description=CiteWise isolated manuscript compiler
+Requires=citewise-latex.socket
+After=citewise-latex.socket
+
+[Service]
+User=citewise-latex
+Group=citewise-latex
+WorkingDirectory=/opt/citewise/backend
+Environment=PYTHONDONTWRITEBYTECODE=1 ORCHESTRA_LATEX_WORKDIR=/var/lib/citewise-latex DOCKER_CONFIG=/run/citewise-latex/docker
+EnvironmentFile=/etc/citewise/latex.env
+UnsetEnvironment=DOCKER_CONTEXT
+ExecStart=/usr/bin/python3 -m app.services.latex_worker
+RuntimeDirectory=citewise-latex
+RuntimeDirectoryMode=0700
+# Job scratch must be visible to the rootless daemon, which sees only the /run entries present when it started
+# (rootlesskit --copy-up=/run). Each job directory is removed after compilation.
+StateDirectory=citewise-latex
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Home directories and /run/user stay empty; a drop-in exposes only the compiler account's rootless
+# Docker socket (BindPaths=/run/user/<uid>/docker.sock). Without it the worker fails its preflight.
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=192M
+CPUQuota=100%
+TasksMax=32
+TimeoutStopSec=50

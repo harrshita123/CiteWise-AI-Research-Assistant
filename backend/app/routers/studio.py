@@ -23,6 +23,7 @@ from ..models import UserResponse
 from ..providers.gemini_reference_topics import GeminiReferenceTopics
 from ..providers.gemini_studio import GeminiStudioAdapter
 from ..repositories.studio_projects import ProjectConflict, ProjectDeleted
+from ..services.claim_correction import keep_server_owned
 from ..services.evidence_acquisition import acquire_evidence, extract_evidence
 from ..services.pdf_structure import analyze_pdf_structure
 from ..services.publication_identity import extracted_paper_metadata
@@ -571,6 +572,8 @@ async def save_project(project_id: UUID, body: ProjectSave, request: Request,
     with stage("studio_draft_save", operation_id=operation) as timing:
         store = repository(request)
         validate(body.project, operation)
+        saved = await store.find(user.id, operation)
+        keep_server_owned((saved or {}).get("project"), body.project)
         try:
             version = await store.save(user.id, operation, body.version, body.project)
         except ProjectDeleted:

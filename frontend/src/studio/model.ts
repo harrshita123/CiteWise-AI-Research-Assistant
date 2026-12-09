@@ -1,8 +1,9 @@
+import type { CorrectionAudit, ScientificIssue } from "./scientificIssues";
 import type { LiteratureReview } from "./reviewMatrix";
 import type { OrchestraMaterials } from "./orchestraApi";
 
 export type Mode = "new" | "similar";
-export const studioStages = ["Understand", "Research", "Write", "Review & Export"] as const;
+export const studioStages = ["Understand", "Research", "Write", "Originality Check", "Format", "Review & Export"] as const;
 export type StudioStage = typeof studioStages[number];
 export type Source = {
   id: string; title: string; authors: string; date: string; url: string;
@@ -108,6 +109,21 @@ export type Project = {
   current: string; claims: Claim[]; suggestions: Suggestion[]; versions: Version[]; feedback: string;
   ratings: Record<string, string>;
   literatureReview?: LiteratureReview;
+  /** Latest originality state written by the orchestrator (the report itself is stored server-side). */
+  originality?: { status: string; reportId?: string; attempt?: number; runId?: string; updated?: string;
+    adjustedSimilarity?: number | null; rawSimilarity?: number | null; needsAuthor?: string[]; stopped?: string | null; restored?: string[];
+    literature?: Record<string, { matches: number; matched_sources: string[]; pages: number[]; missing_attribution: number;
+      alternative_passages: number; distinct_sources: number; needs_more_sources: boolean }> };
+  /** Server-owned: claims the evidence check flagged for author review, kept apart from similarity matches. */
+  scientificReview?: { issues: ScientificIssue[] };
+  /** Server-owned audit of proposed, applied, rejected and author-confirmed claim corrections. */
+  corrections?: CorrectionAudit[];
+  /** Author choices for the originality review; external_discovery is an explicit opt-in. */
+  originalityPolicy?: { external_discovery?: boolean; external_limit?: number; max_revision_attempts?: number } | null;
+  /** Publication metadata entered by the author for formatted output; nothing here is generated. */
+  publication?: { template?: string; full_width_figures?: string[]; authors?: { name: string; department: string; organization: string; city: string;
+    country: string; email: string; orcid: string; corresponding: boolean }[]; running_title?: string;
+    disclosure_of_interests?: string; acknowledgements?: string; page_limit?: number };
 };
 
 export const steps: Record<Mode, string[]> = {

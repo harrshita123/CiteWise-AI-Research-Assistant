@@ -60,8 +60,36 @@ def _latex_char(char):
     return f"{{[}}U+{code:04X}{{]}}"
 
 
+def _cyrillic(char):
+    return 0x0400 <= ord(char) <= 0x052F
+
+
 def escape(value):
-    return "".join(_latex_char(char) for char in str(value) if ord(char) >= 32 or char in "\n\t")
+    """LaTeX-safe text. Runs of Cyrillic letters (author names, titles) are kept as typed and wrapped in \\cwcyr,
+    which a document defines with cyrillic_preamble() only when its source contains them."""
+    out, run = [], []
+    for char in str(value):
+        if ord(char) < 32 and char not in "\n\t":
+            continue
+        if _cyrillic(char):
+            run.append(char)
+            continue
+        if run:
+            out.append("\\cwcyr{" + "".join(run) + "}")
+            run = []
+        out.append(_latex_char(char))
+    if run:
+        out.append("\\cwcyr{" + "".join(run) + "}")
+    return "".join(out)
+
+
+def cyrillic_preamble(*sources, main_encoding):
+    """Preamble lines that typeset \\cwcyr runs in T2A, keeping the document's own main font encoding.
+    Empty when no source uses Cyrillic, so other documents are unchanged."""
+    if not any("\\cwcyr{" in (source or "") for source in sources):
+        return []
+    return [f"\\usepackage[T2A,{main_encoding}]{{fontenc}}",
+            "\\DeclareRobustCommand{\\cwcyr}[1]{{\\fontencoding{T2A}\\selectfont #1}}"]
 
 
 CITING_STATUSES = {"Supported", "Partially supported", "Not checked"}
@@ -160,7 +188,7 @@ def escape_author(value):
                    escape(value.replace("{", "\ue000").replace("}", "\ue001")))
 
 
-def bib_entry(number, identity):
+def bib_entry(number, identity, links="note"):
     """One BibTeX entry from validated metadata only. Journal articles use @article so standard styles print
     the venue; the DOI link goes in ``note`` because ``plain``-family styles ignore ``doi`` and ``url``."""
     from .manuscript_plan import person_names
@@ -180,9 +208,12 @@ def bib_entry(number, identity):
     lines = [f"  {name} = {{{escape(value)}}}" if name != "author" else f"  author = {{{escape_author(value)}}}"
              for name, value in fields.items() if value]
     notes = ["Publication metadata not yet verified"] if identity.get("unverified") else []
-    if link:
+    # links: "note" for plain-family styles (they ignore doi and url), "url" for IEEEtran (prints url, ignores doi),
+    # "doi" for splncs04 (prints the doi field itself; a url is added only when there is no DOI).
+    if link and not (links == "doi" and lines and any(line.startswith("  doi =") for line in lines)):
         lines.append("  url = {" + link + "}")
-        notes.append("\\url{" + link + "}")
+        if links == "note":
+            notes.append("\\url{" + link + "}")
     if notes:  # BibTeX keeps only one note field
         lines.append("  note = {" + ". ".join(notes) + "}")
     return f"@{'article' if venue else 'misc'}{{ref{number},\n" + ",\n".join(lines) + "\n}"
@@ -300,6 +331,8 @@ def manuscript_files(project, paper_meta, venue, figures=(), disclosure="", cita
             tex.append("\\nocite{*}")
         tex.extend(("\\bibliographystyle{" + bibstyle + "}", "\\bibliography{references}"))
     tex.append("\\end{document}")
+    start = tex.index("\\begin{document}")
+    tex[start:start] = cyrillic_preamble(*tex, *bib, main_encoding="T1" if "[T1]{fontenc}" in packages else "OT1")
     files["manuscript.tex"] = "\n\n".join(tex).encode()
     files["references.bib"] = "\n\n".join(bib).encode()
     if venue != "article":

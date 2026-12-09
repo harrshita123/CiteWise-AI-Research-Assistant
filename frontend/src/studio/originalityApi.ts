@@ -1,0 +1,39 @@
+import { observedFetch } from "../services/telemetry";
+import type { FormattingArtifact, OriginalityReport, TemplateProfile } from "./originality";
+
+const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1/studio/projects";
+const project = (id: string) => `/${encodeURIComponent(id)}`;
+
+async function request<T>(path: string, body?: object): Promise<T> {
+  const response = await observedFetch("studio", base + path, {
+    credentials: "include",
+    ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = problem?.detail;
+    const message = typeof detail === "string" ? detail
+      : detail && typeof detail === "object" && "message" in detail ? String((detail as { message: string }).message)
+      : Array.isArray(detail) ? "Check the entered values." : "CiteWise could not complete this request.";
+    throw new Error(message);
+  }
+  return response.json() as Promise<T>;
+}
+
+export type ReportHistoryRow = { id: string; created: string; status: string; attempt: number; trigger: string;
+  adjusted_similarity: number | null; raw_similarity: number | null; open_issues: number | null; run_id?: string | null };
+
+export const originalityReport = (id: string) => request<OriginalityReport>(`${project(id)}/originality`);
+export const originalityHistory = (id: string) => request<ReportHistoryRow[]>(`${project(id)}/originality/history`);
+export const runOriginalityCheck = (id: string, version: number) => request<OriginalityReport>(`${project(id)}/originality`, { version });
+export const decideMatch = (id: string, report: string, match: string, decision: "resolved" | "dismissed" | "open", reason = "") =>
+  request<OriginalityReport>(`${project(id)}/originality/${encodeURIComponent(report)}/matches/${encodeURIComponent(match)}`, { decision, reason });
+
+export const publicationTemplates = () => request<{ templates: TemplateProfile[]; pdf_preview: boolean; note: string }>("/publication-templates");
+export const latestFormatting = (id: string, template?: string) =>
+  request<{ artifact: FormattingArtifact | null; revision: { version: number; fingerprint: string } }>(
+    `${project(id)}/format${template ? `?template=${encodeURIComponent(template)}` : ""}`);
+export const formatManuscript = (id: string, body: { version: number; template: string; final?: boolean;
+  allow_unverified_draft?: boolean; disclosure?: string; figures?: string[] }) => request<FormattingArtifact>(`${project(id)}/format`, body);
+export const formattedPdfUrl = (id: string, artifact: string, download = false) =>
+  `${base}${project(id)}/format/${encodeURIComponent(artifact)}/pdf${download ? "?download=1" : ""}`;

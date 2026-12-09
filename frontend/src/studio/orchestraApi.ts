@@ -1,9 +1,10 @@
 import { observedFetch } from "../services/telemetry";
 
 export type OrchestraTask = "outline" | "literature" | "section" | "refine" | "verify" | "figure" | "manuscript" | "review_manuscript" | "matrix"
-  | "verify_manuscript" | "assist" | "section_action";
+  | "verify_manuscript" | "assist" | "section_action" | "originality_revision" | "claim_correction";
 export type SectionAction = "regenerate" | "expand" | "improve" | "review" | "correct";
 export type OrchestraVenue = "article" | "cvpr2025" | "iclr2025";
+export type ExportVenue = OrchestraVenue | "ieee_conference" | "springer_lncs";
 export type OrchestraMaterials = { notes: string; methodology: string; study_state: "proposal" | "completed" | "unspecified"; results: string; guidelines: string };
 export type OrchestraFigure = { chart: "line" | "bar" | "scatter" | "distribution" | "conceptual"; title: string;
   caption: string; x: string; y: string; units: string; data_csv: string; concepts: string; assisted: boolean };
@@ -23,6 +24,8 @@ export type OrchestraRun = { id: string; project_version: number; task: Orchestr
   "awaiting_review" | "completed" | "failed" | "cancelled"; stages: string[]; cursor: number; reason?: string | null;
   stage_sections?: (string | null)[];
   stage_retries?: boolean[];
+  stage_actions?: (string | null)[];
+  stage_attempts?: (number | null)[];
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
   retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
 export type OrchestraCapabilities = { upstream: string; model_transport: boolean; pdf_export: boolean; model_provider?: string | null; model?: string | null };
@@ -64,16 +67,35 @@ export const orchestraRuns = (id: string, signal?: AbortSignal) => json<Orchestr
 export const orchestraRun = (id: string, run: string, signal?: AbortSignal) => json<OrchestraRun>(runPath(id, run), undefined, signal);
 export const startOrchestra = (id: string, body: { version: number; task: OrchestraTask; section_id?: string;
   instructions: string; venue: OrchestraVenue; figure?: OrchestraFigure; prepare_matrix?: boolean;
-  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string }) =>
+  length?: "concise" | "standard" | "detailed"; action?: SectionAction; replace?: boolean; excerpt?: string; claim_id?: string }) =>
   json<OrchestraRun>(`${projectPath(id)}/runs`, body);
 export const performRunAction = (id: string, run: string, action: "cancel" | "retry" | "review", body: object = {}) =>
   json<OrchestraRun>(`${runPath(id, run)}/${action}`, body);
+/** The author keeps a flagged claim after checking its source; the note is kept in the correction audit. */
+export const decideScientificIssue = (id: string, issue: string, body: { version: number; decision: "author_confirmed"; note: string }) =>
+  json<{ version: number }>(`/${encodeURIComponent(id)}/scientific-issues/${encodeURIComponent(issue)}`, body);
+/** Exact passages of an approved source near the author's statement, with PDF pages (no model call). */
+export type IssuePassage = { passage_id: string; source_id: string; paper_id: string; locator: string; page: number | null; quote: string; text: string };
+/** A correction target: the claim behind an open scientific issue, or a cited statement behind a similarity match. */
+export type CorrectionTarget = { kind: "scientific-issues" | "claims"; id: string };
+const targetPath = (id: string, target: CorrectionTarget) => `/${encodeURIComponent(id)}/${target.kind}/${encodeURIComponent(target.id)}`;
+export const lookupCorrectionEvidence = (id: string, target: CorrectionTarget, body: { source_id: string; text: string }) =>
+  json<{ source_id: string; title: string; passages: IssuePassage[] }>(`${targetPath(id, target)}/evidence`, body);
+/** The author's own corrected statement and citation: checked first (apply false), then applied after review. */
+export type ManualCorrectionResult = { status: "ready" | "applied" | "evidence_check_failed"; version: number;
+  rules?: string[]; citation?: { source_id: string; passage_id: string; locator: string; quote: string };
+  preview?: { before: string; after: string; sectionBefore: string; sectionAfter: string;
+    citations: { source_id: string; passage_id: string; locator: string; quote: string }[] };
+  scientific?: { open: number }; originality?: { status: string; adjusted_similarity: number | null; open_issues: number } | null };
+export const submitCorrection = (id: string, target: CorrectionTarget, body: { version: number; claim_hash: string; text: string;
+  source_id: string; passage_id: string; apply: boolean }) =>
+  json<ManualCorrectionResult>(`${targetPath(id, target)}/correction`, body);
 /** Current publication status of each cited source from the Library (no model or provider call). */
 export type ReferenceStatus = { paperId: string; status: string | null; reason_code: string | null; verified: boolean };
 export const referenceStatus = (id: string, signal?: AbortSignal) =>
   json<{ references: Record<string, ReferenceStatus> }>(`${projectPath(id)}/reference-status`, undefined, signal);
 export const orchestraFigureUrl = (id: string, run: string) => base + runPath(id, run) + "/figure";
-export const orchestraExport = (id: string, body: {version: number; venue: OrchestraVenue;
+export const orchestraExport = (id: string, body: {version: number; venue: ExportVenue;
   format: "archive" | "latex" | "bibtex" | "pdf" | "docx" | "markdown"; figures: string[]; disclosure: string;
   citation_style?: "numeric" | "none"; allow_unverified_draft?: boolean }) =>
   fetchOrchestra(`${projectPath(id)}/export`, body);

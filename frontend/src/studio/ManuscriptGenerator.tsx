@@ -8,6 +8,7 @@ export type SectionRequest = { sectionId: string; action: SectionAction; replace
 const ACTION_LABELS: Record<SectionAction, string> = { regenerate: "Rewriting section", expand: "Adding evidence to section",
   improve: "Improving section", review: "Reviewing statements", correct: "Correcting from evidence" };
 import { getStudioProject } from "./studioApi";
+import { originalityStageLabel } from "./originality";
 import { isActive, latestWritingRun, mergeRun, shouldAdopt, TERMINAL } from "./runSync";
 
 const DRAFTING = new Set(["section", "literature", "keywords", "search_methods", "results", "author_methods"]);
@@ -35,6 +36,12 @@ export const friendlyReasons: Record<string, string> = {
   section_not_generated: "This section is built from your project records and is not written by the AI.",
 };
 
+const ORIGINALITY_STATUS: Record<string, string> = {
+  no_unresolved_issues: "no unresolved issues detected under the selected policy", revision_required: "revision required",
+  human_review_required: "human review required", insufficient_source_coverage: "insufficient source coverage",
+  regenerating: "revising affected sections", failed: "check unavailable",
+};
+
 export function progressLabel(run: OrchestraRun | undefined, project: Project) {
   if (!run) return "";
   if (run.status === "completed") return "Ready for review";
@@ -49,6 +56,9 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
     return `${label}${section ? ` · ${section.title}` : ""}`;
   }
   const section = project.sections.find(item => item.id === run.stage_sections?.[run.cursor]);
+  const originality = originalityStageLabel(role, run.stage_attempts?.[run.cursor], run.stage_actions?.[run.cursor]);
+  if (originality) return `${originality}${section ? ` · ${section.title}` : ""}`;
+  if (role === "final_verify" && run.stage_attempts?.[run.cursor]) return "Verifying supporting evidence again";
   if (role === "matrix") return "Analyzing literature";
   if (role && DRAFTING.has(role) && run.stage_retries?.[run.cursor]) return `Finding more evidence${section ? ` · ${section.title}` : ""}`;
   if (role && DRAFTING.has(role)) return `Writing manuscript${section ? ` · ${section.title}` : ""}`;
@@ -60,19 +70,19 @@ export function progressLabel(run: OrchestraRun | undefined, project: Project) {
 export function sectionProgress(run: OrchestraRun) {
   // A retry redrafts a section verification emptied; it is not an additional section.
   const drafting = run.stages.map((role, index) => ({ role, index }))
-    .filter(item => DRAFTING.has(item.role) && !run.stage_retries?.[item.index]);
+    .filter(item => DRAFTING.has(item.role) && !run.stage_retries?.[item.index] && run.stage_actions?.[item.index] !== "originality");
   return { done: drafting.filter(item => item.index < run.cursor).length, total: drafting.length };
 }
 
 type Props = {
   project: Project; accountReady: boolean; syncProject: (project: Project) => Promise<number>;
   adoptServerCopy: (project: Project, version: number) => void; onRunChange: (run: OrchestraRun | undefined) => void;
-  onResearch: () => void; onReview: () => void; request?: SectionRequest;
+  onResearch: () => void; onReview: () => void; onOriginality?: () => void; request?: SectionRequest;
   /** Called once a section request is accepted, so the caller clears it and a re-mount cannot submit it again. */
   onRequestTaken?: () => void;
 };
 
-export default function ManuscriptGenerator({ project, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview, request, onRequestTaken }: Props) {
+export default function ManuscriptGenerator({ project, accountReady, syncProject, adoptServerCopy, onRunChange, onResearch, onReview, onOriginality, request, onRequestTaken }: Props) {
   const [capabilities, setCapabilities] = useState<OrchestraCapabilities>();
   const [run, setRun] = useState<OrchestraRun>();
   const [busy, setBusy] = useState(false);
@@ -198,6 +208,8 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
       {run && ["failed", "cancelled"].includes(run.status) && !RETRYABLE_STOP.has(run.reason ?? "") &&
         <button className="studio-button secondary" type="button" disabled={busy}
           onClick={() => void act(async () => setRun(await performRunAction(id, run.id, "retry")))}>Resume</button>}
+      {run?.status === "completed" && onOriginality && (run.task === "manuscript" || run.task === "originality_revision") &&
+        <button className="studio-button" type="button" onClick={onOriginality}>Originality report</button>}
       {run?.status === "completed" && <button className="studio-button secondary" type="button" onClick={onReview}>Review &amp; export</button>}
     </div>
     {!accountReady && <p role="status">Connect account storage to generate and save your manuscript.</p>}
@@ -217,6 +229,9 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
       {verification.removed.length > 0 && ` · ${verification.removed.length} removed for lack of support`}
       {verification.emptySections.length > 0 && ` · ${verification.emptySections.length} sections need more evidence or your input`}.
     </p>}
+    {run?.status === "completed" && project.originality?.status && <p className="studio-note" role="status">
+      Originality check: {ORIGINALITY_STATUS[project.originality.status] ?? project.originality.status.replaceAll("_", " ")}
+      {typeof project.originality.adjustedSimilarity === "number" && ` · ${project.originality.adjustedSimilarity}% textual similarity`}.</p>}
     {error && <p role="alert" className="studio-note">{error}</p>}
     <details className="studio-advanced"><summary>Writing settings</summary>
       <div className="studio-pair">

@@ -45,6 +45,11 @@ class OrchestraRunRepository:
     async def list(self, owner, project):
         return await self.collection.find({"owner": owner, "project": project}).sort("created", -1).limit(12).to_list(12)
 
+    async def accepted_figures(self, owner, project, limit=8):
+        """Figure runs the author accepted, newest first (not limited to the most recent runs of other kinds)."""
+        return await self.collection.find({"owner": owner, "project": project, "request.task": "figure", "decision": "accepted"}
+                                          ).sort("created", -1).limit(limit).to_list(limit)
+
     @staticmethod
     def fence(job):
         return {"_id": job["_id"], "status": "running", "lease": job["lease"], "cursor": job["cursor"]}
@@ -76,14 +81,21 @@ class OrchestraRunRepository:
             "$inc": {"dispatches": -1, "reserved_tokens": -token_reservation},
         })
 
-    async def finish_step(self, job, artifact, final_status="awaiting_review"):
-        complete = job["cursor"] + 1 == len(job["stages"])
+    async def finish_step(self, job, artifact, final_status="awaiting_review", extend=None):
+        """Record a finished step. ``extend`` appends stages decided by this step (a bounded originality revision)."""
+        complete = job["cursor"] + 1 == len(job["stages"]) and not extend
         status = final_status if complete else "pending"
         fields = {"status": status, "updated": now()}
         if complete and final_status == "completed":
             fields["decision"] = "accepted"
-        result = await self.collection.update_one(self.fence(job), {"$push": {"artifacts": artifact},
-            "$inc": {"cursor": 1}, "$set": fields,
+        push = {"artifacts": artifact}
+        increments = {"cursor": 1}
+        if extend:
+            push["stages"] = {"$each": list(extend)}
+            increments["expected_dispatches"] = sum(row.get("estimated_batches", 1) for row in extend
+                                                    if row["role"] not in {"originality_check", "originality_literature", "originality_outline", "publication_format", "references"})
+        result = await self.collection.update_one(self.fence(job), {"$push": push,
+            "$inc": increments, "$set": fields,
             "$unset": {"lease": "", "lease_until": "", "reason": "", "ready_at": "", "step_retries": ""}})
         return bool(result.matched_count)
 

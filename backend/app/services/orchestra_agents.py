@@ -233,6 +233,20 @@ POLICY = (
 OUTPUT_LIMIT = 2400
 INPUT_BYTES_LIMIT = 48_000
 MODELS = GeminiStudioModels()
+PASSAGE_REVISION_PROMPT = (
+    "Replace only the selected passage in draft. Use the approved evidence to reconstruct each listed finding "
+    "in a different sentence structure and wording. The matched wording is what the originality check flagged. "
+    "Avoid repeating it while keeping necessary technical terms, exact values and units, populations, direction, "
+    "experimental conditions and uncertainty. Attribute each finding in the third person. For an attribution issue, "
+    "identify the actual study with the approved evidence ID. When there are multiple sources, put related "
+    "findings next to each other and keep each source's evidence separate. For linked assertions, preserve each "
+    "finding and cite the exact approved passage or passages that support it. Do not infer broader results from the "
+    "experiment link. Give one grammatically complete sentence per segment, including an explicit subject, "
+    "ending in sentence punctuation. Do not include bracketed references or evidence IDs in the sentence. Use the schema "
+    "with the passage ID that directly supports it. Preserve every finding. If any cannot be expressed faithfully, "
+    "return no segments and name the missing evidence. Keep any necessary existing quotation accurately attributed. "
+    "Do not add quotations or manuscript framing."
+)
 LOCAL_BRIEFS = {
     "outline": "Propose three to five manuscript sections from the research idea and approved evidence. Use supplied passage IDs only. List missing evidence rather than inventing it.",
     "literature": "Write at most three short literature-review sentences, one per segment. Each sentence must paraphrase a single exact passage from the same work. Never transfer examples or findings across works. Reference only the passage that directly states every factual detail. Omit details that need another passage. Follow the instructions in the input. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually. A passage may carry design (the source's study design) and secondary (it reports other publications' work). Describe evidence by its design (for example 'a simulation study', 'a cross-sectional survey', 'a review of earlier trials'); never present simulated or hypothetical results as observed data, a hypothesis or proposal as a finding, or work cited in a secondary passage as the source's own experiment. Keep the passage's certainty: an association stays an association, never a cause, and hedges such as 'may' or 'suggests' stay in the sentence.",
@@ -240,6 +254,7 @@ LOCAL_BRIEFS = {
     "refine": "Revise the supplied section and follow the author's instructions (improve, expand or rewrite). Preserve scope and qualifications. Return up to seven complete factual sentences, each citing the supplied passage ID that states it. Omit unsupported prose. Attribute every finding to its source in the third person (for example 'One survey reports' or 'A cohort study found'). Never write 'we', 'our', 'this study', 'this paper' or 'this review' about a source's own work, and never copy bracketed citation numbers or author-year citations from a passage. Make every sentence understandable on its own: name its subject instead of starting with 'This', 'These', 'It' or 'Such', because sentences are checked and may be removed individually.",
     "assist": "Answer the author's request about the selected text or section using only the supplied passages. Write up to five clear sentences, each citing the passage ID that supports it. If the passages do not answer the request, say what evidence is missing instead.",
     "revise": "Each claim below was not supported by its source extracts. Rewrite each claim as one complete academic sentence that states only what its listed extract_ids say, and return the extract IDs you used. Keep the claim's topic, but correct or narrow facts, numbers, scope and direction to match the extracts. Never add information that the extracts do not state. Return empty text and no extract IDs when the extracts do not support any version of the claim.",
+    "correct_claim": "Each claim below attributes a finding to a method, condition, population or value that its source extracts do not support for it. Write one complete academic sentence for the manuscript that states the finding exactly as its listed extract_ids report it, naming the method, condition, population and values the extract names, and return the extract IDs you used. Write about the research itself, never about the claim, the extracts, the evidence or a disagreement between them, and do not state what something fails to achieve. Keep the extract's certainty and add nothing the extracts do not state. Return empty text and no extract IDs when no extract states a finding on the claim's subject.",
     "verify": "Evaluate each claim against the numbered extracts from its listed passages. Select support_id or opposition_id from the supplied extracts, using an empty string when none applies. Mark claims unsupported when scope, facts or numbers do not match. A topic match alone is insufficient. A claim with a context field is one part of a longer sentence: judge only its own text, reading it in that context. Return one judgment per claim.",
 }
 
@@ -314,6 +329,8 @@ class OrchestraAgents:
                 "for every factual sentence. Say what evidence is missing when the passages do not answer it.",
                 context, DraftResult, operation)
         if role in {"section", "refine"}:
+            if role == "refine" and context.get("revision_type") == "originality_passage":
+                return self._call(role, PASSAGE_REVISION_PROMPT, context, GroundedLocalDraft, operation)
             writer = SectionWritingAgent()
             if "citation_bank" in context:
                 context = {**context, "citation_library": writer._format_citation_library(context["citation_bank"]),
@@ -379,7 +396,9 @@ class OrchestraAgents:
             used = {key for claim in claims for key in claim["extract_ids"]}
             if not used:
                 return {"revisions": []}
-            result = self._call(role, LOCAL_BRIEFS[role], {"claims": claims,
+            # An author-requested correction follows the source's attribution instead of keeping the claim's subject.
+            brief = "correct_claim" if context.get("purpose") == "correction" else role
+            result = self._call(brief, LOCAL_BRIEFS[brief], {"claims": claims,
                                 "extracts": {key: extracts[key][1] for key in extracts if key in used}},
                                 RevisionResult, operation,
                                 enums={("RevisionRow", "claim_id"): [claim["claim_id"] for claim in claims]})
@@ -442,8 +461,10 @@ class OrchestraAgents:
         response = {}
         provider = getattr(self.transport, "name", None)
         provider = provider if isinstance(provider, str) else "Gemini"
+        passage_revision = role == "refine" and values.get("revision_type") == "originality_passage"
         if provider == "Ollama":
-            prompt = LOCAL_BRIEFS.get(role, prompt)
+            if not passage_revision:
+                prompt = LOCAL_BRIEFS.get(role, prompt)
             if role == "assist" and schema is DraftResult:
                 schema = GroundedLocalDraft
             if schema is DraftResult:
@@ -454,17 +475,18 @@ class OrchestraAgents:
             if schema is GroundedLocalDraft:
                 sentence_target = values.get("sentence_target", "")
                 maximum = {"seven to ten": 10, "ten to fourteen, in two or three paragraphs": 14}
-                response_schema["properties"]["segments"]["maxItems"] = maximum.get(sentence_target, 7)
+                response_schema["properties"]["segments"]["maxItems"] = 6 if passage_revision else maximum.get(sentence_target, 7)
             for (definition, field), allowed in (enums or {}).items():
                 # Constrained decoding: the model can only answer about the claims it was given.
                 if allowed:
                     response_schema["$defs"][definition]["properties"][field]["enum"] = list(dict.fromkeys(allowed))
             if extract_ids:
                 response_schema["$defs"]["LocalMatrixCell"]["properties"]["extract_id"]["enum"] = list(extract_ids)
-            if provider == "Ollama" and schema in {GroundedLocalDraft, OutlineResult}:
+            if (provider == "Ollama" or passage_revision) and schema in {GroundedLocalDraft, OutlineResult}:
                 item = "GroundedLocalSegment" if schema is GroundedLocalDraft else "OutlineSection"
                 passage_key = "approved_evidence" if schema is OutlineResult else "passages"
-                aliases = [row["id"] for row in values[passage_key][:8]]
+                passages = values[passage_key] if passage_revision else values[passage_key][:8]
+                aliases = [row["id"] for row in passages]
                 if aliases:
                     response_schema["$defs"][item]["properties"]["evidence_ids"]["items"]["enum"] = aliases
             payload = {"systemInstruction": {"parts": [{"text": POLICY + prompt}]},

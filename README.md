@@ -94,6 +94,8 @@ Studio **evidence coverage** measures support among assessed statements. A draft
 | **Understand** | Clarify the topic and scope, analyze a reference structure where selected, and refine a research plan. |
 | **Research** | Discover literature, inspect and approve sources, acquire accessible text, and prepare evidence. Record methods, datasets, sample sizes, findings, and evidence locations in a literature comparison table. |
 | **Write** | Work from a structured outline. Generate or edit sections progressively, inspect section evidence, and retain completed work through checkpoints. |
+| **Originality Check** | Compare the manuscript with the project's accessible sources (no model call), see measured textual similarity with its denominator, inspect highlighted matches side by side with the source, and let CiteWise return to the literature and revise affected sections within a bounded number of attempts. |
+| **Format** | Typeset the same manuscript with the official IEEE Conference or Springer LNCS template, preview the compiled PDF, enter author metadata and resolve validation issues. Switching templates makes no model call. |
 | **Review & Export** | Review coverage, publication status, references, and unresolved claims. Build and approve figures, diagrams, or comparison tables before export. |
 
 The **Research Assistant** can improve, expand, or rewrite a section, explain selected text, compare studies, identify missing information, and answer questions about approved sources. Section actions support reviewing statements, looking for stronger or additional evidence, correcting from evidence, and restoring an earlier version. Editing tools preserve author control over suggested revisions.
@@ -103,13 +105,13 @@ The **Research Assistant** can improve, expand, or rewrite a section, explain se
 | Format | Output |
 | --- | --- |
 | **Word (DOCX)** | Editable manuscript with references and applicable figures. |
-| **PDF** | Compiled manuscript through the configured LaTeX runtime. |
+| **PDF** | Compiled manuscript through the configured LaTeX runtime, including IEEE Conference (two-column) and Springer LNCS (single-column) formats. |
 | **LaTeX** | Editable typesetting source for further formatting. |
 | **BibTeX** | Bibliography records for the manuscript references. |
 | **Markdown** | Portable manuscript text for editing and review. |
 | **Source ZIP** | Manuscript sources and associated bibliography or figure assets. |
 
-Review the references, citation style, applicable venue settings, and AI-use disclosure before submission. Final exports apply evidence and reference checks. Eligible draft exports can be downloaded with draft labeling while unresolved items remain.
+See [docs/originality-and-formatting.md](docs/originality-and-formatting.md) for the originality review, automatic revision and template details. Review the references, citation style, applicable venue settings, and AI-use disclosure before submission. Final exports apply evidence and reference checks. Eligible draft exports can be downloaded with draft labeling while unresolved items remain.
 
 ## Product showcase
 
@@ -302,6 +304,8 @@ Stateful routes use an authenticated session and scope reads and writes to the a
 | Academic discovery | `GET /api/v1/discovery`, `GET /api/v1/discovery/record`, `POST /api/v1/discovery/studio` | Search bibliographic records and discover project sources. |
 | Research projects | `GET /api/v1/studio/projects`, `POST /api/v1/studio/projects/{project_id}/understand`, `POST /api/v1/studio/projects/{project_id}/prepare`, `POST /api/v1/studio/projects/{project_id}/save` | Plan, prepare, save, and reopen project state. |
 | Writing and assistant | `POST /api/v1/studio/projects/{project_id}/orchestra/runs`, `GET /api/v1/studio/projects/{project_id}/orchestra/runs/{run}`, `POST /api/v1/studio/projects/{project_id}/orchestra/runs/{run}/review` | Submit a job, poll progress, and review artifacts. |
+| Originality | `GET/POST /api/v1/studio/projects/{project_id}/originality`, `POST /api/v1/studio/projects/{project_id}/originality/{report}/matches/{match}` | Run or reopen the deterministic originality check and record review decisions. |
+| Formatting | `GET /api/v1/studio/projects/publication-templates`, `POST /api/v1/studio/projects/{project_id}/format`, `GET /api/v1/studio/projects/{project_id}/format/{artifact}/pdf` | Format with a publication template, validate and preview the compiled PDF. |
 | Export | `POST /api/v1/studio/projects/{project_id}/orchestra/export` | Download a selected output format after the applicable review checks. |
 
 **Example request** for `POST /api/v1/research/ask`. Replace the paper ID with an owned PDF and supply the authenticated session.
