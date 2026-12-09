@@ -40,3 +40,10 @@ test("audit labels never present an author's acknowledgement or an evidence-rule
   assert.match(auditLabel({ status: "applied", method: "model_proposal" }), /after author approval/);
   assert.match(auditLabel({ status: "evidence_check_failed" }), /not applied/);
 });
+
+test("issue explanations are complete plain sentences", async () => {
+  const { issueExplanation } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  assert.equal(issueExplanation("missing_method_or_named_term"),
+    "The method in your manuscript does not match the method described in the cited source.");
+  assert.match(issueExplanation("some_new_rule"), /^This statement needs checking: .*\.$/);
+});
