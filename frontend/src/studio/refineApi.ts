@@ -38,3 +38,12 @@ export const applyRefinement = (projectId: string, body: { version: number; run_
 
 export const restoreSection = (projectId: string, body: { version: number; section_id: string }) =>
   post<{ version: number; project: Project }>(projectId, "restore", body);
+
+export type WritingIssue = { category: string; excerpt: string; severity: "error" | "suggestion"; explanation: string;
+  replacement: string | null; segment?: string };
+export type CandidateCheck = { missing_protected: string[]; new_numbers: string[];
+  writing: { introduced: WritingIssue[]; remaining: WritingIssue[]; limitations: string };
+  mode: { status: "passed" | "failed" | "unchanged"; detail?: string } };
+/** Re-check edited or partly accepted text without a model: protected content, numbers, writing rules, mode direction. */
+export const checkCandidate = (projectId: string, body: { original: string; text: string; mode: string; frozen: string[] }) =>
+  post<CandidateCheck>(projectId, "check", body);

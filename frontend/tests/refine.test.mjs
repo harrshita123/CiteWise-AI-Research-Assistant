@@ -6,6 +6,11 @@ import { transformWithOxc } from "vite";
 const file = new URL("../src/studio/refine.ts", import.meta.url);
 const { code } = await transformWithOxc(await readFile(file, "utf8"), file.pathname);
 const refine = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+async function importTs(path) {
+  const url = new URL(path, import.meta.url);
+  const { code: source } = await transformWithOxc(await readFile(url, "utf8"), url.pathname);
+  return import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+}
 
 const BODY = "Smith et al. (2020) found a gain (Fig. 2). It was small.\n\nA second paragraph follows. It ends here.";
 
@@ -82,4 +87,41 @@ test("a proposal is rebuilt from its own original text, not from text saved late
   result.end = 19;
   assert.equal(refine.proposalText(result, new Set(["s1", "s2"])), "First. Second.");
   assert.equal(refine.proposalText(result, new Set(["s2"])), "One. Second.");
+});
+
+test("removed and added words are separated so they never read as one word", () => {
+  const parts = refine.readableDiff([{ kind: "same", text: "a " }, { kind: "removed", text: "big" }, { kind: "added", text: "substantial" },
+    { kind: "same", text: " effect" }]);
+  assert.equal(parts[1].gap, true);
+  assert.equal(parts[2].gap, undefined);
+  assert.equal(parts.map(part => part.text).join(""), "a bigsubstantial effect");
+});
+
+test("a rewritten phrase reads as one removed phrase and one added phrase", async () => {
+  const { wordDiff } = await importTs("../src/studio/sectionEditing.ts");
+  const parts = refine.readableDiff(wordDiff("and a lot of adults do not reach recommended levels.",
+    "and many adults are not active enough to meet recommended levels."));
+  const changed = parts.filter(part => part.kind !== "same");
+  assert.deepEqual(changed.map(part => [part.kind, part.text]), [
+    ["removed", "a lot of adults do not reach"], ["added", "many adults are not active enough to meet"]]);
+  assert.equal(changed[0].gap, true);
+  assert.equal(parts.filter(part => part.kind !== "removed").map(part => part.text).join(""),
+    "and many adults are not active enough to meet recommended levels.");
+});
+
+test("history pairs show each change's before and after text from the section snapshots", () => {
+  const entries = [{ runId: "r1", created: "1" }, { runId: "r2", created: "2" }, { runId: "gone", created: "3" }];
+  const snapshots = [{ runId: "r1", body: "first" }, { runId: "r2", body: "second" }];
+  assert.deepEqual(refine.historyPairs(entries, snapshots, "third"), [
+    { before: "first", after: "second" }, { before: "second", after: "third" }, { before: null, after: null }]);
+});
+
+test("refused suggestions come with a next step that fits the reason", () => {
+  assert.match(refine.failureAdvice("uncertainty_removed"), /lower strength/);
+  assert.match(refine.failureAdvice("protected_changed"), /locked values/);
+  assert.match(refine.failureAdvice("writing_error_introduced"), /not grammatical/);
+  assert.match(refine.failureAdvice("claim_not_supported"), /source passage/);
+  assert.ok(refine.failureAdvice("anything_else").length > 0);
+  assert.deepEqual(refine.PRIMARY_MODES, ["standard", "academic", "fluency", "formal"]);
+  assert.ok(refine.PRIMARY_MODES.every(id => refine.REFINE_MODES.some(row => row.id === id)));
 });

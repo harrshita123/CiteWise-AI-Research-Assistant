@@ -31,15 +31,21 @@ export type ProtectedItem = { text: string; kind: string; reason: string };
 export type Suggestion = { id?: string; start: number; end: number; original: string; replacement: string | null; category: string;
   severity: "error" | "suggestion"; explanation: string; origin: "rule" | "model"; sentence?: string };
 export type RefineSegment = { id: string; start: number; end: number; before: string; after: string; changed: boolean; claim_ids: string[] };
-export type RefineFailure = { code: string; message: string; segment?: string | null; detail?: string };
+export type RefineFailure = { code: string; message: string; segment?: string | null; detail?: string;
+  evidence?: { quote: string; locator?: string | null; source_id?: string | null } };
+export type WritingCheck = { status: "passed" | "issues_remain" | "failed";
+  introduced: { category: string; excerpt: string; severity: string; explanation: string; segment?: string }[];
+  remaining: { category: string; excerpt: string; severity: string; explanation: string; segment?: string; replacement?: string | null }[];
+  mode: { status: string; detail?: string }; limitations: string };
 export type RefineResult = {
   kind: "refinement"; operation: Operation; mode: RefineMode; strength: Strength; scope: Scope; section_id: string;
   start: number; end: number; section_title?: string; base_hash?: string; original?: string; protected?: ProtectedItem[];
   status: "proposed" | "failed"; refined?: string; words_before?: number; words_after?: number; segments?: RefineSegment[];
   claims?: { id: string; before: string; after: string; status: string; previous_status?: string }[];
-  failures?: RefineFailure[]; checks?: { protected?: string; semantic?: { status: string }; verification?: { status: string; claims?: number; supported?: number } };
+  failures?: RefineFailure[]; checks?: { protected?: string; semantic?: { status: string; lowest?: number };
+    verification?: { status: string; claims?: number; supported?: number }; writing?: WritingCheck };
   suggestions?: Suggestion[]; dropped_suggestions?: number;
-  target?: string; target_start?: number; target_end?: number; alternatives?: { text: string; note: string }[];
+  target?: string; target_start?: number; target_end?: number; alternatives?: { text: string; note: string; preview?: string }[];
   summary?: string; points?: string[]; summary_style?: "paragraph" | "key_points";
 };
 export type RefinementEntry = { id: string; runId: string; sectionId: string; scope: string; operation: string; mode?: string | null;
@@ -254,3 +260,62 @@ export const OPERATION_LABEL: Record<string, string> = { rewrite: "Rewrite", pro
 export function modeLabel(mode?: string | null) {
   return REFINE_MODES.find(row => row.id === mode)?.label ?? "";
 }
+
+/** What the author can do about a refused suggestion, by reason. */
+export function failureAdvice(code: string): string {
+  if (["uncertainty_removed", "certainty_increased", "possible_reversed_conclusion", "limitation_removed",
+    "change_exceeds_strength", "meaning_changed", "grammar_rewrote_text", "new_unsupported_claim"].includes(code)) {
+    return "Try a lower strength, or edit the sentence yourself and keep the original wording of the finding.";
+  }
+  if (code.startsWith("protected") || code === "new_number" || code === "new_citation") {
+    return "Try again; the locked values must stay exactly as written. Edit manually if you need to change one.";
+  }
+  if (code === "claim_not_supported") return "Keep the original sentence, or edit it so it says only what the source passage supports.";
+  if (code === "writing_error_introduced") return "Try again or another mode; the suggested wording was not grammatical.";
+  if (code === "mode_not_followed") return "Try again, or choose a mode that matches what you want to change.";
+  return "Try again, or edit the text yourself.";
+}
+
+export type HistoryPair = { before: string | null; after: string | null };
+/** Before and after text for each applied refinement of one section, from the stored section snapshots.
+ *  Snapshots are taken before each change, so an entry's "after" is the next snapshot (or the current text). */
+export function historyPairs(entries: { runId: string; created: string }[], snapshots: { runId: string; body: string }[],
+  current: string): HistoryPair[] {
+  return entries.map(entry => {
+    let index = -1;
+    snapshots.forEach((row, at) => { if (row.runId === entry.runId) index = at; });
+    if (index < 0) return { before: null, after: null };
+    return { before: snapshots[index].body, after: index + 1 < snapshots.length ? snapshots[index + 1].body : current };
+  });
+}
+
+/** Diff parts for display. A rewritten phrase reads as one removed phrase then one added phrase: changes separated
+ *  only by spaces or a single shared word are joined, and the removed phrase gets a visible gap before the added one. */
+export function readableDiff(parts: DiffPart[]): (DiffPart & { gap?: boolean })[] {
+  const out: (DiffPart & { gap?: boolean })[] = [];
+  let index = 0;
+  while (index < parts.length) {
+    if (parts[index].kind === "same") { out.push(parts[index++]); continue; }
+    let removed = "", added = "";
+    while (index < parts.length) {
+      const part = parts[index];
+      if (part.kind === "removed") removed += part.text;
+      else if (part.kind === "added") added += part.text;
+      else {
+        const bridge = part.text.trim().split(/\s+/u).filter(Boolean).length <= 1 && parts[index + 1] && parts[index + 1].kind !== "same";
+        if (!bridge) break;
+        removed += part.text; added += part.text;
+      }
+      index++;
+    }
+    if (removed.trim() && added.trim()) {
+      out.push({ kind: "removed", text: removed.trimEnd(), gap: true }, { kind: "added", text: added.trimEnd() });
+      const tail = added.slice(added.trimEnd().length);
+      if (tail) out.push({ kind: "same", text: tail });
+    } else if (removed) out.push({ kind: "removed", text: removed });
+    else if (added) out.push({ kind: "added", text: added });
+  }
+  return out;
+}
+
+export const PRIMARY_MODES: RefineMode[] = ["standard", "academic", "fluency", "formal"];
