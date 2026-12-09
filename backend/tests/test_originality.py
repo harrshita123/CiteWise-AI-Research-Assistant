@@ -281,6 +281,9 @@ class ServiceAndEndpointTests(unittest.TestCase):
             async def latest(self, owner, project):
                 return next((row for row in reversed(reports) if row["owner"] == owner and row["project"] == project), None)
 
+            async def history(self, owner, project):
+                return [row for row in reversed(reports) if row["owner"] == owner and row["project"] == project]
+
         class Collection:
             def get(self, where, include, limit):
                 return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 2}]}
@@ -313,6 +316,26 @@ class ServiceAndEndpointTests(unittest.TestCase):
         with TestClient(app) as client:
             self.assertEqual(client.get(f"/api/v1/studio/projects/{project_id}/originality").status_code, 404)
             self.assertEqual(client.post(f"/api/v1/studio/projects/{project_id}/originality", json={"version": 2}).status_code, 404)
+
+    def test_markdown_download_is_owner_scoped_and_available_with_unresolved_matches(self):
+        app, project_id, reports = self._app()
+        base = f"/api/v1/studio/projects/{project_id}/originality"
+        url = base + "/report.md"
+        with TestClient(app) as client:
+            self.assertEqual(client.get(url).status_code, 401)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="o@example.org", role="user")
+            self.assertEqual(client.get(url).status_code, 404)
+            self.assertEqual(client.post(base, json={"version": 2}).json()["status"], "revision_required")
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["content-disposition"], 'attachment; filename="plagiarism-report-manuscript.md"')
+            self.assertEqual(response.headers["content-type"], "text/markdown; charset=utf-8")
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertIn("## Recorded check history", response.text)
+            self.assertIn("## Before final export", response.text)
+            self.assertEqual(len(reports), 1)
+            app.dependency_overrides[get_current_user] = lambda: UserResponse(id="intruder", email="i@example.org", role="user")
+            self.assertEqual(client.get(url).status_code, 404)
 
     def test_anonymous_requests_are_rejected(self):
         app, project_id, _ = self._app()

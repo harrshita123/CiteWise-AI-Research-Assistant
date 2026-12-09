@@ -37,3 +37,16 @@ export const formatManuscript = (id: string, body: { version: number; template: 
   allow_unverified_draft?: boolean; disclosure?: string; figures?: string[] }) => request<FormattingArtifact>(`${project(id)}/format`, body);
 export const formattedPdfUrl = (id: string, artifact: string, download = false) =>
   `${base}${project(id)}/format/${encodeURIComponent(artifact)}/pdf${download ? "?download=1" : ""}`;
+
+/** The latest report as a Markdown file written from the stored results. */
+export async function downloadOriginalityReport(id: string) {
+  const response = await observedFetch("studio", `${base}${project(id)}/originality/report.md`, { credentials: "include" });
+  if (!response.ok) throw new Error(response.status === 404 ? "Check the manuscript before downloading a report." : "The report could not be downloaded.");
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "plagiarism-report.md";
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { countWords, type Project } from "./model";
 import { orchestraRun, orchestraRuns, performRunAction, startOrchestra, type OrchestraRun } from "./orchestraApi";
-import { decideMatch, originalityHistory, originalityReport, runOriginalityCheck, type ReportHistoryRow } from "./originalityApi";
+import { decideMatch, downloadOriginalityReport, originalityHistory, originalityReport, runOriginalityCheck, type ReportHistoryRow } from "./originalityApi";
 import { attemptTimeline, headline, highlightSegments, matchesBySection, METHOD_LABELS, OPEN_STATES, openMatches,
   originalityStageLabel, type OriginalityMatch, type OriginalityReport } from "./originality";
 import { isActive } from "./runSync";
@@ -214,6 +214,8 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
         {busy === "check" ? "Checking…" : "Check again"}</button>}
       {checked && report && OPEN_STATES.has(report.status) && !active && !reviewOnly && <button type="button" className="studio-button secondary"
         disabled={!accountReady || Boolean(busy)} onClick={() => void revise()}>{busy === "revise" ? "Starting…" : "Revise automatically"}</button>}
+      {checked && <button type="button" className="studio-button secondary" disabled={Boolean(busy)}
+        onClick={() => void act("download", () => downloadOriginalityReport(id))}>{busy === "download" ? "Preparing…" : "Download report"}</button>}
       {checked && <button type="button" className={action?.code === "format" ? "studio-button" : "studio-button secondary"} disabled={active}
         onClick={onFormat}>Continue to Format</button>}
     </div>

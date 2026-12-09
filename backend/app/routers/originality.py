@@ -4,13 +4,14 @@ from typing import Literal
 from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..config import get_settings
 from ..dependencies import get_current_user
 from ..models import UserResponse
 from ..services.originality import EXAMPLE_POLICY, POLICY_LIMITS, STATUS_LABELS, resolve_policy
+from ..services.originality_document import originality_document, report_filename
 from ..services.originality_service import owned_project_papers, public_report, run_check
 from ..services.claim_correction import record_issues, scientific_gate
 from ..services.orchestra_materials import snapshot
@@ -90,6 +91,23 @@ async def latest_report(project_id: UUID, request: Request, user: UserResponse =
     record = await project_record(app, user.id, str(project_id))
     report = await app.originality_reports.latest(user.id, str(project_id))
     return public_report(report, record["project"])
+
+
+@router.get("/{project_id}/originality/report.md")
+async def download_report(project_id: UUID, request: Request, user: UserResponse = Depends(get_current_user)):
+    """The latest report as a Markdown document, written from stored results only (no model call)."""
+    app = state(request)
+    record = await project_record(app, user.id, str(project_id))
+    report = await app.originality_reports.latest(user.id, str(project_id))
+    if not report:
+        raise HTTPException(404, "Check the manuscript before downloading a report.")
+    body = public_report(report, record["project"])
+    event("originality_report_download", component="ORIGINALITY", project_id=str(project_id), outcome="complete",
+          status=report.get("status"), outdated=body.get("outdated"))
+    history = await app.originality_reports.history(user.id, str(project_id))
+    return Response(originality_document(body, record["project"], history), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{report_filename(record["project"])}"',
+                             "Cache-Control": "private, no-store"})
 
 
 @router.get("/{project_id}/originality/history")
