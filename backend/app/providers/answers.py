@@ -46,10 +46,11 @@ class ExternalEvidence:
     verified_publication_date: str | None = None
     publisher: str | None = None
     author: str | None = None
+    source_type: str | None = None  # "scholarly" when the host or URL shows a publication; otherwise "web"
 
     def provenance(self) -> dict[str, str]:
         return {key: value for key, value in {
-            "origin": "web", "title": self.title, "url": self.url,
+            "origin": "web", "source_type": self.source_type, "title": self.title, "url": self.url,
             "publisher": self.publisher, "author": self.author,
             "source_reported_date": self.published_date,
             "verified_publication_date": self.verified_publication_date,

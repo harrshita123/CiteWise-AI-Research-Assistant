@@ -95,7 +95,8 @@ class Settings(BaseSettings):
     max_pdf_size_mb: int = Field(default=25, ge=1, le=25)
     max_pdf_pages: int = Field(default=300, ge=1, le=1000)
     max_pdf_characters: int = Field(default=2_000_000, ge=1000)
-    embedding_batch_size: int = Field(default=32, ge=1, le=64)
+    # Small batches keep the embedding peak low on a 2 GB server (measured: 8 is also faster than 32 on CPU).
+    embedding_batch_size: int = Field(default=8, ge=1, le=64)
     openrouter_api_key: SecretStr | None = None
     openrouter_generation_model: str = GENERATION_MODEL
     openrouter_external_generation_model: str = ""

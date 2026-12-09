@@ -9,6 +9,17 @@ from ..services.direct_counts import count_pattern, direct_counts
 from ..services.pdf_processing import TextChunk
 
 
+_EXPERIMENT_LABEL = re.compile(r"\b(?:experiment|study|trial|cohort)\s+(?:[A-Z]\d*|\d+[A-Z]?)\b", re.I)
+_METHOD_QUESTION = re.compile(
+    r"\b(?:how (?:did|was|were|do|does|is|are)\b.{0,80}?\b(?:measur|assess|record|collect|recruit|sampl|design|"
+    r"analy[sz]|monitor|follow)\w*|methods?|methodolog\w*|study design|research design|follow-?up (?:period|duration|"
+    r"time|length)s?|sample size|inclusion criteria|exclusion criteria|data collection|instruments?)\b", re.I)
+_METHOD_SECTION = re.compile(
+    r"^(?:\d[\d.]*\.?\s*)?(?:methods?|materials and methods|methodology|study design|experimental design|participants|"
+    r"procedures?|outcomes?|measures?|measurements?|data collection|statistical analys\w+)\b"
+    r"|> (?:study design|design|participants|procedures?|outcomes?|measures?|measurements?|data collection)\b", re.I)
+
+
 class VectorRepository:
     def __init__(self, directory: Path):
         client = chromadb.PersistentClient(path=str(directory), settings=Settings(anonymized_telemetry=False))
@@ -82,7 +93,8 @@ class VectorRepository:
         return terms
 
     def search(self, owner_id: str, paper_id: str, embedding: list[float], limit: int = 5,
-               question: str | None = None, candidate_limit: int | None = None) -> list[ChunkResponse]:
+               question: str | None = None, candidate_limit: int | None = None,
+               exclude_references: bool = False) -> list[ChunkResponse]:
         study_labels = list(dict.fromkeys(re.findall(r"\bstudy\s+([a-z]|\d+)\b", question or "", re.I)))
         comparison = bool(question and (
             re.search(r"\b(?:both studies|two studies|each study|compar\w*|combined|together|overall|universally)\b",
@@ -98,6 +110,10 @@ class VectorRepository:
         metadatas = result["metadatas"][0] if result["metadatas"] else []
         passages = [ChunkResponse(text=text, **metadata)
                     for text, metadata in zip(documents, metadatas)]
+        if exclude_references:
+            # Reference-list entries name other studies' findings; they are not evidence for what this paper reports.
+            from ..services.studio_writing import is_bibliography
+            passages = [passage for passage in passages if not is_bibliography(passage.section, passage.text)] or passages
         dense_neighbors = passages[:limit + 1]
         if question:
             question_terms = self._terms(question)
@@ -145,6 +161,16 @@ class VectorRepository:
                 passages = sorted(passages, key=lambda item: not (
                     re.search(rf"\bstudy\s+{label}\b", item.text, re.I)
                     and not other.search(item.text)))
+        if question and _METHOD_QUESTION.search(question):
+            # How a study was done is reported in its methods; prefer those sections when they share the question's
+            # terms. Section labels come from the indexed PDF structure, so this works for any field or layout.
+            question_terms = self._terms(question)
+            passages = sorted(passages, key=lambda item: not (
+                _METHOD_SECTION.search(item.section or "") and question_terms & self._terms(item.text)))
+        named = {" ".join(label.split()).casefold() for label in _EXPERIMENT_LABEL.findall(question or "")}
+        if named and not comparison:
+            # A question naming one experiment or study prefers passages indexed under it (stored PDF structure).
+            passages = sorted(passages, key=lambda item: (" ".join((item.experiment or "").split()).casefold() not in named))
         count = count_pattern(question or "")
         if count:
             passages.sort(key=lambda passage: not direct_counts(count, passage.text))

@@ -227,11 +227,42 @@ class QuestionRecommendationTests(unittest.TestCase):
                 self.vectors.save("alice", paper_id, chunks, Embeddings().embed([item.text for item in chunks]))
                 service = QuestionRecommendationService(self.vectors, Embeddings().embed, provider, local_only=True)
                 result = service.starter("alice", paper_id, {"file_hash": paper_id, "chunk_count": len(chunks)})
-                self.assertTrue(any(topic in item.text and item.recommendation_type == kind
+                self.assertTrue(any(topic.casefold() in item.text.casefold() and item.recommendation_type == kind
                                     and topic in item.source.text for item in result), result)
                 if paper_id == "numeric":
                     self.assertNotIn("74", result[0].text)
         provider.recommend_questions.assert_not_called()
+
+    def test_category_questions_need_stated_evidence_and_fragment_topics_are_refused(self):
+        from app.paper_models import ChunkResponse
+
+        def questions(*texts):
+            chunks = [ChunkResponse(chunk_index=index, page_number=1, text=text, content_hash=f"h{index}")
+                      for index, text in enumerate(texts)]
+            return [(kind, question) for question, _, kind in QuestionRecommendationService._local_candidates(chunks)]
+
+        stated = questions(
+            "The aim of this study was to estimate long-term step counts in older adults living alone.",
+            "We conducted a cluster-randomised trial in which 412 participants were followed for two years.",
+            "Steps increased by 640 per day (95% CI: 210-1,070) in the intervention arm relative to control.",
+            "A limitation of this study is that accelerometers were worn for only seven days at each visit.",
+            "Future research should examine whether these gains persist beyond five years of follow-up.")
+        self.assertEqual([kind for kind, _ in stated][:6], ["objective", "methodology", "participants", "numerical",
+                                                         "limitations", "future"])
+        unstated = questions("Grassland soils store carbon in deep root systems across temperate regions.")
+        self.assertFalse({"objective", "methodology", "participants", "numerical", "limitations", "future"}
+                         & {kind for kind, _ in unstated})
+        for fragment in ("Pedometer interventions may slightly", "this relationship", "Moreover",
+                         "LITERATURE REVIEW Overview of Precision Agriculture", "Golden and Veiga",
+                         "even when we com- pare with fine-tuning", "PEFT involves employing techniques [9]",
+                         "change sedentary adults' exercise behaviour"):
+            with self.subTest(fragment=fragment):
+                self.assertIsNone(QuestionRecommendationService._clean_topic(fragment, "findings"))
+        self.assertEqual(QuestionRecommendationService._clean_topic("Mangrove roots", "findings"), "mangrove roots")
+        self.assertEqual(QuestionRecommendationService._clean_topic("PACE-UP 3-year follow-up", "findings"),
+                         "PACE-UP 3-year follow-up")
+        for text in ("Walking is recognized as an easily accessible mode of physical activity.",):
+            self.assertFalse(any("passage" in question for _, question in questions(text)))
 
     def test_summary_distinguishes_insufficient_text_missing_index_and_owner_rejection(self):
         app = FastAPI()
