@@ -164,6 +164,13 @@ export function composeSegments(body: string, start: number, end: number, segmen
   return text + body.slice(cursor, end);
 }
 
+export /** The proposal's range with accepted changes, built from the text the proposal was made for (never the current text). */
+function proposalText(result: RefineResult, keep: Set<string>) {
+  const original = result.original ?? "";
+  return composeSegments(original, 0, original.length, (result.segments ?? []).map(row => ({ ...row, start: row.start - result.start,
+    end: row.end - result.start })), keep);
+}
+
 /** Apply accepted proofreading suggestions inside [start, end) of body. Overlapping suggestions keep the first one. */
 export function applySuggestions(body: string, start: number, end: number, suggestions: Suggestion[]) {
   let text = "";

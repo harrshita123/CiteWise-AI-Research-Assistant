@@ -73,3 +73,13 @@ test("local synonyms keep capitalisation and only whole words qualify", () => {
   assert.deepEqual(refine.wordAt("We used data.", 4, 5), { start: 3, end: 7, word: "used" });
   assert.equal(refine.wordAt("We used 50 samples.", 8, 10), null);
 });
+
+test("a proposal is rebuilt from its own original text, not from text saved later", () => {
+  const result = { start: 10, end: 24, original: "One. Two.  X", segments: [
+    { id: "s1", start: 10, end: 14, before: "One.", after: "First.", changed: true, claim_ids: [] },
+    { id: "s2", start: 15, end: 19, before: "Two.", after: "Second.", changed: true, claim_ids: [] }] };
+  result.original = "One. Two.";
+  result.end = 19;
+  assert.equal(refine.proposalText(result, new Set(["s1", "s2"])), "First. Second.");
+  assert.equal(refine.proposalText(result, new Set(["s2"])), "One. Second.");
+});

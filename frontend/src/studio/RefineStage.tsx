@@ -4,7 +4,7 @@ import { orchestraRun, performRunAction, startOrchestra, type OrchestraRun } fro
 import { isActive } from "./runSync";
 import { wordDiff } from "./sectionEditing";
 import {
-  OPERATION_LABEL, REFINE_MODES, STRENGTHS, applySuggestions, composeSegments, diffSummary, localSynonyms, modeLabel,
+  OPERATION_LABEL, REFINE_MODES, STRENGTHS, applySuggestions, proposalText, diffSummary, localSynonyms, modeLabel,
   protectedRanges, readingLabel, scopeRange, textStats, wordAt,
   type Operation, type ProtectedItem, type RefineMode, type RefineResult, type Scope, type Strength, type Suggestion,
 } from "./refine";
@@ -213,6 +213,8 @@ export default function RefineStage({ project, update, accountReady, syncProject
   async function saved(response: { version: number; project: Project }, text: string, outdated = true) {
     adoptServerCopy(response.project, response.version);
     setNotice({ text, outdated });
+    // Every open suggestion was made for the previous text; the server would refuse it now, so close them all.
+    setRuns({}); setActiveRun(""); setProofRun(undefined); setSynonymRun(undefined); setView("original");
     setManual(null); setSelection(null); setSynonyms(null); setChosen(new Set());
   }
 
@@ -220,13 +222,13 @@ export default function RefineStage({ project, update, accountReady, syncProject
     const changes: RefineChange[] = [];
     let partial = false;
     for (const result of results.filter(row => row.status === "proposed" && row.segments)) {
-      const body = latest.current.sections.find(row => row.id === result.section_id)?.body ?? "";
       const keep = accepted[`${activeRun}:${result.section_id}`] ?? new Set<string>();
       const changed = result.segments!.filter(row => row.changed);
       if (!changed.some(row => keep.has(row.id))) continue;
       partial ||= changed.some(row => !keep.has(row.id));
-      changes.push({ section_id: result.section_id, start: result.start, end: result.end, original: body.slice(result.start, result.end),
-        text: composeSegments(body, result.start, result.end, result.segments!, keep) });
+      // The server compares `original` with the current text and refuses the change if the section was edited since.
+      changes.push({ section_id: result.section_id, start: result.start, end: result.end, original: result.original ?? "",
+        text: proposalText(result, keep) });
     }
     return { changes, partial };
   }
@@ -329,12 +331,10 @@ export default function RefineStage({ project, update, accountReady, syncProject
     return layers;
   };
   const shown = scope === "manuscript" ? sections : [section];
-  const proposed = results.filter(row => row.status === "proposed" && row.segments);
+  const proposed = results.filter(row => row.status === "proposed" && row.segments?.some(segment => segment.changed));
+  const unchanged = run?.status === "awaiting_review" && results.length > 0 && !proposed.length && results.every(row => row.status === "proposed");
   const failed = results.filter(row => row.status === "failed");
-  const refinedText = proposed.map(row => {
-    const body = project.sections.find(item => item.id === row.section_id)?.body ?? "";
-    return composeSegments(body, row.start, row.end, row.segments!, accepted[`${activeRun}:${row.section_id}`] ?? new Set());
-  }).join("\n\n");
+  const refinedText = proposed.map(row => proposalText(row, accepted[`${activeRun}:${row.section_id}`] ?? new Set())).join("\n\n");
   const originalText = proposed.length ? proposed.map(row => row.original ?? "").join("\n\n")
     : shown.map(row => row.body).join("\n\n");
   const statsBefore = textStats(originalText);
@@ -482,11 +482,19 @@ export default function RefineStage({ project, update, accountReady, syncProject
               onClick={() => void requestRewrite({ mode: results[0]?.mode, retry: true })}>Try again</button>
               <button type="button" className="studio-button secondary" onClick={() => setManual(section.body)}>Edit manually</button></div>
           </div>}
+          {unchanged && <div className="refine-placeholder" role="status">
+            <p><strong>No changes suggested.</strong> This text already fits the {modeLabel(results[0]?.mode).toLowerCase()} mode at this strength.</p>
+            <div className="studio-actions"><button type="button" className="studio-button secondary" disabled={!accountReady || !!busy}
+              onClick={() => void requestRewrite({ mode: results[0]?.mode, strength: results[0]?.strength, retry: true })}>Try another version</button>
+              <button type="button" className="studio-button secondary" onClick={() => void reject()}>Dismiss</button></div>
+          </div>}
           {failed.length > 0 && run?.status === "awaiting_review" && <div className="refine-failed" role="status">
             <strong>Not offered: the suggestion did not pass the checks.</strong>
             {failed.map(row => <div key={row.section_id}>
               {failed.length > 1 && <h4>{row.section_title}</h4>}
-              <ul>{(row.failures ?? []).slice(0, 6).map((item, index) => <li key={index}>{item.message}</li>)}</ul>
+              <ul>{Object.entries((row.failures ?? []).reduce<Record<string, number>>((counts, item) => {
+                counts[item.message] = (counts[item.message] ?? 0) + 1; return counts; }, {})).slice(0, 6).map(([message, count]) =>
+                <li key={message}>{message}{count > 1 ? ` (${count} sentences)` : ""}</li>)}</ul>
             </div>)}
             <p>Nothing was changed. Try a lower strength or another mode, or edit the text yourself.</p>
             <div className="studio-actions"><button type="button" className="studio-button" disabled={!accountReady || !!busy}
@@ -503,12 +511,12 @@ export default function RefineStage({ project, update, accountReady, syncProject
           {manual === null && proposed.map(result => {
             const key = `${activeRun}:${result.section_id}`;
             const keep = accepted[key] ?? new Set<string>();
-            const body = project.sections.find(row => row.id === result.section_id)?.body ?? "";
+            const original = result.original ?? "";
             return <div key={result.section_id} className="refine-block">
               {proposed.length > 1 && <h4>{result.section_title}</h4>}
               <div className="refine-text refine-diff">
                 {result.segments!.map((segment, index) => {
-                  const gap = body.slice(segment.end, result.segments![index + 1]?.start ?? result.end);
+                  const gap = original.slice(segment.end - result.start, (result.segments![index + 1]?.start ?? result.end) - result.start);
                   if (!segment.changed) return <span key={segment.id}>{segment.before}{gap}</span>;
                   const on = keep.has(segment.id);
                   return <span key={segment.id}><span className={`refine-change${on ? "" : " off"}`}>
@@ -525,7 +533,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
             <ul className="refine-checks">
               <li className="ok">Protected content unchanged</li>
               <li className={results.some(row => row.checks?.semantic?.status === "checked") ? "ok" : "info"}>
-                {results.some(row => row.checks?.semantic?.status === "checked") ? "Meaning checked locally" : "Local meaning check unavailable"}</li>
+                {results.some(row => row.checks?.semantic?.status === "checked") ? "Meaning checked locally (similarity model)" : "Local meaning check unavailable"}</li>
               <li className={results.some(row => row.checks?.verification?.status === "checked") ? "ok" : "info"}>{
                 results.some(row => row.checks?.verification?.status === "checked") ? "Changed statements verified against their sources"
                   : results.some(row => row.checks?.verification?.status === "deferred") ? "Light edit: statements re-checked in final verification"
