@@ -111,20 +111,24 @@ _NOTATION = re.compile(
 )
 
 
+def _quote_tokens(text: str) -> str:
+    """Comparable form of a quote or passage: words, numbers and notation, case-folded."""
+    # Compatibility normalization would turn 10³ into 103 and CO₂ into CO2.
+    pieces = re.split(f"({_SCRIPT.pattern})", text)
+    normalized = "".join(piece if index % 2 else unicodedata.normalize("NFKC", piece)
+                         for index, piece in enumerate(pieces))
+    # PDF line-break hyphenation ("condi- tion") and the joined word in a quote must compare equal; both sides
+    # are joined the same way, so a real compound ("self-reported") still matches itself.
+    normalized = re.sub(r"([^\W\d_])-\s*([^\W\d_])", r"\1\2", normalized)
+    return " ".join(re.findall(rf"{_NOTATION.pattern}|(?<!\w)-?\d[\d,]*(?:\.\d+)?|[^\W\d_]+|[%<>≤≥=±×^]",
+                               normalized.casefold().replace("−", "-")))
+
+
 def _verbatim(quote: ClaimQuote, evidence: dict[str, Evidence]) -> bool:
     source = evidence.get(quote.source_id)
     if source is None or len(quote.quote.strip()) < 8:
         return False
-    def normalize(text):
-        # Compatibility normalization would turn 10³ into 103 and CO₂ into CO2.
-        pieces = re.split(f"({_SCRIPT.pattern})", text)
-        normalized = "".join(piece if index % 2 else unicodedata.normalize("NFKC", piece)
-                             for index, piece in enumerate(pieces))
-        # PDF line-break hyphenation ("condi- tion") and the joined word in a quote must compare equal; both sides
-        # are joined the same way, so a real compound ("self-reported") still matches itself.
-        normalized = re.sub(r"([^\W\d_])-\s*([^\W\d_])", r"\1\2", normalized)
-        return " ".join(re.findall(rf"{_NOTATION.pattern}|(?<!\w)-?\d[\d,]*(?:\.\d+)?|[^\W\d_]+|[%<>≤≥=±×^]",
-                                   normalized.casefold().replace("−", "-")))
+    normalize = _quote_tokens
     source_text = f" {normalize(source.text)} "
     if source.provenance and source.provenance.get("origin") == "web":
         # Web snippets can already be truncated. Never let another ellipsis
@@ -141,6 +145,29 @@ def _verbatim(quote: ClaimQuote, evidence: dict[str, Evidence]) -> bool:
             return False
         cursor = position + len(fragment) - 1
     return cursor > 0
+
+
+def _quote_failure(quote: ClaimQuote, evidence: dict[str, Evidence]) -> str:
+    """Why a quote failed the exact check, as a content-free code for logs (never changes the outcome).
+
+    unknown_source: the cited ID is not one of the passages given to the model; too_short; web_ellipsis: an ellipsis in
+    a web snippet; other_passage: the exact words are in a different passage than the one cited (for example the other
+    paper in a comparison); paraphrase_NN: not verbatim, but NN% of the quote's words occur in the cited passage;
+    absent_NN: fewer than 60% do.
+    """
+    source = evidence.get(quote.source_id)
+    if source is None:
+        return "unknown_source"
+    if len(quote.quote.strip()) < 8:
+        return "too_short"
+    if source.provenance and source.provenance.get("origin") == "web" and re.search(r"\.\.\.|…", quote.quote):
+        return "web_ellipsis"
+    if any(_verbatim(ClaimQuote(other, quote.quote), evidence) for other in evidence if other != quote.source_id):
+        return "other_passage"
+    words = _quote_tokens(quote.quote).split()
+    available = set(_quote_tokens(source.text).split())
+    share = round(100 * sum(word in available for word in words) / len(words)) if words else 0
+    return f"{'paraphrase' if share >= 60 else 'absent'}_{share}"
 
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[\"“(\[]?[A-Z])")
@@ -564,14 +591,16 @@ def review_claims(claims: list[Claim], proposed: list[ClaimAssessment],
                        "contradiction_mismatch" if not contradiction_match else
                        "missing_supporting_quote" if item.status != "unsupported" and not support else
                        "invalid_status_or_support")
+        quote_failures = ([_quote_failure(quote, source_map) for quote in support + oppose
+                           if not _verbatim(quote, source_map)] if not quote_match else [])
         logger.info("claim_verification claim_id=%s source_ids=%s quote_source_ids=%s proposed_status=%s quote_match=%s "
                     "source_match=%s numeric_match=%s legal_scope_match=%s inference_scope_match=%s "
                     "partial_relevance_match=%s "
-                    "contradiction_match=%s reason=%s",
+                    "contradiction_match=%s reason=%s quote_failures=%s",
                     claim.id, claim.cited_ids, [quote.source_id for quote in support + oppose], item.status,
                     quote_match, source_match, numeric_match, legal_scope_match, inference_scope_match,
                     partial_relevance_match,
-                    contradiction_match, reason_code)
+                    contradiction_match, reason_code, quote_failures)
         if not valid:
             reason = ("No citation was attached to the claim." if not claim.cited_ids else
                       "The proposed supporting quote was absent from the cited passage or did not cover the claim.")
