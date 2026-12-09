@@ -88,7 +88,17 @@ jobs:
           npm install --no-save playwright@1.65.1
           npm run build
       - name: Start an isolated MongoDB for the browser staging check
-        run: docker run -d --name citewise-ci-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+        run: |
+          docker run -d --name citewise-ci-mongo -p 127.0.0.1:27017:27017 mongo:8.0
+          for attempt in $(seq 1 60); do
+            if docker exec citewise-ci-mongo mongosh --quiet --eval 'db.runCommand({ping: 1}).ok' 2>/dev/null | grep -qx 1; then
+              echo "MongoDB is ready"; exit 0
+            fi
+            sleep 1
+          done
+          docker ps -a --filter name=citewise-ci-mongo
+          docker logs --tail 40 citewise-ci-mongo
+          exit 1
       - name: Probe the rootless compiler on AMD64 staging
         timeout-minutes: 25
         run: bash ../deploy/latex/check-rootless-ci.sh "$(sed -n 's/^ORCHESTRA_LATEX_IMAGE=//p' .env)"
