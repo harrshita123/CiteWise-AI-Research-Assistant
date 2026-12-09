@@ -60,8 +60,14 @@ as_compiler docker --host "unix://$runtime/docker.sock" info \
 sudo cat "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/cgroup.controllers"
 docker start citewise-ci-registry >/dev/null
 curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 3 http://127.0.0.1:5000/v2/ >/dev/null
-child=$(as_compiler cat "$runtime/dockerd-rootless/child_pid")
-[[ "$child" =~ ^[1-9][0-9]*$ ]]
+# The daemon can report active before rootlesskit has written its child PID; wait for it.
+child=
+for attempt in {1..30}; do
+    child=$(as_compiler cat "$runtime/dockerd-rootless/child_pid" 2>/dev/null || true)
+    [[ "$child" =~ ^[1-9][0-9]*$ ]] && break
+    sleep 1
+done
+[[ "$child" =~ ^[1-9][0-9]*$ ]] || { echo "The rootless daemon did not record its child process" >&2; exit 1; }
 test "$(sudo readlink "/proc/$child/ns/net")" != "$(readlink /proc/self/ns/net)"
 bridge=$(sudo mktemp -d /run/citewise-registry.XXXXXX)
 
