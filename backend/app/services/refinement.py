@@ -26,12 +26,15 @@ MODES = {
                            "keeping the author's wording where it already reads well."),
     "formal": ("Formal", "Professional expression: full forms instead of contractions, no colloquial phrases, neutral "
                          "and impersonal tone."),
-    "simplify": ("Simplify", "Make difficult explanations easier to understand without removing essential information, "
-                             "qualifiers or technical terms that carry meaning."),
-    "shorten": ("Shorten", "Remove redundancy and unnecessary words. Never remove a finding, value, qualifier, "
-                           "limitation or attribution."),
-    "expand": ("Expand", "Explain the existing concepts more clearly. Do not add findings, values, sources, examples "
-                         "or claims that the text does not already state."),
+    "simplify": ("Simplify", "Make difficult explanations easier to understand: split long sentences and replace dense "
+                             "or abstract phrasing with plainer wording, without removing essential information, "
+                             "qualifiers or technical terms that carry meaning. Return a sentence unchanged only if it is "
+                             "already short and plain."),
+    "shorten": ("Shorten", "Remove redundancy and unnecessary words so the passage becomes shorter. Never remove a "
+                           "finding, value, name, link, qualifier, limitation or attribution."),
+    "expand": ("Expand", "Explain the existing concepts more clearly: spell out what terse phrases mean and how the "
+                         "stated steps connect, so the passage becomes longer. Returning it unchanged does not meet this "
+                         "mode. Do not add findings, values, sources, examples or claims that the text does not already state."),
     "grammar": ("Grammar only", "Correct grammar, spelling and punctuation only. Keep every other word unchanged."),
     "natural": ("Natural writing", "Reduce repetitive, awkward or mechanical phrasing so the text reads as a careful "
                                    "human author wrote it, keeping academic register."),
@@ -106,7 +109,7 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
 _FINDING = re.compile(r"\b(?:found|find|finds|show(?:s|ed|n)?|demonstrat\w*|report(?:s|ed)?|reveal\w*|increas\w*|decreas\w*|"
                       r"reduc\w*|improv\w*|lower\w*|higher|predict\w*|caus\w*|led to|result(?:s|ed)? in|outperform\w*)\b", re.I)
 _LIMITATION = re.compile(r"\b(?:limitations?|limited|however|although|though|whereas|caution\w*|uncertain\w*|"
-                         r"not generali[sz]\w*|small sample|bias(?:ed)?|only)\b", re.I)
+                         r"not generali[sz]\w*|small sample|bias(?:ed)?|only|despite|in spite of|nevertheless|nonetheless|notwithstanding)\b", re.I)
 _STOP = set("the a an and or of to in on for with by from as at is are was were be been being this that these those it its "
             "their there which who whom whose than then into over under between among about also more most less such "
             "can may might could would should will has have had not no".split())

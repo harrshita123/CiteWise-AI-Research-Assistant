@@ -655,9 +655,17 @@ export default function RefineStage({ project, update, accountReady, syncProject
           </div>;
         })}
         {unchanged.length > 0 && !proposed.length && !failed.length && !activeReview.length && !queue && <div className="rf-empty-pane" role="status">
-          <p><strong>No substantial changes are needed.</strong> The text already fits the {modeLabel(unchanged[0].result.mode).toLowerCase()} mode
-            {unchanged[0].result.checks?.writing?.remaining?.length ? ", but the grammar check found earlier issues: see Grammar." : "."}</p>
-          <div className="rf-actions"><button type="button" className="studio-button secondary" onClick={() => void reject()}>Close</button></div>
+          {["expand", "shorten", "simplify"].includes(unchanged[0].result.mode)
+            ? <p><strong>The writing model returned the text unchanged.</strong> {modeLabel(unchanged[0].result.mode)} should change it,
+              so this request did not succeed. Try again, raise the strength, or edit the text yourself.</p>
+            : <p><strong>No changes were proposed.</strong> The writing model kept the text as it is for the{" "}
+              {modeLabel(unchanged[0].result.mode).toLowerCase()} mode. That is not a quality judgement: read the text yourself.</p>}
+          {!!unchanged[0].result.checks?.writing?.remaining?.length && <p className="rf-muted">The grammar check found issues already in the text: see Grammar.</p>}
+          <div className="rf-actions">
+            <button type="button" className="studio-button" disabled={!accountReady || !!busy || anyActive}
+              onClick={() => void retrySection(unchanged[0].result.section_id, { mode: unchanged[0].result.mode, strength: unchanged[0].result.strength,
+                scope: unchanged[0].result.scope as Scope, range: [unchanged[0].result.start, unchanged[0].result.end] })}>Try again</button>
+            <button type="button" className="studio-button secondary" onClick={() => void reject()}>Close</button></div>
         </div>}
 
         {manual !== null && <div className="rf-manual">

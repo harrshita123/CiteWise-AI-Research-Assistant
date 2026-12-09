@@ -5,7 +5,7 @@ import re
 from time import monotonic
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..providers.gemini_studio import GeminiStudioModels
 from ..providers.gemini_transport import STANDARD_RATES, cost_micros, structured_schema
@@ -123,14 +123,25 @@ class ProofreadRow(StrictResult):
     severity: Literal["error", "suggestion"]
     explanation: str = Field(max_length=240)
 
+    # Local models get the schema without string lengths (the grammar drops them): shorten prose, never the text itself.
+    @field_validator("explanation", mode="before")
+    @classmethod
+    def _short_explanation(cls, value):
+        return value[:240] if isinstance(value, str) else value
+
 
 class ProofreadResult(StrictResult):
-    suggestions: list[ProofreadRow] = Field(max_length=20)
+    suggestions: list[ProofreadRow] = Field(max_length=10)
 
 
 class SynonymRow(StrictResult):
-    text: str = Field(min_length=1, max_length=80)
+    text: str = Field(max_length=80)  # empty means "none"; such rows are dropped by the caller
     note: str = Field(default="", max_length=120)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _short_note(cls, value):
+        return value[:120] if isinstance(value, str) else value
 
 
 class SynonymResult(StrictResult):
@@ -288,13 +299,15 @@ REFINE_PROMPTS = {
                  "length and passive-voice issues in the segments. Copy original exactly from one segment without any ⟦n⟧ "
                  "token, give the corrected replacement, a one-sentence explanation, and severity error for real mistakes "
                  "or suggestion for optional style. Respect established academic conventions such as passive voice in "
-                 "methods. Return no suggestions when the text is correct.",
+                 "methods. Return at most ten, real errors first, each explanation one short sentence. Return no "
+                 "suggestions when the text is correct.",
     "synonyms": "Suggest up to six alternatives for target as it is used in sentence. Each must be the same part of "
                 "speech and inflection (tense, number, -ing, -ed), keep the sentence grammatical when it replaces target "
                 "exactly, keep the domain meaning and suit academic writing. Use note for a short usage hint. Return "
-                "none rather than a loose or generic match, and none for technical terms without a true equivalent.",
+                "an empty list rather than a loose or generic match, and an empty list for technical terms without a true "
+                "equivalent. Keep each note under fifteen words.",
     "summarize": "Summarise the segments without adding claims. Keep the main findings with their ⟦n⟧ tokens, the "
-                 "limitations and the uncertainty. Fill paragraph or points as requested by style.",
+                 "limitations and the uncertainty. Fill paragraph or points as requested by style; do not number the points.",
 }
 OUTPUT_LIMIT = 2400
 INPUT_BYTES_LIMIT = 48_000

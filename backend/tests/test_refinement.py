@@ -102,6 +102,12 @@ class SegmentCheckTests(unittest.TestCase):
     def test_a_faithful_rewrite_passes(self):
         self.assertEqual(self.codes(self.first, self.first.masked.replace("Regular walking", "Routine walking")), set())
 
+    def test_an_equivalent_concessive_keeps_the_contrast(self):
+        # Seen live: "MPs, though less dense than water, are ..." became "despite being less dense"; the contrast stays.
+        segment = r.prepare("Microplastics, though less dense than water, settle in sediments.", 0, 66)[0][0]
+        self.assertEqual(self.codes(segment, "Microplastics, despite being less dense than water, settle in sediments."), set())
+        self.assertIn("limitation_removed", self.codes(segment, "Microplastics are less dense than water and settle in sediments."))
+
     def test_each_scientific_change_is_rejected_with_its_reason(self):
         first = self.first.masked
         cases = {
@@ -394,6 +400,34 @@ class RefineRunTests(unittest.TestCase):
             return {"paragraph": "Walking added 3,500 steps.", "points": []}
         data = self.run_refine(AsyncMock(side_effect=bad), operation="summarize", summary_style="paragraph")[0]["data"]
         self.assertEqual(data["failures"][0]["code"], "new_number")
+        self.assertEqual(data["failures"][0]["detail"], "3,500")  # the refusal names the number the model added
+
+        async def numbered(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            return {"paragraph": "", "points": ["1. Pedometer walking added ⟦1⟧ ⟦2⟧.", "2) The small trial may not generalise."]}
+        data = self.run_refine(AsyncMock(side_effect=numbered), operation="summarize", attempt=1)[0]["data"]
+        self.assertEqual(data["status"], "proposed", data.get("failures"))  # list markers are layout, not values
+        self.assertEqual(data["points"][1], "The small trial may not generalise.")
+
+
+class LocalModelSchemaTests(unittest.TestCase):
+    """The local model's grammar carries no string lengths: prose is shortened, structure is still enforced."""
+
+    def test_a_long_synonym_note_is_shortened_and_an_empty_alternative_is_allowed(self):
+        from app.services.orchestra_agents import SynonymResult
+        result = SynonymResult.model_validate_json(
+            '{"alternatives": [{"text": "flawed", "note": "' + "x" * 300 + '"}, {"text": "", "note": ""}]}').model_dump()
+        self.assertEqual(len(result["alternatives"][0]["note"]), 120)
+        self.assertEqual(result["alternatives"][1]["text"], "")
+
+    def test_proofreading_is_bounded_to_ten_rows_and_explanations_are_shortened(self):
+        from pydantic import ValidationError
+        from app.services.orchestra_agents import ProofreadResult
+        row = {"segment_id": "s1", "original": "data shows", "replacement": "data show", "category": "agreement",
+               "severity": "error", "explanation": "y" * 400}
+        self.assertEqual(len(ProofreadResult.model_validate({"suggestions": [row]}).suggestions[0].explanation), 240)
+        with self.assertRaises(ValidationError):
+            ProofreadResult.model_validate({"suggestions": [row] * 11})
 
 
 class ApplyEndpointTests(unittest.TestCase):

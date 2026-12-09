@@ -5,6 +5,8 @@ synonyms or a summary) that the author reviews; text changes only through the ap
 """
 from __future__ import annotations
 
+import re
+
 from starlette.concurrency import run_in_threadpool
 
 from ..telemetry import event
@@ -119,7 +121,7 @@ async def refine_step(app, job, step, saved, agents, store):
         offset = target_start - (sentence.start if sentence else step["start"])
         for row in result["alternatives"]:
             text = row["text"].strip()
-            if (not text or text.casefold() == target.casefold() or PLACEHOLDER.search(text) or any(ch.isdigit() for ch in text)
+            if (not text or text.casefold() in {"none", "n/a", target.casefold()} or PLACEHOLDER.search(text) or any(ch.isdigit() for ch in text)
                     or not _same_form(target, text)):
                 continue
             preview = context[:offset] + _match_case(target, text) + context[offset + len(target):]
@@ -133,17 +135,20 @@ async def refine_step(app, job, step, saved, agents, store):
     if operation == "summarize":
         result = await call("summarize", {"style": refine.get("summary_style") or "key_points",
                                           "segments": [{"id": row.id, "text": row.masked} for row in segments]})
+        # A list marker ("1.", "2)") is layout, not a value from the text.
+        result["points"] = [_ENUMERATOR.sub("", row) for row in result["points"]]
         texts = [result["paragraph"], *result["points"]]
         used = {token for text in texts for token in (f"⟦{number}⟧" for number in PLACEHOLDER.findall(text))}
         failures = []
         if used - set(table):
-            failures.append("protected_content_invented")
-        if any(ch.isdigit() for text in texts for ch in PLACEHOLDER.sub("", text)):
-            failures.append("new_number")  # every number in the source text is a placeholder
+            failures.append({"code": "protected_content_invented", "detail": ", ".join(sorted(used - set(table)))})
+        added = sorted({match for text in texts for match in re.findall(r"\d[\d.,]*", PLACEHOLDER.sub("", text))})
+        if added:  # every number in the source text is a placeholder, so any digit left was written by the model
+            failures.append({"code": "new_number", "detail": ", ".join(added[:6])})
         if failures:
             agents.cache_write = None
             return finish({**base, "status": "failed",
-                           "failures": [{"code": code, "message": failure_message(code)} for code in failures]})
+                           "failures": [{**row, "message": failure_message(row["code"])} for row in failures]})
         await _save_cache(agents)
         return finish({**base, "status": "proposed", "summary_style": refine.get("summary_style") or "key_points",
                        "summary": unmask(result["paragraph"], table), "points": [unmask(row, table) for row in result["points"]]})
@@ -286,6 +291,9 @@ async def refine_step(app, job, step, saved, agents, store):
 
 
 _FORMS = (("ing", "ing"), ("ed", "ed"), ("ly", "ly"))
+
+
+_ENUMERATOR = re.compile(r"^\s*(?:\d{1,2}[.)]|[-•*])\s+")
 
 
 def _same_form(target: str, alternative: str) -> bool:
