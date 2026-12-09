@@ -8,7 +8,7 @@ import pymupdf
 from app.paper_models import ChunkResponse
 from app.providers.answers import Evidence
 from app.providers.openrouter_answers import passage_block
-from app.routers.research import _passage_locator
+from app.routers.research import _external_search_text, _passage_locator
 from app.repositories.vectors import VectorRepository
 from app.services.pdf_processing import _BOLD_FONT, TextChunk, create_chunks, extract_pages
 from tests.test_papers import test_tokenizer
@@ -120,6 +120,19 @@ class ReferenceExclusionTests(unittest.TestCase):
             self.assertEqual(how[0].section, "Methods > Outcomes")
             what = vectors.search("owner", "paper", [1.0, 0.0], 2, question="What happened to physical activity?")
             self.assertEqual(what[0].section, "Discussion")
+
+
+class FollowUpSearchTests(unittest.TestCase):
+    def test_web_search_gets_the_follow_up_not_the_prompt_scaffold(self):
+        resolved = ("Previous question: What daily step-count increase were trial participants asked to build up to?\n"
+                    "Previous verified PDF claim: Participants built up to 3,000 extra steps.\n"
+                    "Follow-up question: How does that compare with the current WHO recommendation?")
+        query = _external_search_text(resolved)
+        self.assertTrue(query.startswith("How does that compare with the current WHO recommendation?"))
+        self.assertNotIn("Previous question", query)
+        self.assertNotIn("3,000", query)  # verified PDF claims are not sent to web search
+        self.assertIn("step-count", query)
+        self.assertEqual(_external_search_text("What is the primary outcome?"), "What is the primary outcome?")
 
 
 if __name__ == "__main__":

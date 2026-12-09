@@ -1388,6 +1388,23 @@ def _external_query(question: str, missing: str) -> str:
     return " ".join([gap, *context]).strip()[:500]
 
 
+_FOLLOW_UP_SCAFFOLD = re.compile(r"Previous question: (?P<previous>.*?)(?:\nPrevious verified PDF claim: .*?)*"
+                                 r"\nFollow-up question: (?P<follow_up>.*)\Z", re.S)
+_QUERY_STOPWORDS = {"what", "which", "where", "when", "why", "how", "does", "did", "the", "and", "for", "from", "with",
+                    "this", "that", "were", "was", "are", "asked", "about", "into", "their", "they", "paper", "study"}
+
+
+def _external_search_text(question: str) -> str:
+    """A web search query for a resolved follow-up: the follow-up itself plus the earlier question's key terms.
+    The internal "Previous question / Follow-up question" scaffold is for the model, not for a search engine."""
+    match = _FOLLOW_UP_SCAFFOLD.match(question.strip())
+    if not match:
+        return question
+    terms = [word for word in re.findall(r"[A-Za-z0-9][A-Za-z0-9-]+", match["previous"])
+             if len(word) > 2 and word.casefold() not in _QUERY_STOPWORDS]
+    return f"{match['follow_up'].strip()} {' '.join(list(dict.fromkeys(terms))[:6])}".strip()
+
+
 def _fallback_query(question: str, missing: str, first: str) -> str | None:
     """One narrower retry, retaining entities and topic words from the question."""
     terms = re.findall(r"[A-Za-z0-9-]+", f"{question} {missing}")
@@ -2129,8 +2146,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                            f"Missing: {assessment.missing_information}" if assessment.level == "partial"
                            else "The retrieved PDF passages do not establish an answer. External search is not configured.")
             return await save_result(no_web_answer(explanation))
-        query = (_external_query(question_for_retrieval, assessment.missing_information)
-                 if assessment.level == "partial" else question_for_retrieval)
+        search_text = _external_search_text(question_for_retrieval)
+        query = (_external_query(search_text, assessment.missing_information)
+                 if assessment.level == "partial" else search_text)
         if _shared_ollama(provider):
             # Send only the typed question to external search, not retrieved PDF text or prior claims.
             query = payload.question.strip()
@@ -2237,6 +2255,12 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 return AskResponse(paper_id=payload.paper_id, status="partially_supported",
                     answer=("The selected PDF passages contain related evidence, but the external "
                             "answer could not be verified against its sources. No external claim is presented."),
+                    sources=pdf_sources, assessment=assessment)
+            if not (external_text or "").strip() and not external_ids:
+                # The model found no answer in the external excerpts: say so, not that linking failed.
+                return AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
+                    answer=("The PDF does not answer this question, and the external sources found did not establish "
+                            "an answer either. No external claim is presented."),
                     sources=pdf_sources, assessment=assessment)
             return AskResponse(paper_id=payload.paper_id, status="insufficient_evidence",
                 answer="The external answer could not be linked to its sources.",
