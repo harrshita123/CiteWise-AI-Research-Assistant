@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { listPapers, paperFileUrl, Paper } from "../services/papersApi";
-import { AnswerFeedback, Conversation, getConversation, listConversations, saveAnswerFeedback, SavedMessage } from "../services/researchApi";
+import { AnswerFeedback, Conversation, externalSourceKind, getConversation, listConversations, saveAnswerFeedback, SavedMessage } from "../services/researchApi";
 import { evidenceText } from "../utils/evidenceOutcome";
 import CitedAnswer from "../components/CitedAnswer";
 
@@ -94,7 +94,7 @@ export default function AnswerCheckPage() {
                 <a href={`${paperFileUrl(selected.paper_id)}#page=${source.page_number}`} target="_blank" rel="noreferrer">Open page {source.page_number} in original PDF ↗</a>
               </div>)}
             </details>}
-            {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{source.id}] {source.title} ↗</a>{source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
+            {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{source.id}] {source.title} ↗</a>{externalSourceKind(source) && <small className="external-source-kind"> · {externalSourceKind(source)}</small>}{source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
             <div className="answer-feedback">
               <span>Was this answer helpful?</span>
               <div className="answer-feedback-actions">

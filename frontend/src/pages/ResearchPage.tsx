@@ -4,7 +4,7 @@ import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi"
 import { getPaper, listReadyPapers, paperFileUrl, Paper, PaperApiError } from "../services/papersApi";
 import ComparePapers from "../components/ComparePapers";
 import WorkspaceIcon from "../components/WorkspaceIcon";
-import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, followUpQuestions, type ModelStatus, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
+import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, externalSourceKind, followUpQuestions, type ModelStatus, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
 import { evidenceText } from "../utils/evidenceOutcome";
 import { matchesAnswerRequest } from "../utils/answerRequest";
 import { deadlineFromRetry, formatRetryDuration, remainingSeconds } from "../utils/providerCooldown";
@@ -564,7 +564,7 @@ export default function ResearchPage() {
                     <a href={`${paperFileUrl(paperId)}#page=${source.page_number}`} target="_blank" rel="noreferrer">Open original PDF ↗</a>
                   </article>)}
                 </details>}
-                {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source, index) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{message.sources.length + index + 1}] {source.title} ↗</a>{demoMode
+                {!!message.external_sources?.length && <div className="external-sources"><strong>External sources</strong><ul>{message.external_sources.map((source, index) => <li key={source.id}><a href={source.url} target="_blank" rel="noreferrer">[{message.sources.length + index + 1}] {source.title} ↗</a>{externalSourceKind(source) && <small className="external-source-kind"> · {externalSourceKind(source)}</small>}{demoMode
                   ? <small> · {[source.author, source.publisher, source.verified_publication_date].filter(Boolean).join(" · ")}</small>
                   : source.published_date && <small> · Search-reported date: {source.published_date}</small>}{source.excerpt && <details><summary>View source excerpt</summary><p>{source.excerpt}</p></details>}</li>)}</ul></div>}
                 {!demoMode && <ResearchClaimChecks claims={message.claims} />}

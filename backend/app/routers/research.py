@@ -238,6 +238,7 @@ class ExternalSource(BaseModel):
     publisher: str | None = None
     author: str | None = None
     source_host: str | None = None
+    source_type: str | None = None
     verified_publication_date: str | None = None
 
 
@@ -307,7 +308,7 @@ def _external_source(item: ExternalEvidence) -> ExternalSource:
     return ExternalSource(id=item.id, title=item.title, url=item.url,
         published_date=item.published_date, verified_publication_date=item.verified_publication_date,
         source_host=urlparse(item.url).hostname, publisher=item.publisher, author=item.author,
-        excerpt=item.content[:3000])
+        excerpt=item.content[:3000], source_type=item.source_type)
 
 
 class EvidenceReview(BaseModel):

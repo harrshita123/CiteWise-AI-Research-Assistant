@@ -39,6 +39,16 @@ class TavilyExternalSearch:
     max_results = 10
 
     @classmethod
+    def scholarly(cls, url: str) -> bool:
+        """A recognised publication source: a trusted academic host, a DOI in the address or an institutional
+        repository. Anything else is labelled an ordinary web source, never silently presented as academic."""
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        return (cls._trusted_host(host) or bool(re.search(r"(?:^|/)(?:doi/(?:abs/|full/|pdf/)?)?10\.\d{4,9}/", parsed.path))
+                or bool(re.search(r"(?:^|\.)(?:eprints|openaccess|repository|dspace|scholarworks|research-repository)\.",
+                                  host)))
+
+    @classmethod
     def _trusted_host(cls, host: str) -> bool:
         return (bool(re.search(r"\.(?:gov|edu|ac)\.[a-z]{2}$", host))
                 or host.endswith((".gov", ".edu"))
@@ -185,8 +195,9 @@ class TavilyExternalSearch:
                 publisher=item.get("publisher") if isinstance(item.get("publisher"), str) else None,
                 author=item.get("author") if isinstance(item.get("author"), str) else None)
             query_terms = self._terms(query)
-            score = (2 * len(query_terms & self._terms(title))
-                     + len(query_terms & self._terms(content)), int(self._trusted_host(host)))
+            # Recognised scholarly sources rank ahead of other web pages; relevance orders each group.
+            score = (int(self.scholarly(url)), 2 * len(query_terms & self._terms(title))
+                     + len(query_terms & self._terms(content)))
             candidates.append((score, source))
         candidates.sort(key=lambda item: item[0], reverse=True)
         diverse = []
@@ -201,7 +212,8 @@ class TavilyExternalSearch:
                 selected_hosts.add(host)
         results = [ExternalEvidence(id=f"ext{index}", title=item.title, url=item.url,
                    content=item.content, published_date=item.published_date, publisher=item.publisher,
-                   author=item.author) for index, item in enumerate((diverse + repeated_hosts)[:5], 1)]
+                   author=item.author, source_type="scholarly" if self.scholarly(item.url) else "web")
+                   for index, item in enumerate((diverse + repeated_hosts)[:5], 1)]
         outcome = SearchOutcome(results, False, rejected_irrelevant, len(payload["results"]),
                                 invalid_results, invalid_urls, rejected_domains, duplicates)
         key = self._cache_key(query)
