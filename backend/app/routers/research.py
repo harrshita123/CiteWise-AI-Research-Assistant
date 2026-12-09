@@ -1741,7 +1741,9 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             state, checks = answer_report(status=result.status, answer=result.answer, claims=result.claims,
                 sources=result.sources, external=result.external_sources, question=question_for_retrieval,
                 unavailable=retryable_draft or bool(search_trace.external_search_errors))
-            citation_check.update(answer_state=state, unsupported_claims=search_trace.verification_failures)
+            citation_check.update(answer_state=state, unsupported_claims=search_trace.verification_failures,
+                                  claim_count=len(result.claims), pdf_citations=len(result.sources),
+                                  external_citations=len(result.external_sources))
             if state != "VERIFIED":
                 citation_check["outcome"] = "inconclusive"
         result.answer_state = state
@@ -1800,9 +1802,13 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
               pdf_citations=len(result.sources), external_citations=len(result.external_sources))
         return result
 
-    with stage("question_context"):
+    with stage("question_context") as context:
         question_for_retrieval = _question_with_context(payload.question, conversation,
                                                        payload.reply_to_message_id)
+        context.update(conversation_present=conversation is not None,
+                       explicit_parent=bool(payload.reply_to_message_id),
+                       previous_messages=len((conversation or {}).get("messages") or []),
+                       context_applied=question_for_retrieval != payload.question)
     if demo_mode:
         response.headers["X-CiteWise-Demo"] = "true"
         if not payload.question.strip():
