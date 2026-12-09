@@ -45,7 +45,9 @@ PY
 stop_services() {
     local status=$?
     if test "$status" -ne 0; then
-        sudo journalctl -u citewise-staging-api.service -n 80 --no-pager -o cat || true
+        # Structured events name the failing startup step; traceback frames are omitted.
+        sudo journalctl -u citewise-staging-api.service --no-pager -o cat |
+            grep -E '"level":"ERROR"|lifespan_failure|"outcome":"failed"|Error|error' | grep -v '^ ' | tail -n 30 || true
         test -f "$out/preview.log" && tail -n 20 "$out/preview.log" || true
     fi
     sudo systemctl stop citewise-staging-api.service 2>/dev/null || true
