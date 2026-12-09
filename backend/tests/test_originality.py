@@ -23,7 +23,7 @@ COVERED = {"text_sources": 1, "coverage_ratio": 1.0}
 
 def doc(text, source_id="s1", doc_id=None, page=3, kind="source"):
     return o.SourceDoc(id=doc_id or f"{source_id}:0", kind=kind, text=text, source_id=source_id, paper_id="p-" + source_id,
-                       title="Source " + source_id, page=page).prepare()
+                       title="Source " + source_id, page=page, source_section="Results").prepare()
 
 
 def run(body, docs, claims=(), policy=None, embed=None, sections=None, coverage=COVERED, decisions=None):
@@ -75,7 +75,7 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(match["category"], "exact_overlap")
         self.assertEqual(match["severity"], "high")
         self.assertEqual(match["text"], COPIED[:-1])  # the highlight is the original manuscript text
-        self.assertEqual(match["source"]["page"], 3)
+        self.assertEqual((match["source"]["page"], match["source"]["section"]), (3, "Results"))
         self.assertEqual(match["source"]["excerpt"]["matched"], COPIED[:-1])
         self.assertEqual(report["status"], "revision_required")
         self.assertEqual(report["affected_sections"], ["s"])
@@ -229,7 +229,7 @@ class CorpusTests(unittest.TestCase):
         class Collection:
             def get(self, where, include, limit):
                 calls.append(where)
-                return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 4}]}
+                return {"documents": [COPIED], "metadatas": [{"chunk_index": 0, "page_number": 4, "section": "Methods > Outcomes"}]}
         vectors = SimpleNamespace(collection=Collection(), paper_filter=lambda owner, paper: {"owner": owner, "paper": paper})
         project = {"approved": ["a", "b", "c"], "candidates": [
             {"id": "a", "title": "Indexed", "paperId": "p1"}, {"id": "b", "title": "Abstract", "abstract": "Short abstract text here."},
@@ -240,7 +240,7 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual([row.kind for row in docs], ["source", "abstract"])
         self.assertEqual((coverage["full_text_sources"], coverage["abstract_only_sources"], coverage["unavailable_sources"]), (1, 1, 1))
         self.assertEqual(coverage["coverage_ratio"], 0.333)
-        self.assertEqual(docs[0].page, 4)
+        self.assertEqual((docs[0].page, docs[0].source_section), (4, "Methods > Outcomes"))
 
 
 class ServiceAndEndpointTests(unittest.TestCase):

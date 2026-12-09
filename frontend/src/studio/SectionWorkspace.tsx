@@ -227,6 +227,7 @@ export default function SectionWorkspace({ project, sectionId, report, accountRe
           <p className="studio-workspace-source-title">{current.match.source.kind === "section" ? `Earlier in your manuscript: ${current.match.source.title}` : current.match.source.title || "Source"}</p>
           <p className="studio-muted studio-originality-meta">
             {current.match.source.page ? <span>Page {current.match.source.page}</span> : null}
+            {current.match.source.section ? <span>{current.match.source.section}</span> : null}
             {current.match.source.kind === "abstract" ? <span>Abstract only</span> : null}
             <span>{current.match.words} matching words</span>
             <span>{current.match.attributed ? "Cited in your text" : "Not cited in your text"}</span></p>

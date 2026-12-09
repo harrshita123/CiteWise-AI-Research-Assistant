@@ -110,6 +110,8 @@ def originality_document(report: dict, project: dict, history: list[dict] | None
     for index, match in enumerate(sorted(matches, key=lambda row: (order.get(row.get("section_id"), 1 << 30), row.get("start", 0))), 1):
         source = match.get("source") or {}
         where = [f"page {source['page']}"] if source.get("page") else []
+        if source.get("section"):
+            where.append(f"section {source['section']}")
         if source.get("kind") == "abstract":
             where.append("abstract only")
         reference = source.get("doi") and f"doi:{source['doi']}" or source.get("url") or ""

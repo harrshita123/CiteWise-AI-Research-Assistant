@@ -385,6 +385,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
                     <div><h4>{selected.source.kind === "section" ? `Earlier section: ${selected.source.title}` : selected.source.title || "Source"}</h4>
                       <blockquote>{selected.source.excerpt.before}<mark>{selected.source.excerpt.matched}</mark>{selected.source.excerpt.after}</blockquote>
                       <small className="studio-originality-meta">{selected.source.page ? <span>Page {selected.source.page}</span> : null}
+                        {selected.source.section ? <span>{selected.source.section}</span> : null}
                         {selected.source.kind === "abstract" ? <span>Abstract</span> : null}
                         {selected.source.url ? <a href={selected.source.url} target="_blank" rel="noreferrer">{selected.source.doi ? `doi:${selected.source.doi}` : "Original source"}</a> : null}</small></div>
                     <div className="studio-originality-compare-foot">

@@ -54,7 +54,24 @@ assert.equal(report.status, "revision_required", `the copied sentence must need 
 assert.ok(report.matches.some(row => row.source?.page === 5 && row.review === "open"), "the open match points to page 5 of the source PDF");
 assert.equal(report.model_calls, 0);
 await writeFile(`${out}/report.json`, JSON.stringify(report, null, 1));
-await page.screenshot({ path: `${out}/overview.png` });
+await page.screenshot({ path: `${out}/overview.png`, fullPage: true });
+
+// The review workflow, captured for manual inspection: matching text, the source comparison, the section editor and
+// the scientific review.
+await page.getByRole("tab", { name: /Matching content/ }).click();
+await page.locator(".studio-originality-section.has-issues .studio-originality-row").first().click();
+await page.locator(".studio-originality-text mark").first().click();
+const comparison = page.getByRole("article", { name: "Side-by-side comparison" });
+await comparison.waitFor();
+assert.match(await comparison.innerText(), /Page \d+/, "the source page is shown beside the matched text");
+await page.screenshot({ path: `${out}/matching-content.png`, fullPage: true });
+await comparison.getByRole("button", { name: "Edit in section editor" }).click();
+await page.getByRole("complementary", { name: "Source and explanation" }).waitFor();
+await page.screenshot({ path: `${out}/section-editor.png`, fullPage: true });
+await page.getByRole("button", { name: "← All sections" }).click();
+await page.getByRole("tab", { name: /Scientific review/ }).click();
+await page.screenshot({ path: `${out}/scientific-review.png`, fullPage: true });
+await page.getByRole("tab", { name: /Overview/ }).click();
 
 const [markdown] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download report (Markdown)" }).click()]);
 const text = await readFile(await markdown.path(), "utf8");

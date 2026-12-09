@@ -1,7 +1,7 @@
 // Pure helpers for the originality report and publication formatting views (no network, no model).
 
 export type MatchSource = { kind: string; source_id: string; paper_id: string; title: string; doi: string; url: string;
-  page: number | null; section_id: string; excerpt: { before: string; matched: string; after: string } };
+  page: number | null; section?: string; section_id: string; excerpt: { before: string; matched: string; after: string } };
 export type OriginalityMatch = { id: string; section_id: string; section_title: string; start: number; end: number; text: string;
   words: number; method: "exact" | "near_duplicate" | "semantic"; score: number; details: Record<string, number>;
   category: string; category_label: string; severity: "high" | "medium" | "low"; attributed: boolean; quoted: boolean;

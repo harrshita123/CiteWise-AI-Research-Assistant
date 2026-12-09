@@ -102,3 +102,19 @@ jobs:
       - name: Probe the rootless compiler on AMD64 staging
         timeout-minutes: 25
         run: bash ../deploy/latex/check-rootless-ci.sh "$(sed -n 's/^ORCHESTRA_LATEX_IMAGE=//p' .env)"
+      # Reports and screenshots from the browser staging check, for manual inspection. The test accounts in
+      # state.json are not uploaded.
+      - name: Upload the originality reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: originality-staging-reports
+          path: |
+            ${{ runner.temp }}/originality-staging/report.pdf
+            ${{ runner.temp }}/originality-staging/report.md
+            ${{ runner.temp }}/originality-staging/report.json
+            ${{ runner.temp }}/originality-staging/simultaneous-*.pdf
+            ${{ runner.temp }}/originality-staging/queue.json
+            ${{ runner.temp }}/originality-staging/*.png
+          if-no-files-found: warn
+          retention-days: 14
