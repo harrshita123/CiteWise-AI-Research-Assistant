@@ -10,7 +10,7 @@ import { sameSource } from "../studio/academicDiscovery";
 import { useProjectSync } from "../studio/useProjectSync";
 import { answerGenerationAvailable } from "../services/researchApi";
 import { librarySource, SourceCard, useStudioLibrary } from "../studio/StudioSources";
-import { createOutline, createProject, readProjects, stageOf, storageKey, studioLog, studioStages,
+import { createOutline, createProject, readProjects, stageLabel, stageOf, storageKey, studioLog, studioStages,
   suggestedType, type Mode, type Project, type StudioStage } from "../studio/model";
 import "../styles/studio.css";
 import OriginalityStage from "../studio/OriginalityStage";
@@ -158,7 +158,7 @@ function StudioWorkspace({ ownerId }: { ownerId: string }) {
           disabled={item !== stage && (generating || (item !== "Understand" && (!project.topic.trim() || (item === "Research"
             ? stage === "Understand" && !project.objectives && project.step === 0
             : !project.sections.length))))}
-          onClick={() => changeStage(item)}>{item}</button></li>)}
+          onClick={() => changeStage(item)}>{stageLabel(item)}</button></li>)}
       </ol></nav>
       {stage === "Understand" && <StudioWizard key={project.id} project={project} update={update} papers={library.papers} libraryState={library.state} refresh={library.refresh}
         pendingReference={pendingReference} onResearch={startResearch} accountReady={sync.status === "ready"} syncProject={sync.syncProject} />}

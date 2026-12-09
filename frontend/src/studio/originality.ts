@@ -26,7 +26,16 @@ export type OriginalityReport = { id?: string; status: string; status_label: str
     unavailable: { title: string; reason: string }[];
     external?: { enabled: boolean; discovered: number; accessible: number; compared: number; query_basis: string;
       unavailable: { title: string; reason: string }[]; compared_sources: { title: string; doi?: string | null }[]; error?: string } };
-  affected_sections?: string[]; model_calls?: number; duration_ms?: number };
+  affected_sections?: string[]; model_calls?: number; duration_ms?: number;
+  /** Per-section status derived on the server from the stored report and the current manuscript. */
+  section_review?: SectionReview[];
+  next_action?: { code: "check" | "sources" | "review_section" | "recheck" | "format"; message: string; section_id?: string } };
+
+export type SectionReviewStatus = "not_checked" | "recheck_required" | "needs_originality_review" | "needs_scientific_review"
+  | "author_review_required" | "insufficient_evidence" | "eligible";
+export type SectionReview = { section_id: string; title: string; status: SectionReviewStatus; label: string; reason: string;
+  similarity: number | null; open_matches: number; blocking_matches: number; high_severity: number; scientific_issues: number;
+  attributed_matches: number };
 
 export const OPEN_STATES = new Set(["revision_required", "human_review_required"]);
 

@@ -5,6 +5,8 @@ import type { OrchestraMaterials } from "./orchestraApi";
 export type Mode = "new" | "similar";
 export const studioStages = ["Understand", "Research", "Write", "Originality Check", "Format", "Review & Export"] as const;
 export type StudioStage = typeof studioStages[number];
+/** Displayed stage names. The stored values stay unchanged so saved projects reopen at the same stage. */
+export const stageLabel = (stage: StudioStage) => stage === "Originality Check" ? "Plagiarism & Originality" : stage;
 export type Source = {
   id: string; title: string; authors: string; date: string; url: string;
   identity: string; provenance: "Library" | "Manually added" | "Academic discovery"; paperId?: string;
