@@ -1,13 +1,14 @@
 // Browser walkthrough of Plagiarism & Originality and the section workspace with an isolated test project (no model calls).
-// Usage: node scripts/ui-plagiarism-review.mjs <base-url> <out-dir> [theme] [WxH] [project-id] [--edit]
+// Usage: node scripts/ui-plagiarism-review.mjs <base-url> <out-dir> [theme] [WxH] [project-id] [--edit] [--pdf]
 // --edit saves a one-word revision of the first section under review and rechecks the manuscript (writes to the test database).
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const args = process.argv.slice(2);
 const edit = args.includes("--edit");
-const [base, out, theme = "light", size = "1440x900", project = "26782d53-c87d-4309-af39-9d658867c171"] = args.filter(arg => arg !== "--edit");
+const checkPdf = args.includes("--pdf");
+const [base, out, theme = "light", size = "1440x900", project = "26782d53-c87d-4309-af39-9d658867c171"] = args.filter(arg => arg !== "--edit" && arg !== "--pdf");
 const [width, height] = size.split("x").map(Number);
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -39,10 +40,23 @@ await page.locator(".studio-section-review").waitFor();
 await shot("plagiarism-overview");
 const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download report (Markdown)" }).click()]);
 assert.match(download.suggestedFilename(), /^plagiarism-report-[a-z0-9-]+\.md$/);
-const reportText = await (await import("node:fs/promises")).readFile(await download.path(), "utf8");
+const reportText = await readFile(await download.path(), "utf8");
 assert.match(reportText, /^# Plagiarism & Originality report/);
 assert.match(reportText, /## Sections/);
-await (await import("node:fs/promises")).writeFile(`${out}/${download.suggestedFilename()}`, reportText);
+await writeFile(`${out}/${download.suggestedFilename()}`, reportText);
+
+if (checkPdf) {
+  const [response, pdf] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/originality/report.pdf") && response.ok()),
+    page.waitForEvent("download", { timeout: 60000 }),
+    page.getByRole("button", { name: "Download report (PDF)", exact: true }).click(),
+  ]);
+  assert.equal(response.headers()["content-type"], "application/pdf");
+  assert.equal(response.headers()["cache-control"], "private, no-store");
+  assert.match(pdf.suggestedFilename(), /^plagiarism-report-[a-z0-9-]+\.pdf$/);
+  assert.equal((await readFile(await pdf.path())).subarray(0, 5).toString(), "%PDF-");
+  await pdf.saveAs(out + "/" + pdf.suggestedFilename());
+}
 
 await page.getByRole("button", { name: /^Need review/ }).click();
 const reviewRows = await page.locator(".studio-section-review > li").count();
