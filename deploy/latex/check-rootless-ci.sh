@@ -67,7 +67,7 @@ bridge=$(sudo mktemp -d /run/citewise-registry.XXXXXX)
 
 stop_bridge() {
     sudo systemctl stop citewise-registry-guest.service citewise-registry-host.service
-    sudo rm -f "$bridge/registry.sock"
+    sudo rm -f "$bridge/registry.sock" "$bridge/manifest.json"
     sudo rmdir "$bridge"
 }
 trap stop_bridge EXIT
@@ -76,10 +76,17 @@ sudo systemd-run --quiet --unit=citewise-registry-host socat \
 sudo systemd-run --quiet --unit=citewise-registry-guest nsenter --target "$child" --net socat \
     TCP4-LISTEN:5000,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$bridge/registry.sock"
 digest=${image##*@}
+# Hash only a completed response. Streaming curl retries can duplicate a partial body.
+manifest="$bridge/manifest.json"
 sudo nsenter --target "$child" --net curl --fail --silent --show-error --retry 5 --retry-all-errors \
-    --max-time 5 -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
-    "http://127.0.0.1:5000/v2/citewise-latex/manifests/$digest" |
-    sha256sum | awk '{print "sha256:" $1}' | grep -Fx "$digest"
+    --max-time 5 -o "$manifest" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+    "http://127.0.0.1:5000/v2/citewise-latex/manifests/$digest"
+actual=$(sudo sha256sum "$manifest" | awk '{print "sha256:" $1}')
+if [[ "$actual" != "$digest" ]]; then
+    printf 'Pinned manifest digest mismatch: expected %s, received %s\n' "$digest" "$actual" >&2
+    exit 1
+fi
 time as_compiler timeout 90s docker --host "unix://$runtime/docker.sock" pull "$image"
 as_compiler docker --host "unix://$runtime/docker.sock" image inspect "$image" --format '{{.Os}}/{{.Architecture}}' |
     grep -Fx linux/amd64
