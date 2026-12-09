@@ -91,10 +91,10 @@ class ProtectedContentTests(unittest.TestCase):
 
 
     def test_reported_walking_trial_values_are_atomic_and_restore_exactly(self):
-        original = "PACE-UP reported 33 minutes of pedometer-based activity [1]. PACE-UP again reported 33 minutes [2]."
+        original = "PACE-UP reported 33 minutes of pedometer-based activity [1]. PACE-UP and PACE-Lift reported 33 minutes [2]."
         (first, second), table, _ = r.prepare(original, 0, len(original))
         self.assertEqual(list(table.values()), ["PACE-UP", "33 minutes", "pedometer-based", "[1]",
-                                                 "PACE-UP", "33 minutes", "[2]"])
+                                                 "PACE-UP", "PACE-Lift", "33 minutes", "[2]"])
         self.assertTrue(set(first.tokens).isdisjoint(second.tokens))
         self.assertTrue(all(not any(char.isdigit() for char in token) for token in table))
         self.assertEqual(r.check_segment(first, first.masked, "academic", "balanced", set(table)), [])
