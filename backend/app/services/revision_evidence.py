@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from .assertion_checks import _units, assertion_issues, assertion_parts, strip_author_year
-from .claim_verification import _proposition_terms, certainty_overstated, has_proposition_overlap, overgeneralized
+from .claim_verification import _proposition_terms, certainty_overstated, has_proposition_overlap, mispaired_percentage, overgeneralized
 from .manuscript_engine import claim_passages
 from .orchestra_agents import _numbered_extracts
 from .orchestra_materials import build_context, version
@@ -19,23 +19,6 @@ _CONDITION = re.compile(
     r"\b(?:under|during|using|trained on|evaluated on|tested on|measured in)\s+([^,.();]{3,90})", re.I
 )
 
-_REPORTED_PERCENT = re.compile(r"(?<![\w-])([A-Za-z][A-Za-z-]*)\s*=\s*(\d+(?:\.\d+)?)\s*%")
-_PERCENT = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*%")
-
-
-def _mispaired_percentage(statement, excerpt):
-    """Reject an explicit competing condition/value pair in a single-percentage claim."""
-    stated = _PERCENT.findall(statement)
-    if len(stated) != 1:
-        return False
-    conditions = {}
-    for label, value in _REPORTED_PERCENT.findall(excerpt):
-        conditions.setdefault(label.casefold(), set()).add(value)
-    mentioned = [values for label, values in conditions.items()
-                 if re.search(rf"(?<![\w-]){re.escape(label)}(?![\w-])", statement, re.I)]
-    return len(mentioned) == 1 and mentioned[0] != {stated[0]}
-
-
 def _normal(text):
     return unicodedata.normalize("NFKC", text).translate(str.maketrans("‐‑‒–", "----"))
 
@@ -47,7 +30,7 @@ def evidence_gaps(claim, excerpt, profile=("", "")):
     gaps = set()
     if not numbers(statement) <= numbers(excerpt):
         gaps.add("missing_numerical_value_or_unit")
-    if _mispaired_percentage(statement, excerpt):
+    if mispaired_percentage(statement, excerpt):
         gaps.add("conflicting_condition_value")
     if not _units(statement) <= _units(excerpt):
         gaps.add("missing_measurement_unit")

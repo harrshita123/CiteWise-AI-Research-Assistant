@@ -289,6 +289,16 @@ class ClaimVerificationTests(unittest.TestCase):
                 self.assertEqual(reviewed.status, expected)
                 self.assertEqual(reviewed.supporting, [quote] if expected == "supported" else [])
 
+    def test_same_sentence_does_not_allow_swapping_reported_condition_percentages(self):
+        passage = Evidence("c7", "Mean accuracy was as follows: incongruent = 94.8%, audio-only = 96.9%.")
+        support = ClaimQuote("c7", "incongruent = 94.8%, audio-only = 96.9%")
+        for value, expected in (("94.8%", "supported"), ("96.9%", "unsupported")):
+            with self.subTest(value=value):
+                claim = Claim("k1", f"Mean accuracy under the incongruent condition was {value}.", "pdf", ["c7"])
+                assessment = ClaimAssessment("k1", "supported", [support], [])
+                checked = review_claims([claim], [assessment], [passage])[0]
+                self.assertEqual(checked.status, expected)
+
     def test_numeric_validation_ignores_only_citation_markers(self):
         quote = ClaimQuote("c4-7afe1c5514ef", "The study included 2,400 students")
         self.assertTrue(_numbers_supported("The study included 2,400 students [c4-7afe1c5514ef]", [quote]))

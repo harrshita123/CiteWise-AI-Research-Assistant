@@ -169,6 +169,23 @@ def quote_matches_pdf_page(quote: str, text: str) -> bool:
     return _verbatim(ClaimQuote("page", quote), {"page": Evidence("page", text)})
 
 
+_REPORTED_PERCENT = re.compile(r"(?<![\w-])([A-Za-z][A-Za-z-]*)\s*=\s*(\d+(?:\.\d+)?)\s*%")
+_PERCENT = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*%")
+
+
+def mispaired_percentage(statement, excerpt):
+    """Reject an explicit competing condition/value pair in a single-percentage claim."""
+    stated = _PERCENT.findall(statement)
+    if len(stated) != 1:
+        return False
+    conditions = {}
+    for label, value in _REPORTED_PERCENT.findall(excerpt):
+        conditions.setdefault(label.casefold(), set()).add(value)
+    mentioned = [values for label, values in conditions.items()
+                 if re.search(rf"(?<![\w-]){re.escape(label)}(?![\w-])", statement, re.I)]
+    return len(mentioned) == 1 and mentioned[0] != {stated[0]}
+
+
 def _numbers_supported(claim: str, quotes: list[ClaimQuote]) -> bool:
     """Permit only arithmetic that can be recomputed from quoted operands."""
     def rounded_match(actual: float, stated: float, decimals: int) -> bool:
@@ -178,6 +195,8 @@ def _numbers_supported(claim: str, quotes: list[ClaimQuote]) -> bool:
                             re.findall(r"(?<![\w])-?\d[\d,]*(?:\.\d+)?", text.replace("−", "-"))]
     numeric_claim = _NUMERIC_CITATION.sub("", claim).replace("−", "-")
     cited_text = " ".join(_NUMERIC_CITATION.sub("", item.quote) for item in quotes)
+    if mispaired_percentage(numeric_claim, cited_text):
+        return False
     notation = lambda text: {re.sub(r"\s+", "", part.replace("−", "-").casefold()) for part in _NOTATION.findall(text)}
     if not notation(numeric_claim) <= notation(cited_text):
         return False
