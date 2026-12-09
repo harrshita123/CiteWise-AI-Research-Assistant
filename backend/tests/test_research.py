@@ -3183,6 +3183,28 @@ class MultiPaperQuestionTests(unittest.TestCase):
         # Each study's passage is labelled with its study for the model.
         self.assertTrue(all(item.text.startswith("(Study: ") for item in provider.evidence))
 
+    def test_study_without_authors_gets_a_whole_word_label_used_for_attribution(self):
+        repository = self.client.app.state.paper_repository
+        original = repository.find
+
+        async def find(owner_id, paper_id):
+            paper = await original(owner_id, paper_id)
+            if paper_id == "p-b":
+                paper = {**paper, "publication_identity": {"title": "Cohort Birch: a two-year follow-up of adolescents "
+                                                                     "attending secondary schools in three regions"}}
+            return paper
+
+        repository.find = find
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. "
+                                 "Cohort Birch enrolled 120 adults [{0}].")
+        body = self.ask(provider).json()
+        self.assertEqual([row["label"] for row in body["papers"]], ["Ruiz et al. (2021)", "Cohort Birch"])
+        self.assertIn("Cohort Birch", provider.question)
+        # The statement names the second study but quotes the first study's passage: misattributed, not shown.
+        misattributed = next(claim for claim in body["claims"] if claim["text"].startswith("Cohort Birch"))
+        self.assertEqual((misattributed["status"], misattributed["reason_code"]), ("unsupported", "misattributed_study"))
+        self.assertNotIn("Cohort Birch enrolled", body["answer"])
+
     def test_pooled_estimate_is_removed_and_uncovered_study_named(self):
         provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. The pooled sample across both studies was 1,020 participants [{1}].")
         body = self.ask(provider).json()

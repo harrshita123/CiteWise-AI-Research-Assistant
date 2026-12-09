@@ -2540,6 +2540,19 @@ async def _compare_passages(request, user, paper, paper_id, question, parts):
     return chosen
 
 
+def _short_study_title(title: str, limit: int = 60) -> str:
+    """A whole-word study label for a paper without author metadata: the main title before a subtitle when that
+    is distinctive, otherwise the title cut at a word boundary. A label cut mid-word was copied into answers."""
+    title = " ".join(title.split())
+    main = re.split(r"\s*[:\u2013\u2014]\s+|\s+-\s+", title, maxsplit=1)[0].strip()
+    if 2 <= len(main.split()) and len(main) <= limit:
+        return main
+    if len(title) <= limit:
+        return title
+    cut = title[:limit + 1].rsplit(" ", 1)[0].rstrip(" ,;:-\u2013\u2014")
+    return f"{cut}\u2026"
+
+
 def _study_compare_parts(question: str, names: list[str | None], index: int) -> tuple[str, list[str]]:
     """In a named comparison, retrieve each paper's requested clause before considering the rest."""
     clauses = [part.strip(" ,?") for part in re.split(
@@ -2644,12 +2657,16 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
     rows = []
     author_lists = [(paper.get("publication_identity") or {}).get("authors") or [] for paper in papers]
     names = [authors[0].split()[-1] if authors and authors[0].strip() else None for authors in author_lists]
+    titles = [(paper.get("publication_identity") or {}).get("title") or paper.get("filename") or "" for paper in papers]
+    # A paper without author metadata is identified by its whole-word title label in statements and attribution.
+    names = [name or (_short_study_title(title).rstrip("\u2026") if len(_short_study_title(title).split()) >= 2 else None)
+             for name, title in zip(names, titles)]
     for index, paper in enumerate(papers):
         identity = paper.get("publication_identity") or {}
         name = identity.get("title") or paper.get("filename") or "Untitled paper"
         authors = author_lists[index]
         surname = names[index]
-        label = (f"{surname} et al." if surname and len(authors) > 1 else surname or name[:60])
+        label = (f"{surname} et al." if surname and len(authors) > 1 else surname or _short_study_title(name))
         label += f" ({identity['year']})" if identity.get("year") else ""
         focus, parts = _study_compare_parts(question, names, index)
         chunks = await _compare_passages(request, user, paper, paper_ids[index], focus, parts)
