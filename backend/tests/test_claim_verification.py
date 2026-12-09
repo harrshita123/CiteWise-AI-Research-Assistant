@@ -271,6 +271,24 @@ class ClaimVerificationTests(unittest.TestCase):
             ClaimQuote(negative.id, negative.text)], [])], [negative])[0]
         self.assertNotEqual(review.status, "supported")
 
+    def test_numbers_may_come_from_the_quoted_sentence_but_not_from_its_neighbours(self):
+        passage = ("Table 4 lists the plot means. After 2 seasons at the upland site, both treatments raised yield "
+                   "over the untreated plots: compost +412 kg/ha (95% CI: 120-704); biochar +388 kg/ha "
+                   "(95% CI: 96-680). At the lowland site after 5 seasons, neither treatment differed from control.")
+        evidence = [Evidence("c7", passage)]
+        quote = ClaimQuote("c7", "compost +412 kg/ha (95% CI: 120-704); biochar +388 kg/ha (95% CI: 96-680)")
+        for claim, expected in (
+            ("Compost added 412 kg/ha and biochar 388 kg/ha over untreated plots after 2 seasons at the upland site.",
+             "supported"),
+            ("Compost added 412 kg/ha over untreated plots after 5 seasons at the upland site.", "unsupported"),
+            ("Compost added 421 kg/ha over untreated plots after 2 seasons at the upland site.", "unsupported"),
+        ):
+            with self.subTest(claim=claim):
+                reviewed = review_claims([Claim("k1", claim, "pdf", ["c7"])],
+                                         [ClaimAssessment("k1", "supported", [quote], [])], evidence)[0]
+                self.assertEqual(reviewed.status, expected)
+                self.assertEqual(reviewed.supporting, [quote] if expected == "supported" else [])
+
     def test_numeric_validation_ignores_only_citation_markers(self):
         quote = ClaimQuote("c4-7afe1c5514ef", "The study included 2,400 students")
         self.assertTrue(_numbers_supported("The study included 2,400 students [c4-7afe1c5514ef]", [quote]))

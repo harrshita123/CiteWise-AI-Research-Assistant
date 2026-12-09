@@ -143,6 +143,28 @@ def _verbatim(quote: ClaimQuote, evidence: dict[str, Evidence]) -> bool:
     return cursor > 0
 
 
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[\"“(\[]?[A-Z])")
+
+
+def _sentence_context(quote: ClaimQuote, evidence: dict[str, Evidence]) -> ClaimQuote:
+    """Widen a verbatim quote to the whole source sentence(s) it was taken from.
+
+    A model often quotes only the result clause ("postal +627 ...") of a sentence whose opening carries the
+    condition the claim restates ("At 3 years in PACE-UP, ..."). Numbers are then checked against that
+    sentence, never against the rest of the passage, so a figure from a neighbouring sentence still fails.
+    """
+    source = evidence.get(quote.source_id)
+    if source is None:
+        return quote
+    sentences = [part for part in _SENTENCE_BREAK.split(source.text) if part.strip()]
+    for width in range(1, min(len(sentences), 4) + 1):
+        for start in range(len(sentences) - width + 1):
+            window = " ".join(sentences[start:start + width])
+            if _verbatim(quote, {quote.source_id: Evidence(quote.source_id, window)}):
+                return ClaimQuote(quote.source_id, window)
+    return quote
+
+
 def quote_matches_pdf_page(quote: str, text: str) -> bool:
     return _verbatim(ClaimQuote("page", quote), {"page": Evidence("page", text)})
 
@@ -492,7 +514,8 @@ def review_claims(claims: list[Claim], proposed: list[ClaimAssessment],
         source_match = (all(quote.source_id in claim.cited_ids for quote in support)
                         and all((quote.source_id.startswith("c") if claim.section == "pdf" else
                                  quote.source_id.startswith("ext")) for quote in support))
-        numeric_match = _numbers_supported(claim.text, support) if item.status in ("supported", "partially_supported") else True
+        numeric_match = (_numbers_supported(claim.text, [_sentence_context(quote, source_map) for quote in support])
+                         if quote_match else _numbers_supported(claim.text, support)) if item.status in ("supported", "partially_supported") else True
         legal_scope_match = _legal_scope_supported(claim.text, support) if item.status == "supported" else True
         inference_scope_match = _inference_scope_supported(claim.text, support) if item.status == "supported" else True
         partial_relevance_match = (_relevant_partial_support(claim.text, support)
