@@ -11,6 +11,7 @@ from app.providers.openrouter_answers import passage_block
 from app.routers.research import _external_search_text, _passage_locator
 from app.repositories.vectors import VectorRepository
 from app.services.pdf_processing import _BOLD_FONT, TextChunk, create_chunks, extract_pages
+from app.services.revision_evidence import evidence_gaps
 from tests.test_papers import test_tokenizer
 
 BODY = ("Participants completed the task in a quiet room and responded with a button press after each trial. "
@@ -75,6 +76,64 @@ class EvidenceContextTests(unittest.TestCase):
                                 "Group B reported 87 percent accuracy.")
         # Without a location the prompt is unchanged.
         self.assertEqual(passage_block(Evidence("c3", source.text, {"origin": "pdf"})), "[c3] Group B reported 87 percent accuracy.")
+
+
+FILL = ("Field teams calibrated every instrument against a reference thermometer before each campaign. "
+        "Data were screened for sensor faults and missing intervals before analysis. ")
+
+
+def urban_heat_pdf():
+    """A synthetic two-study urban heat paper (test data, not research findings) with a misleading reference list."""
+    document = pymupdf.open()
+    pages = [
+        [("Introduction", True), ("Urban heat islands raise city temperatures relative to rural land. " + FILL, False)],
+        [("Study 1", True), ("Methods", True), ("Study 1 placed 48 air temperature sensors across 32 neighbourhoods. " + FILL, False)],
+        [("Study 1", True), ("Results", True), ("In Study 1, neighbourhoods with more than 30 percent tree canopy were "
+                                                "2.1 degrees Celsius cooler in the afternoon. " + FILL, False)],
+        [("Study 2", True), ("Methods", True), ("Study 2 analysed satellite land surface temperature for 18 cities. " + FILL, False)],
+        [("Study 2", True), ("Results", True), ("In Study 2, cool roofs lowered land surface temperature by 0.8 degrees "
+                                                "Celsius. " + FILL, False)],
+        [("Discussion", True), ("Neither study tested causation. " + FILL, False)],
+        [("References", True), ("1. Example A. Tree canopy cooled cities by 4.5 degrees Celsius. Urban Climate 2019;3:1-9.", False)],
+    ]
+    for lines in pages:
+        page, y = document.new_page(), 72
+        for text, heading in lines:
+            page.insert_textbox(pymupdf.Rect(72, y, 520, y + (24 if heading else 400)), text,
+                                fontsize=11.9999 if heading else 10, fontname="hebo" if heading else "helv")
+            y += 26 if heading else 410
+    return document.tobytes()
+
+
+class UrbanHeatGroundingTests(unittest.TestCase):
+    """Claims stay tied to the study, section and page that state them; reference entries are not findings."""
+
+    def setUp(self):
+        _, pages = extract_pages(urban_heat_pdf(), 10, 100000)
+        self.chunks = create_chunks(pages, test_tokenizer())
+
+    def chunk(self, phrase):
+        return next(row for row in self.chunks if phrase in row.text)
+
+    def test_each_finding_keeps_its_study_section_and_page(self):
+        located = [(row.page_number, row.section, row.experiment) for row in
+                   (self.chunk("48 air temperature"), self.chunk("2.1 degrees"), self.chunk("satellite"), self.chunk("0.8 degrees"))]
+        self.assertEqual(located, [(2, "Methods", "Study 1"), (3, "Results", "Study 1"),
+                                   (4, "Methods", "Study 2"), (5, "Results", "Study 2")])
+        self.assertEqual((self.chunk("causation").section, self.chunk("causation").experiment), ("Discussion", None))
+        self.assertEqual((self.chunk("4.5 degrees").section, self.chunk("4.5 degrees").experiment), ("References", None))
+        self.assertFalse(any(row.text.strip() in {"Study 1", "Study 2"} for row in self.chunks))
+
+    def test_a_claim_is_checked_against_the_passage_it_cites(self):
+        study1, study2 = self.chunk("2.1 degrees").text, self.chunk("0.8 degrees").text
+        self.assertEqual(evidence_gaps("In Study 1, neighbourhoods with more than 30 percent tree canopy were "
+                                       "2.1 degrees Celsius cooler in the afternoon.", study1), [])
+        # The other study's number, a number from the reference list, and a finding moved between studies all fail.
+        self.assertIn("missing_numerical_value_or_unit",
+                      evidence_gaps("In Study 2, cool roofs lowered land surface temperature by 2.1 degrees Celsius.", study2))
+        self.assertIn("missing_numerical_value_or_unit", evidence_gaps("Tree canopy cooled cities by 4.5 degrees Celsius.", study1))
+        self.assertIn("missing_finding",
+                      evidence_gaps("In Study 1, cool roofs lowered land surface temperature by 0.8 degrees Celsius.", study1))
 
 
 class PublisherStyleTests(unittest.TestCase):
