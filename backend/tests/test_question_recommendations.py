@@ -227,7 +227,7 @@ class QuestionRecommendationTests(unittest.TestCase):
                 self.vectors.save("alice", paper_id, chunks, Embeddings().embed([item.text for item in chunks]))
                 service = QuestionRecommendationService(self.vectors, Embeddings().embed, provider, local_only=True)
                 result = service.starter("alice", paper_id, {"file_hash": paper_id, "chunk_count": len(chunks)})
-                self.assertTrue(any(topic in item.text and item.recommendation_type == kind
+                self.assertTrue(any(topic.casefold() in item.text.casefold() and item.recommendation_type == kind
                                     and topic in item.source.text for item in result), result)
                 if paper_id == "numeric":
                     self.assertNotIn("74", result[0].text)

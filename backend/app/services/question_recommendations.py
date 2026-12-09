@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from threading import Lock
 import re
+import unicodedata
 import time
 from typing import Callable, Iterable
 
@@ -43,7 +44,7 @@ class QuestionRecommendationService:
     _cache: OrderedDict[tuple, tuple[float, tuple[RecommendedQuestion, ...], bool, str]] = OrderedDict()
     _cache_lock = Lock()
     _generation_locks = [Lock() for _ in range(64)]
-    _rules_version = 2
+    _rules_version = 3
     _local_fallback_seconds = 60
     _cache_limit = 128
     _cache_seconds = 60 * 60
@@ -133,6 +134,80 @@ class QuestionRecommendationService:
                                   source.section or "", re.I)
                 and len(re.findall(r"\b[A-Z][a-z-]+,\s+[A-Z]\.", source.text)) < 2)
 
+    _CATEGORY_RULES = (
+        ("objective", r"\b(?:(?:the )?aims? (?:of (?:this|the|our) (?:study|paper|review|work) )?(?:was|were|is|are) to|"
+         r"objectives? (?:of (?:this|the|our) (?:study|paper|review|work) )?(?:was|were|is|are) to|"
+         r"purpose of (?:this|the|our) (?:study|paper|review|work) (?:was|is) to|we (?:aimed|sought|set out) to)\b",
+         "What was the main objective of the study?"),
+        ("methodology", r"\b(?:randomi[sz]ed (?:controlled )?trials?|cluster[- ]randomi[sz]ed|cohort study|cross-sectional|"
+         r"case-control|longitudinal (?:study|design)|semi-structured interviews|(?:survey|study|experimental|mixed-methods) design|"
+         r"systematic review|meta-analysis|ablation stud(?:y|ies))\b",
+         "What study design and methods did the authors use?"),
+        ("participants", r"\b\d[\d,]*\s+(?:participants|patients|adults|children|adolescents|respondents|students|"
+         r"subjects|individuals|households|volunteers)\b",
+         "Who took part in the study, and how many participants were included?"),
+        ("data", r"\b(?:trained|evaluated|tested|benchmarked) on (?:the |a |two |three |several )?[\w-]+(?: [\w-]+){0,3} "
+         r"(?:datasets?|corpus|corpora|benchmarks?)\b",
+         "Which datasets were used, and how was the approach evaluated?"),
+        ("numerical", r"\(\s*95\s*%\s*(?:CI|confidence interval)|\bp\s*[<=]\s*0?\.\d|\b(?:odds|hazard|risk) ratio\b|"
+         r"\beffect size\b",
+         "What effect sizes and confidence intervals does the paper report for its main outcomes?"),
+        ("limitations", r"\b(?:limitations? (?:of (?:this|the|our) (?:study|work|analysis) )?(?:is|was|were|are|include)|"
+         r"(?:this|our) (?:study|work|analysis) has (?:several |some |a few )?limitations?|a (?:key |main |major )?limitation)\b",
+         "What limitations do the authors acknowledge?"),
+        ("future", r"\b(?:future (?:research|work|studies) (?:should|could|is needed|are needed|will)|"
+         r"further (?:research|studies|work) (?:is|are) (?:needed|required|warranted))\b",
+         "What future research do the authors recommend?"),
+    )
+
+    _TOPIC_OPENING = re.compile(
+        r"^(?:this|that|these|those|such|its|their|his|her|our|there|here|after|before|during|when|while|although|"
+        r"because|if|whether|how|why|what|which|who|for|in|on|at|by|of|with|from|to|as|than|both|each|all|some|"
+        r"most|many|numerous|several|various|other|according|based|due|given|using|regarding|compared|relative|"
+        r"versus|together|along|among|between|within|across|over|under|about|against|no|not|even|also|"
+        r"moreover|furthermore|nevertheless|however|therefore|thus|hence|additionally|finally|first|second|third|"
+        r"following|considering|submitted|published|received|revised|accepted|besides|but|almost|nearly|key|version|through|apart|since|despite|without|just|only|once|one|any|correct|latter|former|employees|abstract|corresponding|lations|estine|h|s)\b", re.I)
+    # Finite verbs, modals, contractions and adverbs mark a clause fragment rather than a subject.
+    _TOPIC_VERB = re.compile(
+        r"\b(?:may|might|can|could|would|should|will|must|is|are|was|were|be|been|being|has|have|had|does|do|did|"
+        r"include[sd]?|including|encompass(?:es|ed)?|suggest(?:s|ed)?|show(?:s|ed)?|indicate[sd]?|means|involves?|"
+        r"requires?|provides?|leads?|allows?|enables?|makes?|takes?|gives?|remains?|seems?|appears?|becomes?|"
+        r"helps?|contains?|consists?|depends?|refers?|focuses|employs?|highlights?|summari[sz]es|presents|"
+        r"enhances?|offers?|identif(?:y|ies)|combines?|explains?|describes?|examines?|investigates?|discusses?|"
+        r"reveals?|preceded|underscore|analy[sz]e|assist|arises|exhibits?|affects?|cannot|often|even|also|further|[a-z]{3,}ly)\b|n't\b|\b(?:we|us|our|that)\b", re.I)
+    _OBJECTIVE_VERB = re.compile(
+        r"^(?:[a-z]+(?:i[sz]e|ify)|change|raise|improve|increase|reduce|explore|identify|determine|compare|develop|"
+        r"understand|describe|estimate|measure|establish|provide|investigate|analy[sz]e|test|assess|evaluate|"
+        r"examine|review|address|propose|design|build|create|promote|support|uncover|present|achieve|combine|"
+        r"unify|enable|apply|use|show|demonstrate|introduce|discuss|outline|bridge|fill|gain|obtain|learn|"
+        r"predict|detect|classify|offer|help|make)\b", re.I)
+    _GENERIC_TOPIC = re.compile(
+        r"^(?:an? |the )?(?:\w+ )?(?:studies|study|research|work|literature|papers?|articles?|authors|researchers|"
+        r"branch of research|trends|advantages|results|findings|issues)$", re.I)
+
+    @classmethod
+    def _clean_topic(cls, topic: str, kind: str) -> str | None:
+        """Keep a short noun phrase a reader can ask about; refuse clause fragments, names and headings."""
+        topic = unicodedata.normalize("NFKC", topic).strip(" ,.;:\u2022\u00b7-*\"'\u201c\u201d\u2018\u2019")
+        words = topic.split()
+        if (not words or len(words) > 10 or not re.match(r"[^\W\d_]", topic)
+                or cls._TOPIC_OPENING.match(topic) or cls._TOPIC_VERB.search(topic) or cls._GENERIC_TOPIC.match(topic)
+                or cls._OBJECTIVE_VERB.match(topic) or re.match(r"[a-z]+ing\b", topic) and len(words) > 1
+                or topic.count("(") != topic.count(")")
+                or re.search(r"\[\d|\w- \w|&|\bet al\b|\bstudy by\b|\b(?:table|figure|fig|section)\b", topic, re.I)
+                or re.search(r"\b(?:and|or|but|nor|of|with|for|by|to|in|on|at|the|a|an|such as|respect)$", topic, re.I)
+                or re.search(r"\b\w$|-(?:based|driven|related|like|oriented)$", topic)
+                or re.search(r"\bwith respect to\b|\bthe success of\b", topic, re.I)
+                or any(len(word) >= 6 and word.isupper() for word in words)
+                or sum(bool(re.fullmatch(r"[A-Z][a-z]{2,}", word)) for word in words) >= 3
+                or re.fullmatch(r"[A-Z][a-z]+(?: (?:and|&) [A-Z][a-z]+)?", topic)):
+            return None
+        first, _, rest = topic.partition(" ")
+        if re.fullmatch(r"[A-Z][a-z]+", first) and not re.search(r"[A-Z]", rest[:1]):
+            # A sentence-initial capital ("Pedometer interventions") reads as a fragment; acronyms keep their case.
+            topic = first.lower() + (" " + rest if rest else "")
+        return topic
+
     @staticmethod
     def _local_candidates(samples: list[ChunkResponse]):
         # Each template needs a specific subject or object taken from the same source clause.
@@ -169,6 +244,17 @@ class QuestionRecommendationService:
             ("methodology", r"\b(?:se utilizó|se utilizaron|se analizaron|el estudio evaluó) (.+)",
              "¿Cómo se estudió {topic} en el documento?"),
         )
+        # Research-category questions, each emitted only when a sentence states that kind of content outright.
+        # They come first; topic-specific questions below add what they leave uncovered; none quotes a sentence fragment.
+        emitted = set()
+        for source in samples:
+            if not QuestionRecommendationService._usable(source):
+                continue
+            text = " ".join((source.text or "").split())
+            for kind, pattern, question in QuestionRecommendationService._CATEGORY_RULES:
+                if kind not in emitted and re.search(pattern, text, re.I):
+                    emitted.add(kind)
+                    yield question, source, kind
         for source in samples:
             text = " ".join((source.text or "").split())
             if not QuestionRecommendationService._usable(source):
@@ -190,6 +276,11 @@ class QuestionRecommendationService:
                                          topic, 1, flags=re.I)[0].strip()
                     if kind != "comparison":
                         topic = re.split(r"\b(?:was|were|has|have|showed|reported)\b", topic, 1)[0].strip(" ,.")
+                    if kind == "objective":
+                        break
+                    topic = QuestionRecommendationService._clean_topic(topic, kind)
+                    if topic is None:
+                        continue
                     words = topic.split()
                     if (not words or len(words) > 14 or len(topic) > 100
                             or (len(words) == 1 and (kind != "findings" or len(topic) < 6))
@@ -199,14 +290,6 @@ class QuestionRecommendationService:
                         continue
                     yield template.format(topic=topic), source, kind
                     break
-                else:
-                    # For prose without a recognized relation, offer a topic to
-                    # explore only when a concrete subject precedes a verb.
-                    topic = re.match(r"([A-Za-z][\w -]{8,75}?) (?:is|are|were|was|can|may|often|provides?|"
-                                     r"represents?|consists?|depends?|requires?|contains?|supports?) \S", sentence)
-                    if topic and len(topic[1].split()) >= 2 and not re.match(
-                            r"^(?:this|there|these|those|it|we|the paper|the authors|the study)\b", topic[1], re.I):
-                        yield f"What does this passage explain about {topic[1]}?", source, "exploratory"
 
     def _recommend(self, owner_id: str, paper_id: str, mode: str, samples: list[ChunkResponse],
                    context: str, previous_questions: list[str], limit: int) -> list[RecommendedQuestion]:
