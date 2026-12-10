@@ -322,8 +322,10 @@ export default function RefineStage({ project, update, accountReady, syncProject
     const version = await syncProject(latest.current);
     const response = await applyRefinement(project.id, { version, run_id: request.runId, source: partial ? "partial" : "proposal", frozen,
       changes: [{ section_id: result.section_id, start: result.start, end: result.end, original: result.original ?? "", text: proposalText(result, keep) }] });
+    const unchecked = ["unavailable", "timeout"].includes(result.checks?.semantic?.status ?? "");
     saved(response, `Changes saved to ${section.title}. The previous version is kept in the history.${response.statements_to_verify
-      ? ` ${plural(response.statements_to_verify, "reworded statement")} will be verified again.` : ""}`, response.originality_outdated);
+      ? ` ${plural(response.statements_to_verify, "reworded statement")} will be verified again.` : ""}${unchecked
+      ? " Accepted by you without the automatic meaning check; this is not a verification." : ""}`, response.originality_outdated);
   });
   const saveEdit = (confirm = false) => editing && act("edit", async () => {
     const version = await syncProject(latest.current);
@@ -846,7 +848,9 @@ export default function RefineStage({ project, update, accountReady, syncProject
         {!historyRows.length && <p className="rf-muted">No saved changes to this section yet.</p>}
         <ol className="rf-history">{historyRows.map(({ row, pair }, at) => <li key={row.id} className={row.status}>
           <div><strong>{OPERATION_LABEL[row.source] ?? row.source}{row.mode ? ` · ${modeLabel(row.mode)}` : ""}</strong>
-            <small>{new Date(row.created).toLocaleString()} · {row.wordsBefore} → {row.wordsAfter} words{row.status === "restored" ? " · restored" : ""}</small></div>
+            <small>{new Date(row.created).toLocaleString()} · {row.wordsBefore} → {row.wordsAfter} words{row.status === "restored" ? " · restored" : ""}
+              {["unavailable", "timeout"].includes((row.checks as { semantic?: { status?: string } } | undefined)?.semantic?.status ?? "")
+                ? " · meaning check did not run" : ""}</small></div>
           <div className="rf-actions">
             {pair.before !== null && pair.after !== null && <button type="button" className="rf-link" onClick={() => setHistoryOpen(historyOpen === row.id ? "" : row.id)}>
               {historyOpen === row.id ? "Hide comparison" : "Compare before and after"}</button>}

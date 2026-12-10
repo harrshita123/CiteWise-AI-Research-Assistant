@@ -315,7 +315,8 @@ class RefineRunTests(unittest.TestCase):
         for mode in r.MODES.keys() - {"grammar"}:
             with self.subTest(mode):
                 # Shorten must shorten and Expand must add explanation; the others reword.
-                change = {"shorten": lambda text: text.replace("Regular walking", "Routine walking").replace(" in older adults", ""),
+                # Shorten removes redundancy; dropping "in older adults" would remove the population (a refused change).
+                change = {"shorten": lambda text: text.replace("Regular walking", "Routine walking").replace("daily step counts", "step counts"),
                           "expand": lambda text: text.replace("Regular walking", "Routine walking").replace(
                               "older adults", "older adults living independently")}.get(
                     mode, lambda text: text.replace("Regular walking", "Routine walking"))

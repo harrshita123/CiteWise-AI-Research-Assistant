@@ -128,6 +128,50 @@ _FINDING = re.compile(r"\b(?:found|find|finds|show(?:s|ed|n)?|demonstrat\w*|repo
 # A sentence that had negative wording must keep some, and one that had none must not gain any.
 _NEGATION = re.compile(_DETAIL_NEGATION.pattern + r"|\b(?:unlikely|unable|insufficient(?:ly)?|fail(?:s|ed)? to|lack(?:s|ed)? of|"
                        r"absence of|no longer)\b", re.I)
+# Words that state the shape or strength of a relationship. A rewrite that adds one asserts a finding the text does not
+# make ("factors may interact" -> "interact in non-linear ways", "cost grows" -> "proportional increase").
+_RELATIONSHIP = re.compile(r"\b(?:non-?linear(?:ly|ity)?|linear(?:ly|ity)?|exponential(?:ly)?|logarithmic(?:ally)?|proportional(?:ly)?|"
+                           r"inverse(?:ly)?|monotonic(?:ally)?|quadratic(?:ally)?|polynomial|synergistic(?:ally)?|additive(?:ly)?|"
+                           r"multiplicative(?:ly)?|causal(?:ly|ity)?|[a-z]+-dependent|statistically significant(?:ly)?|"
+                           r"(?:positive|negative)ly correlated|correlat(?:es?|ed|ion|ions)|predictive of)\b", re.I)
+# A scope or condition: where, when, under what conditions or in whom a finding holds ("in aqueous environments",
+# "under acidic conditions", "in older adults"). Its content words must stay in the sentence.
+_SCOPE = re.compile(r"\b(in|under|among|within|during|for|at|with|without|across|after|before)\s+((?:[A-Za-z][\w-]*)(?:\s+[A-Za-z][\w-]*){0,4})")
+_FUNCTION = set("""the a an this that these those its their our his her some any all each both other such more most less very further which
+who whom whose what where when while whether and or but nor as than to of by from on into onto over between about through via per not no in
+under among within during for at with without across after before is are was were be been being has have had do does did may might can could
+would should will shall it they we he she you""".split())
+_DETERMINERS = {"the", "a", "an", "their", "its", "our", "these", "those", "this", "that", "some", "each", "both", "all"}
+_IDIOMS = re.compile(r"^(?:addition|fact|order|particular|general|turn|contrast|practice|terms|respect|example|instance|short|summary|total|"
+                     r"part|place|line|light|view|spite|case|sum|brief|detail|depth|time|times|least|most|first|last|common|other words|end)\b")
+
+
+def _stem(word):
+    return re.sub(r"(?:ations?|ities|ity|ically|ical|ing|ies|ied|ed|es|s|ly|al)$", "", word.lower())
+
+
+def dropped_conditions(before: str, after: str) -> list[str]:
+    """Scope or condition phrases of ``before`` whose content words are all missing from ``after``."""
+    stems = {_stem(word) for word in re.findall(r"[A-Za-z][\w-]*", after)}
+    present = lambda word: _stem(word) in stems or any(len(stem) >= 5 and (stem.startswith(_stem(word)[:5])) for stem in stems
+                                                          if len(_stem(word)) >= 5)
+    found = []
+    for match in _SCOPE.finditer(before):
+        phrase = []
+        for token in match.group(2).split():
+            if token.lower() in {"and", "or"} and phrase:
+                continue  # "a large and definitive trial": coordinated modifiers belong to one phrase
+            if token.lower() in _FUNCTION:
+                if phrase or token.lower() not in _DETERMINERS:
+                    break
+                continue
+            phrase.append(token.lower())
+        content = [word for word in phrase if len(word) > 2]
+        if content and not _IDIOMS.match(" ".join(phrase)) and not any(present(word) for word in content):
+            found.append(f"{match.group(1)} {' '.join(phrase)}")
+    return found
+
+
 _LIMITATION = re.compile(r"\b(?:limitations?|limited|however|although|though|whereas|caution\w*|uncertain\w*|"
                          r"not generali[sz]\w*|small sample|bias(?:ed)?|only|despite|in spite of|nevertheless|nonetheless|notwithstanding)\b", re.I)
 _STOP = set("the a an and or of to in on for with by from as at is are was were be been being this that these those it its "
@@ -397,6 +441,11 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
     missing_names = set(_DETAIL_ATTRIBUTION.findall(original_plain)) - set(_DETAIL_ATTRIBUTION.findall(plain))
     if missing_names:
         fail("attribution_changed", ", ".join(sorted(missing_names)))
+    added_relations = words_of(_RELATIONSHIP, plain) - words_of(_RELATIONSHIP, original_plain)
+    if added_relations:
+        fail("relationship_added", ", ".join(sorted(added_relations)))
+    if dropped := dropped_conditions(original_plain, plain):
+        fail("condition_removed", "; ".join(dropped))
     if _LIMITATION.search(original_plain) and not _LIMITATION.search(plain):
         fail("limitation_removed", ", ".join(sorted(words_of(_LIMITATION, original_plain))))
     known = _content(segment.masked)
@@ -444,6 +493,8 @@ FAILURE_MESSAGES = {
     "protected_content_moved": "Protected items changed order or were moved away from their original sentence.",
     "protected_content_invented": "The suggestion contained a protected-content marker that was never in the text.",
     "new_number": "The suggestion introduced a number that is not in the original.",
+    "relationship_added": "The suggestion described a relationship (for example linear or proportional) that the text does not state.",
+    "condition_removed": "The suggestion dropped a condition or scope: where, when, under what conditions or in whom a finding holds.",
     "summary_not_shorter": "The AI returned nearly the whole passage instead of a summary.",
     "new_citation": "The suggestion added a citation, link or identifier that is not in the original.",
     "finding_removed": "A sentence that carries a finding or a protected item was removed.",

@@ -293,6 +293,8 @@ export function plainReason(code: string): string {
   if (code === "mode_not_followed") return "It did not do what this writing style asks for.";
   if (code === "change_exceeds_strength") return "It changed more than the chosen strength allows.";
   if (code === "segments_mismatch") return "The AI reply was incomplete.";
+  if (code === "relationship_added") return "It described a relationship (for example linear or proportional) that your text does not state.";
+  if (code === "condition_removed") return "It dropped a condition: where, when or in whom a finding holds.";
   if (code === "summary_not_shorter") return "The AI returned nearly the whole passage instead of a summary.";
   return "It did not pass a safety check.";
 }
