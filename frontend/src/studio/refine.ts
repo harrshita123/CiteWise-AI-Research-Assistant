@@ -47,7 +47,7 @@ export type RefineResult = {
     verification?: { status: string; claims?: number; supported?: number }; writing?: WritingCheck };
   suggestions?: Suggestion[]; dropped_suggestions?: number;
   target?: string; target_start?: number; target_end?: number; alternatives?: { text: string; note: string; preview?: string }[];
-  summary?: string; points?: string[]; summary_style?: "paragraph" | "key_points";
+  summary?: string; points?: string[]; summary_style?: "paragraph" | "key_points" | "key_findings";
   change?: { level: "none" | "minor" | "rewrite"; words_edited: number; words_before: number }; attempt?: number;
   partial?: boolean; held_back?: HeldBack[];
 };

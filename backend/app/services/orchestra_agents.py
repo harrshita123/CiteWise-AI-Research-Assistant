@@ -302,8 +302,11 @@ REFINE_PROMPTS = {
                 "exactly, keep the domain meaning and suit academic writing. Use note for a short usage hint. Return "
                 "an empty list rather than a loose or generic match, and an empty list for technical terms without a true "
                 "equivalent. Keep each note under fifteen words.",
-    "summarize": "Summarise the segments without adding claims. Keep the main findings with their protected markers, the "
-                 "limitations and the uncertainty. Fill paragraph or points as requested by style; do not number the points.",
+    "summarize": "Condense the passage; do not restate it. Stay within max_words in total. Style paragraph: one paragraph, "
+                 "points empty. Style key_points: at most max_points short points, each one idea in under 20 words, "
+                 "paragraph empty. Style key_findings: at most max_points points stating only results, effects and "
+                 "conclusions with their protected markers, paragraph empty. Keep the main limitation or uncertainty if "
+                 "there is one. Copy a protected marker only when you keep its value. Never add claims; do not number points.",
 }
 OUTPUT_LIMIT = 2400
 INPUT_BYTES_LIMIT = 48_000

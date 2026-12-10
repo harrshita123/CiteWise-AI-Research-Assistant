@@ -126,10 +126,12 @@ class ProtectedContentTests(unittest.TestCase):
             segment.masked + " ⟦CWKEEPZZ⟧",
             segment.masked + " ⟦CWKEEPABCD⟧",
             segment.masked.replace(study, "~").replace(duration, study).replace("~", duration),
-            segment.masked.replace(" while ", ". While "),
         ):
             with self.subTest(changed=changed):
                 self.assertTrue(r.check_segment(segment, changed, "academic", "balanced", set(table)))
+        # Splitting the sentence keeps every item, in order, in this segment: not a marker change.
+        split = segment.masked.replace(" while ", ". While ")
+        self.assertFalse([row for row in r.check_segment(segment, split, "academic", "balanced", table) if row["code"].startswith("protected")])
         with self.assertRaises(ValueError):
             r.unmask(segment.masked.replace(duration, duration.lower()), table)
 
@@ -440,6 +442,17 @@ class RefineRunTests(unittest.TestCase):
         self.assertEqual(data["status"], "proposed")
         self.assertEqual(data["checks"]["semantic"]["status"], "timeout")
 
+    def test_splitting_a_long_sentence_keeps_its_protected_items_and_is_allowed(self):
+        # Live: Simplify was refused because a split sentence was treated as "protected items moved".
+        text = "Regular walking with a pedometer increased daily step counts by 2,000 steps in older adults [1], which was clinically relevant."
+        segment, table = r.prepare(text, 0, len(text))[0][0], r.prepare(text, 0, len(text))[1]
+        count, citation = r.PLACEHOLDER.findall(segment.masked)
+        split = f"Walking with a pedometer increased daily steps by {count} in older adults {citation}. This was clinically relevant."
+        codes = [row["code"] for row in r.check_segment(segment, split, "simplify", "balanced", table)]
+        self.assertFalse([code for code in codes if code.startswith("protected")], codes)
+        moved = f"Walking with a pedometer increased daily steps in older adults {citation}. This was clinically relevant, by {count}."
+        self.assertIn("protected_content_moved", [row["code"] for row in r.check_segment(segment, moved, "simplify", "balanced", table)])
+
     def test_a_sentence_that_fails_is_held_back_and_the_safe_ones_are_offered(self):
         def change(text):
             return text.replace("may not", "do not").replace("Regular walking", "Routine walking")
@@ -613,7 +626,7 @@ class RefineRunTests(unittest.TestCase):
     def test_summaries_keep_protected_values_and_reject_new_numbers(self):
         async def good(store, job, agents, role, payload):
             agents.usage = {"dispatch_count": 1}
-            count, citation = r.PLACEHOLDER.findall(payload["segments"][0]["text"])
+            count, citation = r.PLACEHOLDER.findall(payload["passage"])[:2]
             return {"paragraph": "", "points": [f"Pedometer walking added {count} {citation}.", "The small trial may not generalise."]}
         data = self.run_refine(AsyncMock(side_effect=good), operation="summarize")[0]["data"]
         self.assertEqual(data["points"][0], "Pedometer walking added 2,000 steps [1].")
@@ -627,12 +640,28 @@ class RefineRunTests(unittest.TestCase):
 
         async def numbered(store, job, agents, role, payload):
             agents.usage = {"dispatch_count": 1}
-            count, citation = r.PLACEHOLDER.findall(payload["segments"][0]["text"])
+            count, citation = r.PLACEHOLDER.findall(payload["passage"])[:2]
             return {"paragraph": "", "points": [f"1. Pedometer walking added {count} {citation}.", "2) The small trial may not generalise."]}
         data = self.run_refine(AsyncMock(side_effect=numbered), operation="summarize", attempt=1)[0]["data"]
         self.assertEqual(data["status"], "proposed", data.get("failures"))  # list markers are layout, not values
         self.assertEqual(data["points"][1], "The small trial may not generalise.")
 
+
+    def test_summaries_get_one_passage_a_word_budget_and_a_point_limit(self):
+        body = " ".join([FINDING, LIMIT] * 4)
+        self.harness.saved["project"]["sections"][0]["body"] = body
+        self.before = deepcopy(self.harness.saved)
+
+        async def many(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            many.payload = payload
+            return {"paragraph": "", "points": ["Walking helped.", "Trials were small.", "More work is needed.", "Extra.", "Extra two.", "Extra three."]}
+        data = self.run_refine(AsyncMock(side_effect=many), operation="summarize", summary_style="key_findings")[0]["data"]
+        self.assertNotIn("segments", many.payload)
+        self.assertEqual(many.payload["style"], "key_findings")
+        self.assertLess(many.payload["max_words"], len(body.split()) / 2)
+        self.assertEqual(len(data["points"]), many.payload["max_points"])
+        self.assertLessEqual(many.payload["max_points"], 5)
 
     def test_a_summary_that_repeats_the_passage_is_refused(self):
         # Live: every sentence came back as a "key point".
@@ -643,8 +672,8 @@ class RefineRunTests(unittest.TestCase):
 
         async def echo(store, job, agents, role, payload):
             agents.usage = {"dispatch_count": 1}
-            return {"paragraph": "", "points": [row["text"] for row in payload["segments"]]}
-        data = self.run_refine(AsyncMock(side_effect=echo), operation="summarize")[0]["data"]
+            return {"paragraph": payload["passage"], "points": []}
+        data = self.run_refine(AsyncMock(side_effect=echo), operation="summarize", summary_style="paragraph")[0]["data"]
         self.assertEqual(data["status"], "failed")
         self.assertEqual(data["failures"][-1]["code"], "summary_not_shorter")
 

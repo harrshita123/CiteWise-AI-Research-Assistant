@@ -402,8 +402,8 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
     known = _content(segment.masked)
     refined_sentences = _sentences(refined)
     if len(refined_sentences) > len(_sentences(segment.masked)):
-        if segment.tokens:
-            fail("protected_content_moved")
+        # Splitting a long sentence is what Simplify and Fluency ask for. Its protected items stay in this segment and
+        # are checked by value and order above, so a split alone is not a moved item.
         # An added sentence that reports a result in mostly new words is a new claim, not a clearer explanation.
         for sentence in refined_sentences:
             words = _content(sentence)

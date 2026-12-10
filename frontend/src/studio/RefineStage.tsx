@@ -100,7 +100,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const [grammar, setGrammar] = useState<Grammar | null>(null);
   const [ignored, setIgnored] = useState<Set<string>>(new Set());
   const [undoStack, setUndoStack] = useState<string[]>([]);
-  const [summaryStyle, setSummaryStyle] = useState<"paragraph" | "key_points">("key_points");
+  const [summaryStyle, setSummaryStyle] = useState<"paragraph" | "key_points" | "key_findings">("key_points");
   const [protectedItems, setProtectedItems] = useState<ProtectedItem[]>([]);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -133,7 +133,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const draft = stored && !draftStale ? stored.text : body;
   const dirty = draft !== body;
   const scope: AutoScope = autoScope(draft, selection);
-  const key = section ? requestKey(section.id, draft, scope, tool, tool === "paraphrase" ? mode : tool) : "";
+  const key = section ? requestKey(section.id, draft, scope, tool, tool === "paraphrase" ? mode : tool === "summarize" ? `summarize:${summaryStyle}` : tool) : "";
   const request = requests[key];
   const run = request ? runs[request.runId] : undefined;
   const result = resultOf(run)[0];
@@ -775,8 +775,8 @@ export default function RefineStage({ project, update, accountReady, syncProject
 
         {tool === "summarize" && <div className="rf-grammar">
           <div className="rf-seg" role="radiogroup" aria-label="Summary style">
-            {(["key_points", "paragraph"] as const).map(item => <button key={item} type="button" role="radio" aria-checked={summaryStyle === item}
-              onClick={() => setSummaryStyle(item)}>{item === "key_points" ? "Key points" : "Paragraph"}</button>)}</div>
+            {(["key_points", "key_findings", "paragraph"] as const).map(item => <button key={item} type="button" role="radio" aria-checked={summaryStyle === item}
+              onClick={() => setSummaryStyle(item)}>{{ key_points: "Key points", key_findings: "Key findings", paragraph: "Paragraph" }[item]}</button>)}</div>
           {scope.words < 60 && <p className="rf-muted">This passage is short, so a summary may not be much shorter.</p>}
           <div className="rf-actions"><button type="button" className="studio-button" disabled={!accountReady || !!busy || running || dirty}
             onClick={() => void startOperation("summarize", "summarize")}>{running ? "Summarizing…" : "Summarize (uses AI)"}</button></div>

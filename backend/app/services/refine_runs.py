@@ -152,8 +152,15 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
                        "target_end": target_end, "alternatives": alternatives})
 
     if operation == "summarize":
-        result = await call("summarize", {"style": refine.get("summary_style") or "key_points",
-                                          "segments": [{"id": row.id, "text": row.masked} for row in segments]})
+        # One passage and a word budget, not numbered sentences: given sentences, a small model returned one "point"
+        # per sentence (the whole passage). About a third of the length, two to five points.
+        words_in = len(original.split())
+        max_words = max(25, round(words_in * .35))
+        max_points = min(5, max(2, -(-len(segments) // 3)))
+        result = await call("summarize", {"style": refine.get("summary_style") or "key_points", "max_words": max_words,
+                                          "max_points": max_points,
+                                          "passage": " ".join(row.masked for row in segments)})
+        result["points"] = result["points"][:max_points]
         # A list marker ("1.", "2)") is layout, not a value from the text.
         result["points"] = [_ENUMERATOR.sub("", row) for row in result["points"]]
         texts = [result["paragraph"], *result["points"]]
@@ -168,7 +175,7 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
         if added:  # every number in the source text is a placeholder, so any digit left was written by the model
             failures.append({"code": "new_number", "detail": ", ".join(added[:6])})
         # Repeating the passage is not summarizing it (seen live: every sentence returned as a "key point").
-        words_in, words_out = len(original.split()), sum(len(PLACEHOLDER.sub(" x ", text).split()) for text in texts)
+        words_out = sum(len(PLACEHOLDER.sub(" x ", text).split()) for text in texts)
         if not words_out or (words_in >= 40 and words_out > .75 * words_in):
             failures.append({"code": "summary_not_shorter", "detail": f"{words_out} of {words_in} words"})
         if failures:

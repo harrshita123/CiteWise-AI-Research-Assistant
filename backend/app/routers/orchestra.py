@@ -73,7 +73,7 @@ class RefineRequest(BaseModel):
     strength: Literal["minimal", "light", "balanced", "substantial", "extensive"] = "balanced"
     frozen: list[str] = Field(default_factory=list, max_length=40)
     instructions: str = Field(default="", max_length=600)
-    summary_style: Literal["paragraph", "key_points"] = "key_points"
+    summary_style: Literal["paragraph", "key_points", "key_findings"] = "key_points"
     start: int = Field(default=0, ge=0, le=200_000)
     end: int = Field(default=0, ge=0, le=200_000)
     target_start: int = Field(default=0, ge=0, le=200_000)
