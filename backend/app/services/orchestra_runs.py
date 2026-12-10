@@ -1702,8 +1702,13 @@ async def _dispatch(store, job, agents, role, payload):
         raise WritingProviderError("transport_disabled")
     model = agents.model(role)
     provider = getattr(agents.transport, "budget_version", None)
-    key = stable_hash([ORCHESTRA_VERSION, UPSTREAM, job["owner"], job["project"], job["source_versions"], model,
-                       provider if isinstance(provider, str) else None, role, payload])
+    parts = [ORCHESTRA_VERSION, UPSTREAM, job["owner"], job["project"], job["source_versions"], model,
+             provider if isinstance(provider, str) else None, role, payload]
+    if job["request"].get("task") == "refine_text":
+        # Refine replies depend on their instructions: a changed prompt never reuses a reply to the old one.
+        from .orchestra_agents import REFINE_POLICY, REFINE_PROMPTS
+        parts.append(stable_hash([REFINE_POLICY, REFINE_PROMPTS.get(role, "")]))
+    key = stable_hash(parts)
     if agents.cache:
         try:
             found = await agents.cache.fetch(key)

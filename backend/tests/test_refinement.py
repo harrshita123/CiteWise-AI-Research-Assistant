@@ -354,6 +354,23 @@ class RefineRunTests(unittest.TestCase):
         self.assertEqual(artifact["data"]["change"]["level"], "minor")
         self.assertEqual(artifact["data"]["attempt"], 0)
 
+    def test_a_changed_refine_prompt_never_reuses_a_cached_reply(self):
+        from app.services import orchestra_agents
+        from app.services.orchestra_runs import _dispatch
+        keys = []
+
+        class Cache:
+            async def fetch(self, key):
+                keys.append(key)
+                return {"segments": []}
+        agents = SimpleNamespace(transport=SimpleNamespace(budget_version="v"), model=lambda role: "qwen", cache=Cache())
+        job = {"_id": "run", "owner": "o", "project": "p", "source_versions": {}, "request": {"task": "refine_text"}}
+        asyncio.run(_dispatch(None, job, agents, "polish", {"segments": []}))
+        with patch.dict(orchestra_agents.REFINE_PROMPTS, {"polish": "A different instruction."}):
+            asyncio.run(_dispatch(None, job, agents, "polish", {"segments": []}))
+        asyncio.run(_dispatch(None, job, agents, "polish", {"segments": [], "variant": 1}))
+        self.assertEqual(len(set(keys)), 3)
+
     def test_grammar_only_corrects_a_paragraph_with_long_passive_sentences_without_failing(self):
         # Notes without a correction (sentence length, passive voice) once broke the whole run.
         body = ("This study examine different LLMs. The cost of inference was measured and the latency was recorded and the "
