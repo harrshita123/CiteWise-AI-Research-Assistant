@@ -14,7 +14,7 @@ from .manuscript_engine import GENERATED, claim_passages
 from .manuscript_plan import DETERMINISTIC, section_role
 from .refinement import (WRITING_LIMITATIONS, compare_writing, mode_compliance,
                          BATCH_CHARACTERS, PROOFREAD_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, PLACEHOLDER_ARTIFACT, STRENGTHS, batches, check_segment,
-                         describe, failure_message, local_suggestions, needs_verification, prepare, semantic_failures,
+                         describe, failure_message, local_suggestions, needs_verification, new_numbers, prepare, protected_changes, semantic_failures,
                          text_hash, unmask)
 from .writing_errors import WritingProviderError
 
@@ -56,7 +56,9 @@ def plan(refine: dict, sections: list[dict], section_id: str | None) -> list[dic
             raise WritingProviderError("summary_scope_too_long")
         limit = PROOFREAD_CHARACTERS if operation == "proofread" else BATCH_CHARACTERS
         calls = 1 if operation in {"synonyms", "summarize"} else max(1, -(-size // limit))
-        if operation == "rewrite":
+        if operation == "rewrite" and refine["mode"] == "grammar":
+            calls = 0
+        elif operation == "rewrite":
             calls += 1  # a possible verification of rewritten statements that cite sources
         stages.append({"role": "polish", "section": section["id"], "start": start, "end": end,
                        "hash": text_hash(section["body"][start:end]), "estimated_batches": calls})
@@ -72,7 +74,7 @@ def _brief(refine):
     return brief
 
 
-async def refine_step(app, job, step, saved, agents, store):
+async def refine_step(app, job, step, saved, agents, store, progress=None):
     """Run one stage. Returns (artifact data, usage list). Provider failures propagate to the run's normal handling."""
     from .orchestra_runs import _evidence_batch, _save_cache, dispatch, source_profiles, verified_artifact
     from .originality_service import _embedder
@@ -98,7 +100,18 @@ async def refine_step(app, job, step, saved, agents, store):
     usage = []
 
     async def call(role, payload):
-        result = await dispatch(store, job, agents, role, payload)
+        from anyio import from_thread
+        from ..providers.ollama_studio import studio_inference_started
+        phase = "verifying" if role == "verify" else "checking_availability"
+        if progress:
+            await progress(phase)
+        marker = studio_inference_started.set(
+            (lambda stage: from_thread.run(progress, "verifying" if role == "verify" else stage))
+            if progress else None)
+        try:
+            result = await dispatch(store, job, agents, role, payload)
+        finally:
+            studio_inference_started.reset(marker)
         usage.append(dict(agents.usage))
         return result
 
@@ -157,7 +170,47 @@ async def refine_step(app, job, step, saved, agents, store):
         return finish({**base, "status": "proposed", "summary_style": refine.get("summary_style") or "key_points",
                        "summary": unmask(result["paragraph"], table), "points": [unmask(row, table) for row in result["points"]]})
 
+    if operation == "rewrite" and refine["mode"] == "grammar":
+        if progress:
+            await progress("checking_grammar")
+        frozen = refine.get("frozen") or []
+        suggestions = local_suggestions(original, frozen)
+        rows = []
+        for segment in segments:
+            start, end = segment.start, segment.end
+            cleaned = segment.text
+            adjustment = 0
+            last_end = start
+            for item in suggestions:
+                left, right = item["start"] + step["start"], item["end"] + step["start"]
+                if left < last_end or right > end:
+                    continue
+                replacement = item["replacement"]
+                offset = start - adjustment
+                cleaned = cleaned[:left-offset] + replacement + cleaned[right-offset:]
+                adjustment += len(replacement) - (right - left)
+                last_end = right
+            if protected_changes(segment.text, cleaned, frozen) or new_numbers(segment.text, cleaned) \
+                    or compare_writing(segment.text, cleaned, frozen)["introduced"]:
+                cleaned = segment.text
+            rows.append({"id": segment.id, "start": start, "end": end, "before": segment.text, "after": cleaned,
+                         "changed": cleaned != segment.text, "claim_ids": segment.claim_ids})
+        polished = original
+        for row in reversed(rows):
+            left, right = row["start"] - step["start"], row["end"] - step["start"]
+            polished = polished[:left] + row["after"] + polished[right:]
+        writing = compare_writing(original, polished, frozen)
+        writing.update(status="issues_remain" if writing["remaining"] else "passed", limitations=WRITING_LIMITATIONS)
+        if progress:
+            await progress("preparing_proposal")
+        return finish({**base, "status": "proposed", "refined": polished, "segments": rows,
+                       "words_after": len(polished.split()), "claims": [],
+                       "checks": {"protected": "passed", "writing": writing,
+                                  "semantic": {"status": "not_run"}, "verification": {"status": "not_needed"}}})
+
     if operation == "proofread":
+        if progress:
+            await progress("checking_grammar")
         suggestions, dropped = [], 0
         by_id = {row.id: row for row in segments}
         for group in batches(segments, PROOFREAD_CHARACTERS):
@@ -188,7 +241,10 @@ async def refine_step(app, job, step, saved, agents, store):
         for index, row in enumerate(merged, 1):
             row["id"] = f"g{index}"
             row["sentence"] = next((segment.text for segment in segments if segment.start <= row["start"] < segment.end), "")
-        return finish({**base, "status": "proposed", "suggestions": merged, "dropped_suggestions": dropped})
+        if progress:
+            await progress("preparing_proposal")
+        return finish({**base, "operation": "proofread", "status": "proposed",
+                       "suggestions": merged, "dropped_suggestions": dropped})
 
     # Rewrite in one of the writing modes.
     brief = _brief(refine)
@@ -214,6 +270,8 @@ async def refine_step(app, job, step, saved, agents, store):
             failures += group_failures
         else:
             await _save_cache(agents)
+    if progress:
+        await progress("checking_grammar")
     pairs = [(segment, refined[segment.id]) for segment in segments if segment.id in refined]
     texts = {segment.id: unmask(refined.get(segment.id, segment.masked), table) for segment in segments}
     frozen = refine.get("frozen") or []
@@ -239,6 +297,8 @@ async def refine_step(app, job, step, saved, agents, store):
                "introduced": introduced[:20], "remaining": remaining[:20], "mode": compliance, "limitations": WRITING_LIMITATIONS}
     semantic = {"status": "not_run"}
     if not failures:
+        if progress:
+            await progress("verifying")
         embed = _embedder(getattr(app.state, "ingestion_service", None))
         semantic_rows, semantic = await run_in_threadpool(semantic_failures, pairs, refine["mode"], refine["strength"], embed)
         failures += semantic_rows
@@ -285,6 +345,8 @@ async def refine_step(app, job, step, saved, agents, store):
     elif changed_claims:
         verification = {"status": "deferred"}  # light edits: statements are re-checked by final verification
 
+    if progress:
+        await progress("preparing_proposal")
     refined_text = "".join(texts[segment.id] + segment.gap for segment in segments)
     leading = original[:len(original) - len(original.lstrip())]
     refined_text = leading + refined_text

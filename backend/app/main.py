@@ -82,15 +82,21 @@ async def _connect_ollama_studio(app, transport):
 
 
 async def _connect_refine_model(app, transport):
-    """A separate local model for Refine & Polish. If it is not installed, refinement keeps the Studio model."""
+    """Preflight the explicitly selected refinement model."""
     try:
         await asyncio.to_thread(transport.preflight)
     except OllamaStudioError as exc:
-        event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="failed", reason=exc.category,
-              fallback="studio_model")
-        return
-    app.state.refine_transport = transport
+        event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="failed", reason=exc.category)
+        return False
     event("refine_provider_preflight", provider="Ollama", model=transport.model, outcome="ready")
+    return True
+
+
+async def _reconnect_refine_model(app, transport):
+    while True:
+        await asyncio.sleep(30)
+        if await _connect_refine_model(app, transport):
+            return
 
 
 async def _reconnect_ollama_studio(app, transport):
@@ -113,6 +119,7 @@ async def _lifespan(app: FastAPI):
         if settings.ollama_shared_minute_requests else None
     )
     disconnected_studio = None
+    disconnected_refine = None
     async with AsyncExitStack() as resources:
         with stage("database_startup", announce=True):
             client = AsyncMongoClient(
@@ -189,10 +196,13 @@ async def _lifespan(app: FastAPI):
                         disconnected_studio = transport
                     refine_model = settings.studio_refine_ollama_model.strip()
                     if refine_model and refine_model != settings.studio_ollama_model:
-                        await _connect_refine_model(app, OllamaRESTTransport(
+                        refinement = OllamaRESTTransport(
                             settings.studio_ollama_context_tokens, settings.studio_ollama_output_tokens,
                             settings.studio_ollama_timeout_seconds, think=False, base_url=settings.studio_ollama_url,
-                            model=refine_model, admission=app.state.ollama_admission))
+                            model=refine_model, admission=app.state.ollama_admission)
+                        app.state.refine_transport = refinement
+                        if not await _connect_refine_model(app, refinement):
+                            disconnected_refine = refinement
 
         with stage("research_services", announce=True):
             _configure_services(app, resources)
@@ -203,15 +213,18 @@ async def _lifespan(app: FastAPI):
         orchestra_worker = asyncio.create_task(run_orchestra_worker(app)) if not settings.citewise_demo_mode else None
         reconnect = (asyncio.create_task(_reconnect_ollama_studio(app, disconnected_studio))
                      if disconnected_studio else None)
+        refine_reconnect = (asyncio.create_task(_reconnect_refine_model(app, disconnected_refine))
+                            if disconnected_refine else None)
         reconciler = asyncio.create_task(_reconcile_hosted(app)) if getattr(app.state, "hosted_chat", None) else None
         event("api_ready")
         try:
             yield
         finally:
-            if reconnect:
-                reconnect.cancel()
-                with suppress(asyncio.CancelledError):
-                    await reconnect
+            for task in (reconnect, refine_reconnect):
+                if task:
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
             if reconciler:
                 reconciler.cancel()
                 with suppress(asyncio.CancelledError):
@@ -427,11 +440,22 @@ async def component_readiness(request: Request, user: UserResponse = Depends(req
             event("component_readiness", outcome="unavailable", **exception_fields(exc))
             return None
 
-    database, retrieval, qa, studio = await asyncio.gather(
+    def installed_state(provider):
+        if isinstance(provider, (OllamaAnswerProvider, OllamaRESTTransport)):
+            return provider.health.state(provider.model)
+        return "not_configured"
+
+    qa_provider = getattr(app.state, "answer_provider", None)
+    studio_provider = getattr(app.state, "orchestra_transport", None)
+    refinement_provider = getattr(app.state, "refine_transport", None) or studio_provider
+    database, retrieval, qa, studio, qa_model, studio_model, refine_model = await asyncio.gather(
         readiness(request),
         probe(run_in_threadpool, _retrieval_available, app),
         probe(research_capabilities, request, user),
         probe(studio_capabilities, request, user),
+        probe(run_in_threadpool, installed_state, qa_provider),
+        probe(run_in_threadpool, installed_state, studio_provider),
+        probe(run_in_threadpool, installed_state, refinement_provider),
     )
     config = get_settings()
     socket = config.orchestra_latex_socket
@@ -443,5 +467,8 @@ async def component_readiness(request: Request, user: UserResponse = Depends(req
         "document_retrieval": "available" if retrieval is True else "unavailable",
         "research_inference": "disabled" if demo else (qa or {}).get("model_status", "unavailable"),
         "studio_inference": "disabled" if demo else (studio or {}).get("model_status", "unavailable"),
+        "research_ollama_model": qa_model or "unavailable",
+        "studio_ollama_model": studio_model or "unavailable",
+        "refinement_ollama_model": refine_model or "unavailable",
         "pdf_compilation": "configured" if pdf and not demo else "unavailable",
     }

@@ -285,7 +285,7 @@ class RefineRunTests(unittest.TestCase):
         return results
 
     def test_every_writing_mode_produces_a_checked_proposal_with_its_own_instructions(self):
-        for mode in r.MODES:
+        for mode in r.MODES.keys() - {"grammar"}:
             with self.subTest(mode):
                 # Shorten must shorten and Expand must add explanation; the others reword.
                 change = {"shorten": lambda text: text.replace("Regular walking", "Routine walking").replace(" in older adults", ""),
@@ -301,6 +301,16 @@ class RefineRunTests(unittest.TestCase):
                 self.assertIn(r.MODES[mode][1], brief)
                 self.assertIn("Routine walking", data["refined"])
                 self.assertIn("2,000 steps", data["refined"])
+
+    def test_grammar_only_checks_the_selected_range_without_inference(self):
+        reply = AsyncMock()
+        end = BODY.index("The the") + len("The the")
+        start = end - len("The the")
+        artifact, = self.run_refine(reply, mode="grammar", scope="sentence", start=start, end=end)
+        reply.assert_not_awaited()
+        self.assertEqual(artifact["data"]["refined"], "The")
+        self.assertEqual(artifact["data"]["start"], start)
+        self.assertEqual(artifact["usage"]["dispatch_count"], 0)
 
     def test_writing_errors_introduced_by_a_rewrite_reject_it_and_existing_errors_are_reported(self):
         reply = polish_reply(change=lambda text: text.replace("increased", "increased a").replace("Regular", "a Regular")
@@ -344,12 +354,12 @@ class RefineRunTests(unittest.TestCase):
         briefs = {}
         for strength in r.STRENGTHS:
             reply = polish_reply()
-            self.run_refine(reply, mode="grammar", strength=strength)
+            self.run_refine(reply, mode="standard", strength=strength)
             briefs[strength] = next(call.args[4]["brief"] for call in reply.await_args_list if call.args[3] == "polish")
         self.assertEqual(len(set(briefs.values())), 5)
         self.assertIn("as few words as possible", briefs["minimal"])
 
-    def test_material_rewrites_verify_changed_statements_and_light_edits_defer(self):
+    def test_material_rewrites_verify_changed_statements_and_offline_grammar_uses_no_model(self):
         reply = polish_reply()
         artifact, = self.run_refine(reply, mode="academic", strength="balanced")
         self.assertEqual([call.args[3] for call in reply.await_args_list], ["polish", "verify"])
@@ -357,8 +367,8 @@ class RefineRunTests(unittest.TestCase):
         self.assertEqual(artifact["usage"]["dispatch_count"], 2)
         reply = polish_reply()
         artifact, = self.run_refine(reply, mode="grammar", strength="light")
-        self.assertEqual([call.args[3] for call in reply.await_args_list], ["polish"])
-        self.assertEqual(artifact["data"]["checks"]["verification"]["status"], "deferred")
+        reply.assert_not_awaited()
+        self.assertEqual(artifact["data"]["checks"]["verification"]["status"], "not_needed")
 
     def test_an_unsupported_rewrite_fails_with_a_reason(self):
         artifact, = self.run_refine(polish_reply(verify="unsupported"), mode="academic", strength="substantial")
@@ -705,3 +715,30 @@ class RefineModelTests(unittest.TestCase):
         del self.harness.state.refine_transport  # not configured: refinement keeps the Studio model
         self.run_refine(AsyncMock(side_effect=reply), mode="academic", attempt=1)
         self.assertEqual(set(seen), {"studio-model"})
+
+
+class RefinementRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_connection_retry_exhaustion_fails_under_same_lease(self):
+        from app.repositories.orchestra_runs import OrchestraRunRepository, now
+
+        collection = SimpleNamespace(update_one=AsyncMock())
+        repository = OrchestraRunRepository(collection)
+        job = {"_id": "run", "lease": "worker", "cursor": 0, "step_retries": 2}
+        deferred = await repository.defer(job, "ollama_unreachable", now(), provider_retry=True, retry_limit=2)
+        self.assertFalse(deferred)
+        query, update = collection.update_one.await_args.args
+        self.assertEqual(query, repository.fence(job))
+        self.assertEqual(update["$set"]["status"], "failed")
+        self.assertEqual(update["$set"]["reason"], "ollama_unreachable")
+        self.assertNotIn("$inc", update)
+
+    async def test_pending_timeout_does_not_expire_offline_or_running_jobs(self):
+        from app.repositories.orchestra_runs import OrchestraRunRepository
+
+        collection = SimpleNamespace(update_many=AsyncMock())
+        await OrchestraRunRepository(collection).expire_pending_refinements(180)
+        query, update = collection.update_many.await_args.args
+        self.assertEqual(query["status"], "pending")
+        self.assertTrue(query["requires_model"])
+        self.assertEqual(query["request.task"], "refine_text")
+        self.assertEqual(update["$set"]["reason"], "ollama_queue_timeout")

@@ -223,9 +223,9 @@ export default function ManuscriptGenerator({ project, accountReady, syncProject
           onClick={() => void act(async () => setRun(await performRunAction(id, run.id, "retry")))}>Resume</button>}
       {run?.status === "completed" && onOriginality && (run.task === "manuscript" || run.task === "originality_revision") &&
         <button className="studio-button" type="button" onClick={onOriginality}>Originality report</button>}
-      {run?.status === "completed" && onRefine && (run.task === "manuscript" || run.task === "originality_revision") &&
-        <button className="studio-button secondary" type="button" onClick={onRefine}>Refine & Polish (optional)</button>}
-      {run?.status === "completed" && <button className="studio-button secondary" type="button" onClick={onReview}>Review &amp; export</button>}
+      {run?.status === "completed" && onRefine &&
+        <button className="studio-button" type="button" onClick={onRefine}>Continue to Refine &amp; Polish</button>}
+      {run?.status === "completed" && !onRefine && <button className="studio-button secondary" type="button" onClick={onReview}>Review &amp; export</button>}
     </div>
     {!accountReady && <p role="status">Connect account storage to generate and save your manuscript.</p>}
     {capabilities && !capabilities.model_transport && <p role="status">AI writing is unavailable in this workspace. You can still write and export your manuscript.</p>}

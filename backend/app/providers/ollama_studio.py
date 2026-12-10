@@ -1,5 +1,6 @@
 """Loopback-only Ollama transport for the existing Studio structured calls."""
 import json
+from contextvars import ContextVar
 import re
 from contextlib import nullcontext
 from ipaddress import ip_address
@@ -52,6 +53,9 @@ class OllamaStudioError(RuntimeError):
         self.category = category
         self.status_code = status_code
         self.dispatched = dispatched
+
+
+studio_inference_started = ContextVar("studio_inference_started", default=None)
 
 
 class OllamaRESTTransport:
@@ -195,12 +199,17 @@ class OllamaRESTTransport:
             if self.health.state(self.model) != READY:
                 # Nothing was sent, so the run is deferred and resumes from its saved checkpoint.
                 raise OllamaStudioError("ollama_unreachable")
+            progress = studio_inference_started.get()
+            if progress:
+                progress("waiting_model")
             fair = bool(self.admission and getattr(self.admission, "fair", False))
             with (self.admission.dispatch(BACKGROUND, max_wait=None if fair else deadline - monotonic())
                   if self.admission else nullcontext()):
                 if fair:
                     # The fair queue bounds the wait itself; the call keeps its full timeout once admitted.
                     deadline = monotonic() + self.timeout
+                if progress:
+                    progress("generating")
                 reply = self._request("POST", "api/generate" if body.get("raw") else "api/chat", body=body, deadline=deadline)
         except OllamaBusy:
             raise OllamaStudioError("ollama_capacity") from None
