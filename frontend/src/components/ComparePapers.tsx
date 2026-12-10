@@ -55,7 +55,7 @@ export default function ComparePapers({ papers, currentPaperId }: { papers: Pape
     {error && <p className="form-error" role="alert">{error}</p>}
     {result && <article className="research-compare-result" aria-live="polite">
       <small>{STATUS[result.status] ?? "Answer"} · each statement is checked against its own study</small>
-      {result.saved_at && <small>Saved verified comparison from {new Date(result.saved_at).toLocaleString()} · reopened, no new AI call</small>}
+      {result.saved_at && <small>Saved comparison from {new Date(result.saved_at).toLocaleString()}, every statement checked · reopened, no new AI call</small>}
       {(result.answer ?? "").split(/\n{2,}/).map((paragraph, index) => <p key={index}>{readable(paragraph)}</p>)}
       <ul className="research-compare-papers">{result.papers.map((paper, index) => <li key={paper.paper_id}>
         <strong>{paper.label}</strong> <span>{paper.document_name}</span>

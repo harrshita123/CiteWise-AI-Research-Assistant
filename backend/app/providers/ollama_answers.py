@@ -249,6 +249,8 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
         return EvidenceAssessment(result.level, ids, result.missing_information, quotes)
 
     MAX_ITEMS = 8
+    # One assessment per checked statement: a list capped at 8 left later statements of a longer answer unassessed.
+    MAX_CLAIM_ITEMS = 32
     MAX_STRING = 2500
 
     @classmethod
@@ -261,7 +263,8 @@ class OllamaAnswerProvider(OpenRouterAnswerProvider):
             return schema
         bounded = {key: cls._bounded(value) for key, value in schema.items()}
         if bounded.get("type") == "array":
-            bounded.setdefault("maxItems", cls.MAX_ITEMS)
+            per_claim = "claim_id" in ((bounded.get("items") or {}).get("properties") or {})
+            bounded.setdefault("maxItems", cls.MAX_CLAIM_ITEMS if per_claim else cls.MAX_ITEMS)
         if bounded.get("type") == "string" and "enum" not in bounded:
             bounded.setdefault("maxLength", cls.MAX_STRING)
         return bounded

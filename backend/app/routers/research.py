@@ -2584,7 +2584,7 @@ class CompareResponse(BaseModel):
     claims: list[ClaimReviewResponse] = Field(default_factory=list)
     verification_status: Literal["verified", "not_verified", "unavailable"] = "not_verified"
     model_calls: int = 0
-    # Set when this is a saved verified comparison reopened from the cache (no new model call).
+    # Set when this is a saved, fully reviewed comparison reopened from the cache (no new model call).
     saved_at: datetime | None = None
 
 
@@ -2617,7 +2617,8 @@ def _compare_instruction(question: str, labels: list[str]) -> str:
             "study-specific sentences. Contrast a common measure only if both studies report it and both citations are "
             "available. Do not write about what a study does not report; leave it out. "
             "Preserve the source's modal wording, such as can, may or must. Omit unrelated outcomes and setup details. "
-            "Use at most two short sentences per study.")
+            "Use at most three short sentences per study, one for each thing the question asks, and keep the whole "
+            "answer under 150 words.")
 
 
 # "Study X does not report Y": no passage can be cited for an absence, and CiteWise lists unaddressed studies itself.
@@ -2731,7 +2732,18 @@ def _compare_answer(rows: list[dict], claims: list[ClaimReviewResponse]) -> tupl
         refs = " ".join(f"[{item}]" for item in dict.fromkeys(quote.source_id for quote in claim.supporting))
         if claim.status == "supported":
             text = re.sub(r"\s+([.,;:!?])", r"\1", re.sub(r"\s*\[c\d+-\d+\]", "", claim.text)).strip()
-            groups.setdefault(key, []).append(f"{text[:-1]} {refs}{text[-1]}" if text[-1:] in ".!?" else f"{text} {refs}")
+            if key is not None:  # the answer already heads each group with the study's label
+                label = rows[key].get("label", "").lower().removesuffix(".pdf")
+                names = {label, re.sub(r"\s*\(\d{4}[a-z]?\)$", "", label)} - {""}
+                prefix = re.match(r"([^:]{2,80}):\s+(?=\S)", text)
+                if prefix and prefix.group(1).strip().lower().removesuffix(".pdf") in names:
+                    text = text[prefix.end():]
+            text = text.rstrip(",;:")
+            if not text:
+                continue
+            text = text[0].upper() + text[1:]
+            # Every kept statement reads as its own sentence, even when it was one part of a longer sentence.
+            groups.setdefault(key, []).append(f"{text[:-1]} {refs}{text[-1]}" if text[-1:] in ".!?" else f"{text} {refs}.")
         else:  # partial support: show only what the cited passages say, not the unverified statement
             groups.setdefault(key, []).extend(f"The cited passage reports: “{quote.quote.strip()}” [{quote.source_id}]."
                                               for quote in claim.supporting)
@@ -2904,8 +2916,12 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                                answer=answer or "The selected papers' passages do not establish an answer to this question.",
                                papers=papers_out, sources=used, claims=claims, model_calls=calls,
                                verification_status="verified" if kept and len(kept) == len(claims) else "not_verified")
-    # Only a completed, verified comparison is saved; anything else is recomputed next time.
-    if cache is not None and answer and response.verification_status == "verified" and response.status != "insufficient_evidence":
+    # Only a completed comparison whose every statement received an assessment is saved: the answer shows only
+    # verified statements, and the reopened result keeps the same status and rejected statements. A comparison
+    # with an unassessed statement, or nothing verified, is recomputed next time.
+    fully_reviewed = bool(kept) and not any(claim.reason_code in {"missing_claim_assessment", "duplicate_claim_assessment"}
+                                            for claim in claims)
+    if cache is not None and answer and fully_reviewed and response.status != "insufficient_evidence":
         now = datetime.now(timezone.utc)
         try:
             await cache.update_one({"_id": compare_key}, {"$set": {

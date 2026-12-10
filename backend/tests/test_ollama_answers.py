@@ -139,3 +139,16 @@ class AssessmentQuoteTests(unittest.TestCase):
             result = provider.assess("How many steps?", [Evidence("c1-a", quote), Evidence("c2-b", "nurse +670 steps per day")])
         self.assertEqual([q.quote.strip() for q in result.supporting_quotes], [quote, "nurse +670 steps per day"])
         self.assertEqual(result.chunk_ids, ["c1-a", "c2-b"])
+
+
+class SchemaBoundTests(unittest.TestCase):
+    def test_every_statement_can_be_assessed_while_quote_lists_stay_short(self):
+        from app.providers.ollama_answers import OllamaAnswerProvider
+        schema = {"type": "object", "properties": {"claims": {"type": "array", "items": {"type": "object", "properties": {
+            "claim_id": {"type": "string"}, "supporting": {"type": "array", "items": {"type": "object", "properties": {
+                "source_id": {"type": "string"}}}}}}}}}
+        bounded = OllamaAnswerProvider._bounded(schema)
+        claims = bounded["properties"]["claims"]
+        self.assertEqual(claims["maxItems"], OllamaAnswerProvider.MAX_CLAIM_ITEMS)
+        self.assertGreater(claims["maxItems"], 8)
+        self.assertEqual(claims["items"]["properties"]["supporting"]["maxItems"], OllamaAnswerProvider.MAX_ITEMS)

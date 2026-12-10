@@ -3215,6 +3215,36 @@ class MultiPaperQuestionTests(unittest.TestCase):
         self.client.app.dependency_overrides[get_current_user] = lambda: UserResponse(id="bob", email="bob@example.com", role="user")
         self.assertEqual(self.ask(self.Provider("x")).status_code, 404)
 
+    def test_a_fully_reviewed_partial_comparison_is_saved_with_its_status(self):
+        saved = self.SavedComparisons()
+        self.client.app.state.answer_cache = saved
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        def verify(question, claims, evidence):
+            by_id = {item.id: item for item in evidence}
+            first = claims[0]
+            return ([ClaimAssessment(first["id"], "supported", [ClaimQuote(first["cited_ids"][0], by_id[first["cited_ids"][0]].text)], [])]
+                    + [ClaimAssessment(item["id"], "unsupported", [], []) for item in claims[1:]])
+        provider.verify_claims = verify
+        body = self.ask(provider).json()
+        self.assertEqual(body["verification_status"], "not_verified")
+        self.assertEqual(len(saved.rows), 1)
+        reopened = self.ask(self.Provider("unused")).json()
+        self.assertEqual((reopened["status"], reopened["verification_status"], reopened["model_calls"]),
+                         (body["status"], "not_verified", 0))
+        self.assertEqual([claim["status"] for claim in reopened["claims"]], [claim["status"] for claim in body["claims"]])
+
+    def test_a_comparison_with_an_unassessed_statement_is_not_saved(self):
+        saved = self.SavedComparisons()
+        self.client.app.state.answer_cache = saved
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        def verify(question, claims, evidence):
+            by_id = {item.id: item for item in evidence}
+            first = claims[0]
+            return [ClaimAssessment(first["id"], "supported", [ClaimQuote(first["cited_ids"][0], by_id[first["cited_ids"][0]].text)], [])]
+        provider.verify_claims = verify
+        self.ask(provider)
+        self.assertEqual(saved.rows, {})
+
     def test_an_unverified_comparison_is_not_saved(self):
         saved = self.SavedComparisons()
         self.client.app.state.answer_cache = saved
@@ -3332,3 +3362,58 @@ class MultiPaperAttributionTests(MultiPaperQuestionTests):
         self.assertEqual(body["claims"][0]["status"], "supported")
         self.assertIn("Across studies: ", body["answer"])
         self.assertIn(COMPARABILITY_NOTE, body["answer"])
+
+
+class CutAnswerRecoveryTests(unittest.TestCase):
+    SCHEMA = {"type": "object", "properties": {
+        "status": {"type": "string", "enum": ["answered", "not_mentioned", "partially_supported", "insufficient_evidence"]},
+        "text": {"type": "string", "maxLength": 120},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}}},
+        "required": ["status", "text", "evidence_ids"], "additionalProperties": False}
+
+    def recover(self, content):
+        from app.providers.openrouter_answers import _complete_sentences_of_cut_text
+        return _complete_sentences_of_cut_text(content, self.SCHEMA)
+
+    def test_complete_sentences_of_a_cut_final_text_are_kept_as_partial(self):
+        content = ('{\n "evidence_ids": ["c1-3", "c2-9"],\n "status": "answered",\n "text": "Study A cut time by 37% [c1-3]. '
+                   'Study B raised resolutions by 14% [c2-9].\\n\\nStudy B also rep')
+        result = self.recover(content)
+        self.assertEqual(result["status"], "partially_supported")
+        self.assertEqual(result["text"], "Study A cut time by 37% [c1-3]. Study B raised resolutions by 14% [c2-9].")
+        self.assertEqual(result["evidence_ids"], ["c1-3", "c2-9"])
+
+    def test_the_kept_text_respects_the_schema_length(self):
+        long = " ".join(f"Sentence number {i} reports a finding [c1-{i}]." for i in range(20))
+        result = self.recover('{"evidence_ids": ["c1-1"], "status": "answered", "text": "' + long)
+        self.assertLessEqual(len(result["text"]), 120)
+        self.assertTrue(result["text"].endswith("."))
+
+    def test_nothing_is_recovered_when_another_field_was_cut(self):
+        self.assertIsNone(self.recover('{"status": "answered", "text": "Study A cut time by 37% [c1-3]. More", "evidence_ids": ["c1'))
+        self.assertIsNone(self.recover('{"text": "Study A cut time by 37% [c1-3]. Study B", "evidence_ids": ["c1-3"'))
+
+    def test_nothing_is_recovered_without_a_complete_sentence(self):
+        self.assertIsNone(self.recover('{"evidence_ids": ["c1-3"], "status": "answered", "text": "Study A cut time by 3'))
+
+    def test_a_decimal_point_is_not_a_sentence_end(self):
+        result = self.recover('{"evidence_ids": ["c1-3"], "status": "answered", "text": "Usefulness averaged 4.4 out of 5 in Study A [c1-3]. It a')
+        self.assertEqual(result["text"], "Usefulness averaged 4.4 out of 5 in Study A [c1-3].")
+
+
+class ComparisonPresentationTests(unittest.TestCase):
+    def test_statements_read_as_sentences_without_a_repeated_study_name(self):
+        from app.routers.research import _compare_answer, ClaimReviewResponse
+        rows = [{"label": "Brynjolfsson et al. (2023)"}, {"label": "noy-zhang-mit.pdf"}]
+        def claim(text, source):
+            return ClaimReviewResponse(text=text, section="pdf", status="supported", supporting=[{"source_id": source, "quote": "q"}], opposing=[])
+        answer, cited = _compare_answer(rows, [claim("Brynjolfsson et al.: Measures productivity as resolutions per hour", "c1-4"),
+                                               claim("uses technical support agents", "c1-5"),
+                                               claim("noy-zhang-mit: Finds a 37% reduction in time.", "c2-1")])
+        self.assertEqual(answer, "Brynjolfsson et al. (2023): Measures productivity as resolutions per hour [c1-4]. "
+                                 "Uses technical support agents [c1-5].\n\nnoy-zhang-mit.pdf: Finds a 37% reduction in time [c2-1].")
+
+    def test_vs_does_not_end_a_statement(self):
+        from app.services.claim_verification import split_claims
+        texts = [claim.text for claim in split_claims("Agents resolved 2.5 issues per hour vs. 1.7 for never-treated agents [c2-5].", "")]
+        self.assertEqual(len(texts), 1)

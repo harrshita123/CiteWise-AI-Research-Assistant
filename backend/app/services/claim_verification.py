@@ -67,7 +67,7 @@ def split_claims(pdf_text: str, external_text: str) -> list[Claim]:
         # Keep that citation with the fact when splitting into claims.
         body = re.sub(r"([.!?])\s+((?:\[[A-Za-z0-9_-]+\]\s*)+)",
                       lambda match: f" {match.group(2).strip()}{match.group(1)} ", body)
-        body = re.sub(r"\b(?:Dr|Prof|Mr|Mrs|Ms|Fig|Sec|e\.g|i\.e|et al)\.",
+        body = re.sub(r"\b(?:Dr|Prof|Mr|Mrs|Ms|Fig|Sec|e\.g|i\.e|et al|vs|cf|approx)\.",
                       lambda match: match.group().replace(".", "\ue000"), body, flags=re.I)
         for part in re.split(r"(?<=[.!?])\s+|[\n;]+", body):
             part = part.replace("\ue000", ".").strip(" -\t\r")

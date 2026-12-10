@@ -137,6 +137,54 @@ _RATE_HEADERS = ("retry-after", "x-ratelimit-limit-requests", "x-ratelimit-remai
                  "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens")
 
 
+_CUT_TEXT = re.compile(r'"text"\s*:\s*"')
+# The end of a complete sentence: terminal punctuation (optionally closed by a quote or bracket) followed by space.
+_SENTENCE_END = re.compile(r'[.!?]["\u201d)\]]?(?=\s)')
+
+
+def _complete_sentences_of_cut_text(content, schema) -> dict | None:
+    """A structured answer cut off by the output limit inside its final "text" field, with every other field complete:
+    the complete sentences of that text, marked partially_supported. Anything else is not recovered (None)."""
+    if not isinstance(content, str) or not isinstance(schema, dict):
+        return None
+    props = schema.get("properties") or {}
+    status_enum = (props.get("status") or {}).get("enum") or []
+    if (props.get("text") or {}).get("type") != "string" or "partially_supported" not in status_enum:
+        return None
+    starts = list(_CUT_TEXT.finditer(content))
+    if len(starts) != 1:
+        return None
+    raw = content[starts[0].end():]
+    text = None
+    for trim in range(0, 7):  # drop a trailing partial escape such as \ or \u20
+        try:
+            text = json.loads('"' + raw[:len(raw) - trim] + '"')
+            break
+        except ValueError:
+            continue
+    if not text:
+        return None
+    limit = (props.get("text") or {}).get("maxLength") or len(text)
+    ends = [end for end in _SENTENCE_END.finditer(text + " ") if end.end() <= limit]
+    if not ends:
+        return None
+    kept = text[:ends[-1].end()].strip()
+    if len(kept) < 40:
+        return None
+    try:
+        result = json.loads(content[:starts[0].start()] + '"text": ' + json.dumps(kept) + "}")
+    except ValueError:
+        return None
+    if not isinstance(result, dict):
+        return None
+    result["status"] = "partially_supported"
+    try:
+        Draft202012Validator(schema).validate(result)
+    except ValidationError:
+        return None
+    return result
+
+
 def _safe_field(value: object, pattern: str = r"[A-Za-z0-9_.-]{1,64}") -> str | None:
     return value if isinstance(value, str) and re.fullmatch(pattern, value) else None
 
@@ -708,6 +756,14 @@ class OpenRouterAnswerProvider:
                         if can_recover:
                             model = _fallback_selected(record, fallback, "output_limit", 200)
                             continue
+                        salvaged = None if plain_pdf_answer else _complete_sentences_of_cut_text(
+                            ((choice.get("message") or {}).get("content")), schema)
+                        if salvaged is not None:
+                            # Only the final "text" was cut off: keep its complete sentences as a partial answer.
+                            # Every kept sentence still goes through the same citation and claim checks.
+                            event("answer_output_salvaged", component="OPENROUTER", kept_characters=len(salvaged["text"]))
+                            record["total_tokens"] = token_count("total_tokens")
+                            return salvaged
                         if trace is not None:
                             trace["openrouter_failures"] += 1
                         raise ValueError("OpenRouter reached the output limit before finishing.")
