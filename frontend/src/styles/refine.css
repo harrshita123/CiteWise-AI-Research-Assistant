@@ -85,6 +85,11 @@
   border: 0; scrollbar-gutter: stable; }
 .rf-backdrop { overflow: hidden; color: transparent; pointer-events: none; }
 .rf-input { overflow-y: auto; resize: none; background: transparent; color: var(--cw-ink); caret-color: var(--cw-brand-ink); position: relative; z-index: 1; }
+/* The global Studio field style must not change the editor: both layers need identical metrics to line up. */
+.studio .rf textarea.rf-input { width: 100%; min-height: 56vh; max-height: 72vh; margin: 0; padding: 18px 24px; border: 0; border-radius: 0;
+  font: 16.5px/1.8 var(--cw-font-ui); background: transparent; color: var(--cw-ink); resize: none; box-sizing: border-box; }
+@media (max-width: 900px) { .studio .rf textarea.rf-input { min-height: 40vh; max-height: 55vh; } }
+@media (max-width: 640px) { .studio .rf textarea.rf-input { padding: 14px; font-size: 16px; } }
 .rf-input:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cw-brand) 35%, transparent) !important; }
 .rf-scope { background: color-mix(in srgb, var(--cw-brand) 11%, transparent); border-radius: 3px; }
 .rf-target { background: color-mix(in srgb, var(--cw-brand) 22%, transparent); border-radius: 3px; }
@@ -148,7 +153,7 @@
 .rf-totals { margin-left: auto; }
 
 /* Selection toolbar and synonym popover: theme tokens on both sides, never light-on-light */
-.rf-pop-toolbar { position: absolute; z-index: 25; display: flex; flex-wrap: nowrap; gap: 2px; max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: thin; padding: 4px; border-radius: var(--cw-r);
+.rf-pop-toolbar { position: absolute; z-index: 25; display: flex; flex-wrap: wrap; gap: 2px; max-width: calc(100% - 16px); padding: 4px; border-radius: var(--cw-r);
   background: var(--cw-surface); color: var(--cw-ink); border: 1px solid var(--cw-border-2); box-shadow: var(--cw-shadow-lg); }
 .rf-pop-toolbar button { flex: none; white-space: nowrap; border: 0; padding: 7px 10px; border-radius: 8px; background: transparent; color: var(--cw-ink); font-size: 13px; font-weight: 600; cursor: pointer; }
 .rf-pop-toolbar button:hover, .rf-pop-toolbar button:focus-visible { background: var(--cw-brand-soft); color: var(--cw-brand-ink); }
@@ -252,7 +257,9 @@
     max-height: none; z-index: 40; box-shadow: var(--cw-shadow-lg); }
 }
 @media (max-width: 900px) {
-  .rf-toolbar { top: 64px; }  /* below the fixed navigation button */
+  /* Small screens: tools and approval actions scroll with the page so they never cover the text being reviewed. */
+  .rf-toolbar { position: static; }
+  .rf-sticky { position: static; box-shadow: none; }
   .rf-editors { grid-template-columns: minmax(0, 1fr); }
   .rf-refined { border-left: 0; border-top: 1px solid var(--cw-border); border-radius: 0 0 var(--cw-r-lg) var(--cw-r-lg); }
   .rf-backdrop, .rf-input { min-height: 40vh; max-height: 55vh; }

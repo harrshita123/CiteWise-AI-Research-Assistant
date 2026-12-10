@@ -114,6 +114,8 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const [notice, setNotice] = useState<{ text: string; sectionId: string; outdated: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState("");
   const [toolbarAt, setToolbarAt] = useState<{ left: number; top: number } | null>(null);
+  const [toolbarUsed, setToolbarUsed] = useState(false);  // hidden after one of its actions, until the selection changes
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const [clock, setClock] = useState(Date.now);
   const [progressLost, setProgressLost] = useState(false);
   const attempts = useRef<Record<string, number>>({});
@@ -230,9 +232,10 @@ export default function RefineStage({ project, update, accountReady, syncProject
     const host = wrapRef.current.getBoundingClientRect();
     const top = Math.min(...marks.map(box => box.top)) - host.top;
     const bottom = Math.max(...marks.map(box => box.bottom)) - host.top;
-    const left = Math.max(8, Math.min(marks[0].left - host.left, host.width - 440));
-    setToolbarAt({ left, top: top - 46 >= 0 ? top - 46 : bottom + 8 });
-  }, [selection, draft]);
+    const width = toolbarRef.current?.offsetWidth ?? 0, height = toolbarRef.current?.offsetHeight ?? 44;
+    const left = Math.max(8, Math.min(marks[0].left - host.left, host.width - width - 8));
+    setToolbarAt({ left, top: top - height - 6 >= 0 ? top - height - 6 : bottom + 8 });
+  }, [selection, draft, toolbarUsed]);
 
   const grammarRows = useMemo(() => {
     if (!grammar || grammar.status !== "done") return [];
@@ -407,7 +410,9 @@ export default function RefineStage({ project, update, accountReady, syncProject
     const editor = editorRef.current;
     if (!editor) return;
     const [start, end] = [editor.selectionStart, editor.selectionEnd];
-    setSelection(end > start && draft.slice(start, end).trim() ? { start, end } : null);
+    const next = end > start && draft.slice(start, end).trim() ? { start, end } : null;
+    if (next?.start !== selection?.start || next?.end !== selection?.end) setToolbarUsed(false);
+    setSelection(next);
     setSynonyms(null);
   }
   function findSynonyms() {
@@ -572,8 +577,9 @@ export default function RefineStage({ project, update, accountReady, syncProject
             onScroll={event => { if (backdropRef.current) backdropRef.current.scrollTop = event.currentTarget.scrollTop; }}
             onKeyDown={event => { if (event.key === "Escape") { setSelection(null);
               event.currentTarget.setSelectionRange(event.currentTarget.selectionEnd, event.currentTarget.selectionEnd); } }} />
-          {selection && toolbarAt && <div className="rf-pop-toolbar" role="toolbar" aria-label="Selected text" style={toolbarAt}
-            onMouseDown={event => event.preventDefault()}>
+          {selection && !toolbarUsed && <div ref={toolbarRef} className="rf-pop-toolbar" role="toolbar" aria-label="Selected text"
+            style={toolbarAt ?? { visibility: "hidden", left: 0, top: 0 }} onMouseDown={event => event.preventDefault()}
+            onClickCapture={() => window.setTimeout(() => setToolbarUsed(true), 0)}>
             <button type="button" disabled={!accountReady || anyActive || dirty} onClick={() => { setTool("paraphrase"); void improve(false); }}>Paraphrase</button>
             <button type="button" onClick={() => { setTool("grammar"); checkGrammar(); }}>Fix Grammar</button>
             <button type="button" disabled={!accountReady || anyActive || dirty} onClick={() => { setTool("paraphrase"); setMode("academic"); void improve(false, "academic"); }}>Make Academic</button>
@@ -781,7 +787,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
           {summary?.status === "failed" && <p className="rf-alert">{plainReason(summary.failures?.[0]?.code ?? "")} No summary is shown.</p>}
         </div>}
 
-        {tool === "paraphrase" && !running && !editing && <div className="rf-primary-row">
+        {tool === "paraphrase" && !running && !editing && (!request || runFailed) && <div className="rf-primary-row">
           <button type="button" className="rf-primary" disabled={!accountReady || !!busy || anyActive || dirty || (mode === "custom" && !instructions.trim())}
             onClick={() => void improve(false)}>{busy === "improve" ? "Starting…" : "Improve Writing"}</button>
           <span className="rf-muted">{scopeLabel(verb, section.title, scope)} · {modeLabel(mode)}</span>
