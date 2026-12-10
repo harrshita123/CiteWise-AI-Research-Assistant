@@ -1,3 +1,4 @@
+import { wholeSentences } from "../services/passageText";
 import { Component, FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
@@ -31,10 +32,18 @@ class RecommendationRenderBoundary extends Component<
   }
 }
 
+const INFLIGHT_KEY = "citewise-research-inflight";
+type InFlight = { question: string; paperId: string; conversationId: string | null; user: string; at: number };
+
 function highlightedSource(text: string, excerpt: string) {
-  const start = excerpt ? text.indexOf(excerpt) : -1;
-  if (start < 0) return text;
-  return <>{text.slice(0, start)}<mark className="source-highlight">{excerpt}</mark>{text.slice(start + excerpt.length)}</>;
+  const found = excerpt ? text.indexOf(excerpt) : -1;
+  // Whole sentences only: a chunk's cut-off first or last words are trimmed (shown as "…"), never the quoted evidence.
+  const view = wholeSentences(text, found, found >= 0 ? found + excerpt.length : -1);
+  const shown = view.text;
+  const start = excerpt ? shown.indexOf(excerpt) : -1;
+  const body = start < 0 ? <>{shown}</>
+    : <>{shown.slice(0, start)}<mark className="source-highlight">{excerpt}</mark>{shown.slice(start + excerpt.length)}</>;
+  return <>{view.trimmedStart && "… "}{body}{view.trimmedEnd && " …"}</>;
 }
 
 type ResearchDraft = {
@@ -84,6 +93,9 @@ export default function ResearchPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [ownRequestBusy, setOwnRequestBusy] = useState(false);
+  // A first question still being answered when the page reloaded: asked again once, it joins the running answer.
+  const [resumeQuestion, setResumeQuestion] = useState<string | null>(null);
+  const [resumed, setResumed] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [failedQuestion, setFailedQuestion] = useState<{
     text: string; mode: "ask" | "search"; paperId: string; conversationId: string | null;
@@ -170,6 +182,12 @@ export default function ResearchPage() {
           ?? (previousSelection?.paperId === selectedPaper ? previousSelection : null);
         setPaperId(selectedPaper);
         try {
+          const inflight = JSON.parse(sessionStorage.getItem(INFLIGHT_KEY) ?? "null") as InFlight | null;
+          if (inflight && inflight.user === currentUser.id && inflight.paperId === selectedPaper && !inflight.conversationId
+              && Date.now() - inflight.at < 180_000 && !params.get("conversation")) setResumeQuestion(inflight.question);
+          else sessionStorage.removeItem(INFLIGHT_KEY);
+        } catch { /* Storage is optional. */ }
+        try {
           setQuestion(sessionStorage.getItem(pendingQuestionKey(currentUser.id)) ?? "");
           sessionStorage.removeItem(pendingQuestionKey(currentUser.id));
         } catch { setQuestion(""); }
@@ -191,6 +209,13 @@ export default function ResearchPage() {
     }, 10_000);
     return () => { active = false; window.clearInterval(recheck); window.removeEventListener("focus", refreshCapability); };
   }, [attempt, ownerId]);
+
+  useEffect(() => {
+    if (!resumeQuestion || loading || !paperId || busy) return;
+    setResumeQuestion(null);
+    setResumed(true);
+    void submit("ask", resumeQuestion);
+  }, [resumeQuestion, loading, paperId, busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!user || loading) return;
@@ -356,7 +381,13 @@ export default function ResearchPage() {
     setRecommendationError(false);
     setBusy(true);
     setFailedQuestion(null);
-    if (mode === "ask") { setPendingQuestion(askedQuestion); setQuestion(""); }
+    if (mode === "ask") {
+      setPendingQuestion(askedQuestion); setQuestion("");
+      try {
+        if (user && !selectedConversationId) sessionStorage.setItem(INFLIGHT_KEY, JSON.stringify({ question: askedQuestion,
+          paperId: selectedPaperId, conversationId: selectedConversationId, user: user.id, at: Date.now() } satisfies InFlight));
+      } catch { /* Storage is optional. */ }
+    }
     setError("");
     setResult(null);
     setAnswerResult(null);
@@ -426,6 +457,8 @@ export default function ResearchPage() {
         }).catch(() => undefined);
       }
       if (activeRequestRef.current === requestId) {
+        try { sessionStorage.removeItem(INFLIGHT_KEY); } catch { /* Storage is optional. */ }
+        setResumed(false);
         activeRequestRef.current = null;
         setPendingQuestion(null);
         setBusy(false);
@@ -666,6 +699,8 @@ export default function ResearchPage() {
           {!demoMode && modelStatus === "unavailable" && <p className="research-progress research-model-status" role="status">
             {privateDevice ? "The private AI device is not reachable right now." : "AI answers are unavailable right now."} Questions
             will show matching passages from your paper until it reconnects; answers resume automatically.</p>}
+          {resumed && busy && <p className="research-progress research-model-status" role="status">
+            Reconnected to your earlier question. Its answer appears here when it finishes.</p>}
           {!demoMode && modelStatus === "busy" && !busy && <p className="research-progress research-model-status" role="status">
             {ownRequestBusy ? "Your earlier question is still being answered. A new question starts as soon as it finishes."
               : "The AI is finishing another request. Your question will start as soon as it is free."}</p>}

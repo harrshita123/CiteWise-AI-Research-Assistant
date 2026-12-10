@@ -44,7 +44,7 @@ class QuestionRecommendationService:
     _cache: OrderedDict[tuple, tuple[float, tuple[RecommendedQuestion, ...], bool, str]] = OrderedDict()
     _cache_lock = Lock()
     _generation_locks = [Lock() for _ in range(64)]
-    _rules_version = 3
+    _rules_version = 4  # 4: no fragment topics; contribution, metric, cost and equation questions
     _local_fallback_seconds = 60
     _cache_limit = 128
     _cache_seconds = 60 * 60
@@ -152,6 +152,12 @@ class QuestionRecommendationService:
         ("numerical", r"\(\s*95\s*%\s*(?:CI|confidence interval)|\bp\s*[<=]\s*0?\.\d|\b(?:odds|hazard|risk) ratio\b|"
          r"\beffect size\b",
          "What effect sizes and confidence intervals does the paper report for its main outcomes?"),
+        ("metrics", r"\b(?:evaluation )?metrics?\b.{0,90}\b(?:accuracy|precision|recall|F1|BLEU|ROUGE|latency|throughput|"
+         r"inference time|cost|correctness|conciseness|error rate|AUC)\b",
+         "Which evaluation metrics does the paper use, and what do they measure?"),
+        ("cost", r"\b(?:cost|latency|inference time|throughput|computational (?:cost|budget)|price|token(?:s)? generated)\b"
+         r".{0,80}\b(?:accuracy|performance|quality|correctness|effectiveness)\b|\btrade-?offs?\b.{0,60}\b(?:cost|accuracy|latency)\b",
+         "How does the paper weigh cost or speed against accuracy?"),
         ("limitations", r"\b(?:limitations? (?:of (?:this|the|our) (?:study|work|analysis) )?(?:is|was|were|are|include)|"
          r"(?:this|our) (?:study|work|analysis) has (?:several |some |a few )?limitations?|a (?:key |main |major )?limitation)\b",
          "What limitations do the authors acknowledge?"),
@@ -194,7 +200,13 @@ class QuestionRecommendationService:
                 or cls._TOPIC_OPENING.match(topic) or cls._TOPIC_VERB.search(topic) or cls._GENERIC_TOPIC.match(topic)
                 or cls._OBJECTIVE_VERB.match(topic) or re.match(r"[a-z]+ing\b", topic) and len(words) > 1
                 or topic.count("(") != topic.count(")")
-                or re.search(r"\[\d|\w- \w|&|\bet al\b|\bstudy by\b|\b(?:table|figure|fig|section)\b", topic, re.I)
+                or re.search(r"\[\d|\w- \w|&|\bet al\b|\bstudy by\b|\b(?:table|figure|fig|section|equations?|eqs?|theorem|lemma|"
+                             r"corollary|proposition|appendix|algorithm \d)\b", topic, re.I)
+                or len(words) > 1 and re.fullmatch(r"[A-Za-z]+(?:ing|ed|able|ible)", words[0])
+                or re.match(r"(?:another|other|additional|further|two|three|four|five|six|several|some|various|different)\b",
+                            topic, re.I) and not re.search(r"[A-Z]{2,}|\w-\w|\d", " ".join(words[1:]))
+                or re.match(r"(?:seconds?|minutes?|hours?|percent|points?|tokens?|ms|words?)\b", topic, re.I)
+                or re.search(r"\b(?:capable of|able to|used to|in order to|according to)\b", topic, re.I)
                 or re.search(r"\b(?:and|or|but|nor|of|with|for|by|to|in|on|at|the|a|an|such as|respect)$", topic, re.I)
                 or re.search(r"\b\w$|-(?:based|driven|related|like|oriented)$", topic)
                 or re.search(r"\bwith respect to\b|\bthe success of\b", topic, re.I)
@@ -203,6 +215,8 @@ class QuestionRecommendationService:
                 or re.fullmatch(r"[A-Z][a-z]+(?: (?:and|&) [A-Z][a-z]+)?", topic)):
             return None
         first, _, rest = topic.partition(" ")
+        if first in {"A", "An", "The"} and rest:
+            topic, (first, _, rest) = first.lower() + " " + rest, ("", "", "")
         if re.fullmatch(r"[A-Z][a-z]+", first) and not re.search(r"[A-Z]", rest[:1]):
             # A sentence-initial capital ("Pedometer interventions") reads as a fragment; acronyms keep their case.
             topic = first.lower() + (" " + rest if rest else "")
@@ -244,6 +258,22 @@ class QuestionRecommendationService:
             ("methodology", r"\b(?:se utilizó|se utilizaron|se analizaron|el estudio evaluó) (.+)",
              "¿Cómo se estudió {topic} en el documento?"),
         )
+        # A named contribution ("we propose CEBench, ..."): ask what it is and how it works.
+        named = set()
+        for source in samples:
+            if not QuestionRecommendationService._usable(source):
+                continue
+            text = " ".join((source.text or "").split())
+            for match in re.finditer(r"\b(?:[Ww]e|[Tt]his (?:paper|work|study)) (?:propose|present|introduce|develop)s?,?\s+(?:a |an |the )?"
+                                     r"(?:(?:new|novel|refined|simple|open-source)\s+){0,2}(?:[\w-]+\s+){0,4}?(?:called |named )?"
+                                     r"(?P<name>[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+|[A-Z][a-z]*[A-Z][A-Za-z0-9]*)\b", text):
+                name = match["name"]
+                if name not in named and len(named) < 2:
+                    named.add(name)
+                    yield f"What is {name}, and how does it work?", source, "method"
+            for match in re.finditer(r"\b(?:Equation|Eq\.?)\s*\(?(\d+)\)?\s+(?:defines?|gives?|expresses?|measures?|computes?|"
+                                     r"formali[sz]es?|quantifies?)\s+(?:the |a |an )?([a-z][\w -]{3,60}?)(?=[,.;]|\s+(?:as|by|for|in|of|when|where)\b)", text):
+                yield f"How does Equation ({match[1]}) define the {match[2].strip()}?", source, "equation"
         # Research-category questions, each emitted only when a sentence states that kind of content outright.
         # They come first; topic-specific questions below add what they leave uncovered; none quotes a sentence fragment.
         emitted = set()
