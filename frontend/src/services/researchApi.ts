@@ -34,6 +34,7 @@ export type AskResult = {
   verification_status?: "verified" | "not_verified" | "unavailable";
   answer_state?: "VERIFIED" | "PARTIALLY_SUPPORTED" | "INSUFFICIENT_EVIDENCE" | "VERIFICATION_UNAVAILABLE" | null;
   retry_after_seconds?: number;
+  search_trace?: { answer_cache_hit?: boolean };
 };
 
 export type SavedMessage = {
@@ -50,6 +51,8 @@ export type SavedMessage = {
   verification_status?: AskResult["verification_status"];
   answer_state?: AskResult["answer_state"];
   retry_after_seconds?: number;
+  /** Shown in this session only: the answer was a saved verified answer, not newly generated. */
+  reused?: boolean;
 };
 
 export type AnswerFeedback = {
@@ -150,6 +153,7 @@ export type CompareResult = {
   claims: { text: string; status: string; reason_code?: string | null; supporting: { source_id: string; quote: string }[] }[];
   verification_status: string;
   model_calls: number;
+  saved_at?: string | null;
 };
 
 export function comparePapers(paperIds: string[], question: string): Promise<CompareResult> {

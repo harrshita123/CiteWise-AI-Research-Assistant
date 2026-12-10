@@ -3180,6 +3180,50 @@ class MultiPaperQuestionTests(unittest.TestCase):
         self.client.app.state.answer_provider = provider
         return self.client.post("/api/v1/research/compare", json={"paper_ids": list(ids), "question": "How many adults or adolescents did each study enroll or follow?"})
 
+    class SavedComparisons:
+        def __init__(self):
+            self.rows = {}
+
+        async def create_index(self, *args, **kwargs):
+            return "expires_1"
+
+        async def find_one(self, query):
+            row = self.rows.get(query["_id"])
+            return (row if row and row["owner_id"] == query["owner_id"] and row["kind"] == query["kind"]
+                    and row["expires"] > query["expires"]["$gt"] else None)
+
+        async def update_one(self, query, update, upsert=False):
+            self.rows[query["_id"]] = {**update["$set"]}
+
+    def test_a_verified_comparison_is_saved_and_reopened_without_model_calls(self):
+        saved = self.SavedComparisons()
+        self.client.app.state.answer_cache = saved
+        first = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        body = self.ask(first).json()
+        self.assertEqual((body["verification_status"], body["model_calls"], body["saved_at"]), ("verified", 2, None))
+        self.assertEqual(len(saved.rows), 1)
+        again = self.Provider("unused")
+        reopened = self.ask(again).json()
+        self.assertEqual(again.calls, [])  # no model call
+        self.assertEqual(reopened["model_calls"], 0)
+        self.assertIsNotNone(reopened["saved_at"])
+        self.assertEqual(reopened["answer"], body["answer"])
+        # A different paper order or question is a different comparison.
+        other = self.Provider("Lin followed 900 adolescents for two years [{0}]. Ruiz et al. enrolled 120 adults [{1}].")
+        self.assertEqual(self.ask(other, ids=("p-b", "p-a")).json()["model_calls"], 2)
+        # Another account never sees it: its papers are not found, and the saved row is owner-scoped.
+        self.client.app.dependency_overrides[get_current_user] = lambda: UserResponse(id="bob", email="bob@example.com", role="user")
+        self.assertEqual(self.ask(self.Provider("x")).status_code, 404)
+
+    def test_an_unverified_comparison_is_not_saved(self):
+        saved = self.SavedComparisons()
+        self.client.app.state.answer_cache = saved
+        provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
+        provider.verify_claims = lambda question, claims, evidence: [ClaimAssessment(item["id"], "unsupported", [], []) for item in claims]
+        body = self.ask(provider).json()
+        self.assertNotEqual(body["verification_status"], "verified")
+        self.assertEqual(saved.rows, {})
+
     def test_each_study_is_attributed_and_checked_in_one_batch(self):
         provider = self.Provider("Ruiz et al. enrolled 120 adults [{0}]. Lin followed 900 adolescents for two years [{1}].")
         body = self.ask(provider).json()

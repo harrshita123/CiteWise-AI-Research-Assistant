@@ -2584,9 +2584,27 @@ class CompareResponse(BaseModel):
     claims: list[ClaimReviewResponse] = Field(default_factory=list)
     verification_status: Literal["verified", "not_verified", "unavailable"] = "not_verified"
     model_calls: int = 0
+    # Set when this is a saved verified comparison reopened from the cache (no new model call).
+    saved_at: datetime | None = None
 
 
 COMPARE_PASSAGES_PER_PAPER = 3
+COMPARE_CACHE_VERSION = 1
+
+
+def _compare_cache_key(provider, user_id, papers: list[tuple[str, dict]], question: str) -> str:
+    """A saved comparison is reused only by the same owner, for the same papers in the same order at the same indexed
+    versions, the same question, and the same provider, routes and models. A comparison has no conversation context."""
+    routes = getattr(provider, "router", None)
+    models = [getattr(getattr(routes, name, None), "model", None)
+              for name in ("simple_generation", "generation", "evidence", "reassessment", "verifier", "rerank")]
+    versions = [(paper_id, paper.get("file_hash"), str(paper.get("updated_at")), paper.get("embedding_model"),
+                 paper.get("chunk_count")) for paper_id, paper in papers]
+    parts = ["compare", ANSWER_CACHE_VERSION, COMPARE_CACHE_VERSION, COMPARE_PASSAGES_PER_PAPER, type(provider).__name__,
+             getattr(provider, "API_PROVIDER", ""), getattr(provider, "route_fingerprint", None),
+             getattr(provider, "ollama_url", getattr(provider, "base_url", None)), models, user_id, versions,
+             unicodedata.normalize("NFC", question)]
+    return "cmp-" + sha256(json.dumps(parts, default=str).encode()).hexdigest()
 _POOLING = re.compile(r"\b(pooled|weighted average|combined (?:estimate|effect|sample)|meta-analy\w*|overall (?:effect|estimate))\b", re.I)
 
 
@@ -2764,6 +2782,19 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
             raise HTTPException(409, "Wait until every selected paper is ready.")
         papers.append(paper)
     question = payload.question.strip()
+    # A saved verified comparison for exactly this request is reopened instead of recomputed.
+    cache = await _answer_cache(request)
+    compare_key = _compare_cache_key(provider, user.id, list(zip(paper_ids, papers)), question)
+    if cache is not None:
+        try:
+            stored = await cache.find_one({"_id": compare_key, "owner_id": user.id, "kind": "comparison",
+                                           "expires": {"$gt": datetime.now(timezone.utc)}})
+        except PyMongoError:
+            stored = None
+        if stored:
+            event("comparison_cache", outcome="hit", papers=len(papers))
+            return CompareResponse(**{**stored["response"], "model_calls": 0, "saved_at": stored.get("created")})
+        event("comparison_cache", outcome="miss", papers=len(papers))
     sources: dict[str, AnswerSource] = {}
     compact: dict[str, AnswerSource] = {}
     labels: dict[str, str] = {}
@@ -2869,7 +2900,18 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
           misattributed=sum(claim.reason_code == "misattributed_study" for claim in claims))
     status = _reviewed_status(claims, bool(missing))
     used = [sources[item] for item in sources if item in cited]
-    return CompareResponse(question=question, status=status if answer else "insufficient_evidence",
-                           answer=answer or "The selected papers' passages do not establish an answer to this question.",
-                           papers=papers_out, sources=used, claims=claims, model_calls=calls,
-                           verification_status="verified" if kept and len(kept) == len(claims) else "not_verified")
+    response = CompareResponse(question=question, status=status if answer else "insufficient_evidence",
+                               answer=answer or "The selected papers' passages do not establish an answer to this question.",
+                               papers=papers_out, sources=used, claims=claims, model_calls=calls,
+                               verification_status="verified" if kept and len(kept) == len(claims) else "not_verified")
+    # Only a completed, verified comparison is saved; anything else is recomputed next time.
+    if cache is not None and answer and response.verification_status == "verified" and response.status != "insufficient_evidence":
+        now = datetime.now(timezone.utc)
+        try:
+            await cache.update_one({"_id": compare_key}, {"$set": {
+                "kind": "comparison", "owner_id": user.id, "created": now,
+                "response": response.model_dump(exclude={"saved_at"}),
+                "expires": now + timedelta(days=ANSWER_CACHE_TTL_DAYS)}}, upsert=True)
+        except PyMongoError:
+            pass  # never fail a response because the cache could not be written
+    return response

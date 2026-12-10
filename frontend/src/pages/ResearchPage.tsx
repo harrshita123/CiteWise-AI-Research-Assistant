@@ -415,7 +415,7 @@ export default function ResearchPage() {
           id: answer.message_id ?? crypto.randomUUID(), question: askedQuestion, status: answer.status,
           answer: answer.answer, sources: answer.sources, external_sources: answer.external_sources,
           assessment: answer.assessment, claims: answer.claims, verification_status: answer.verification_status,
-          answer_state: answer.answer_state,
+          answer_state: answer.answer_state, reused: Boolean(answer.search_trace?.answer_cache_hit),
           retry_after_seconds: answer.retry_after_seconds, created_at: new Date().toISOString(),
         }]);
         void refreshConversations().catch(() => {});
@@ -585,6 +585,7 @@ export default function ResearchPage() {
                 {!demoMode && message.answer_state === "VERIFIED" && <small className="research-claim-status is-verified">Verified against cited evidence</small>}
                 {message.answer_state === "PARTIALLY_SUPPORTED" && <small className="research-claim-status is-partial">{message.status === "contradictory_evidence" ? "Conflicting evidence" : "Partially supported"}</small>}
                 {!demoMode && message.answer_state === "INSUFFICIENT_EVIDENCE" && <small>Insufficient evidence</small>}
+                {message.reused && <small className="research-claim-status">Saved verified answer · reused, no new AI call</small>}
                 {message.verification_status === "unavailable" && <div role="status">
                   <small className="research-claim-status is-unverified">Claim verification is temporarily unavailable. This draft is not verified.</small>
                   <button className="research-retry-icon" type="button" aria-label="Retry verification" title="Retry verification (answer not verified)" disabled={busy || retryRemaining > 0} onClick={() => void verifyAgain(message)}><WorkspaceIcon name="refresh" size={16} /></button>
