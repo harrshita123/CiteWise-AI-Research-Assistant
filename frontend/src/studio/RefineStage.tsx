@@ -708,7 +708,10 @@ export default function RefineStage({ project, update, accountReady, syncProject
             </div>
             <span className="rf-muted rf-totals">{totals ? `${totals.modified} changed · ${totals.added} added · ${totals.removed} removed words` : ""}
               {callsOf(run) ? ` · ${plural(callsOf(run), "AI call")}` : " · reused, no new AI call"}{result.attempt ? ` · version ${result.attempt + 1}` : ""}</span>
-            <p className="rf-muted">Protected research information was kept. Read the result yourself: automatic checks cannot judge every word choice.</p>
+            {["unavailable", "timeout"].includes(result.checks?.semantic?.status ?? "")
+              ? <p className="rf-warning" role="status">The automatic meaning check could not run this time. Protected research information was kept,
+                but read each changed sentence carefully before accepting it.</p>
+              : <p className="rf-muted">Protected research information was kept. Read the result yourself: automatic checks cannot judge every word choice.</p>}
           </footer>
         </>}
         {editing && editing.key === key && <div className="rf-manual">

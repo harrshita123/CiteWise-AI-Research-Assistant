@@ -22,9 +22,20 @@ def comparable_sections(project: dict) -> list[dict]:
             for row in project.get("sections") or [] if row.get("id") and section_kind(row.get("title", "")) == "body"]
 
 
+def embedding_ready(embeddings) -> bool:
+    """The local embedding model can run without a download: its files are installed. A request never starts a
+    download (an interrupted one used to leave the meaning check waiting forever); once the files are present again,
+    the next request uses them."""
+    path = getattr(getattr(embeddings, "model", None), "DOWNLOAD_PATH", None)
+    if path is None:
+        return True  # an embedder without a download location (tests, other providers)
+    from pathlib import Path
+    return all((Path(path) / "onnx" / name).is_file() for name in ("model.onnx", "tokenizer.json"))
+
+
 def _embedder(ingestion):
     embeddings = getattr(ingestion, "embeddings", None)
-    if embeddings is None:
+    if embeddings is None or not embedding_ready(embeddings):
         return None
 
     def embed(texts):

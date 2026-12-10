@@ -288,3 +288,4 @@
   .rf-nav .studio-button { flex: 1 1 40%; min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { .rf-decide { transition: none; } }
+.rf-warning { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--cw-warn-soft); color: var(--cw-ink); font-size: 13px; }

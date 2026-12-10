@@ -5,6 +5,7 @@ synonyms or a summary) that the author reviews; text changes only through the ap
 """
 from __future__ import annotations
 
+import asyncio
 import re
 
 from starlette.concurrency import run_in_threadpool
@@ -21,6 +22,10 @@ from .writing_errors import WritingProviderError
 MAX_SECTIONS = 20
 SUMMARY_CHARACTERS = 12_000
 VERIFY_LIMIT = 8
+
+
+# The local meaning check normally takes well under a second; it never holds a run longer than this.
+SEMANTIC_TIMEOUT_SECONDS = 20
 
 
 def _eligible(section):
@@ -311,7 +316,15 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
             await progress("verifying")
         embed = _embedder(getattr(app.state, "ingestion_service", None))
         pairs = [(segment, refined[segment.id]) for segment in segments if segment.id in refined and segment.id not in held()]
-        semantic_rows, semantic = await run_in_threadpool(semantic_failures, pairs, refine["mode"], refine["strength"], embed)
+        try:
+            semantic_rows, semantic = await asyncio.wait_for(
+                run_in_threadpool(semantic_failures, pairs, refine["mode"], refine["strength"], embed), SEMANTIC_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            # Never wait indefinitely: the proposal is offered with the meaning check marked as not run, and the author
+            # is told to review each change. Protected content, writing and source checks still apply.
+            semantic_rows, semantic = [], {"status": "timeout"}
+            event("refine_semantic_check", project_id=job["project"], run_id=job["_id"], outcome="timeout",
+                  timeout_seconds=SEMANTIC_TIMEOUT_SECONDS)
         failures += semantic_rows
 
     def changed_claims_of(usable):

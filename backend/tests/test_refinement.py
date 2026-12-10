@@ -416,6 +416,30 @@ class RefineRunTests(unittest.TestCase):
         data = self.run_refine(polish_reply(change=lambda text: r.PLACEHOLDER.sub("two thousand steps", text, count=1)), mode="academic")[0]["data"]
         self.assertEqual(next(row for row in data["failures"] if row["code"] == "protected_content_changed")["detail"], "2,000 steps")
 
+    def test_a_missing_or_hanging_meaning_check_never_blocks_the_run(self):
+        import tempfile, time
+        from pathlib import Path
+        from app.services.originality_service import _embedder, embedding_ready
+        # Not installed: no download is started and the check is reported as unavailable at once.
+        with tempfile.TemporaryDirectory() as folder:
+            embeddings = SimpleNamespace(model=SimpleNamespace(DOWNLOAD_PATH=Path(folder) / "all-MiniLM-L6-v2"), embed=lambda texts: 1 / 0)
+            self.assertFalse(embedding_ready(embeddings))
+            self.assertIsNone(_embedder(SimpleNamespace(embeddings=embeddings)))
+            (Path(folder) / "all-MiniLM-L6-v2" / "onnx").mkdir(parents=True)
+            for name in ("model.onnx", "tokenizer.json"):
+                (Path(folder) / "all-MiniLM-L6-v2" / "onnx" / name).write_text("x")
+            self.assertTrue(embedding_ready(embeddings))  # recovers as soon as the files are there
+        # Hanging: the run finishes with the check marked as timed out; the proposal still needs the author's approval.
+        def slow(*args):
+            time.sleep(2)
+            return [], {"status": "checked"}
+        with patch("app.services.refine_runs.semantic_failures", slow), patch("app.services.refine_runs.SEMANTIC_TIMEOUT_SECONDS", .2):
+            began = time.monotonic()
+            data = self.run_refine(polish_reply(), mode="academic", strength="light")[0]["data"]
+        self.assertLess(time.monotonic() - began, 1.8)
+        self.assertEqual(data["status"], "proposed")
+        self.assertEqual(data["checks"]["semantic"]["status"], "timeout")
+
     def test_a_sentence_that_fails_is_held_back_and_the_safe_ones_are_offered(self):
         def change(text):
             return text.replace("may not", "do not").replace("Regular walking", "Routine walking")
