@@ -663,6 +663,20 @@ class RefineRunTests(unittest.TestCase):
         self.assertEqual(len(data["points"]), many.payload["max_points"])
         self.assertLessEqual(many.payload["max_points"], 5)
 
+    def test_a_summary_may_write_out_a_value_from_the_passage_but_not_a_new_one(self):
+        # Live: "1.0" was written out instead of copied as a marker and every summary of the passage was refused.
+        async def literal(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            return {"paragraph": "", "points": ["Walking added 2,000 steps in older adults.", "The trial was small."]}
+        data = self.run_refine(AsyncMock(side_effect=literal), operation="summarize")[0]["data"]
+        self.assertEqual(data["status"], "proposed", data.get("failures"))
+
+        async def invented(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            return {"paragraph": "", "points": ["Walking added 3,000 steps in older adults."]}
+        data = self.run_refine(AsyncMock(side_effect=invented), operation="summarize")[0]["data"]
+        self.assertEqual((data["failures"][0]["code"], data["failures"][0]["detail"]), ("new_number", "3,000"))
+
     def test_a_summary_that_repeats_the_passage_is_refused(self):
         # Live: every sentence came back as a "key point".
         body = " ".join([FINDING, LIMIT, "Adherence was high in both groups and most participants completed the twelve-week programme.",

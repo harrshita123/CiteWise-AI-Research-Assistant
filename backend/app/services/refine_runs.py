@@ -143,6 +143,8 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
             if (not text or text.casefold() in {"none", "n/a", target.casefold()} or PLACEHOLDER_ARTIFACT.search(text) or any(ch.isdigit() for ch in text)
                     or not _same_form(target, text)):
                 continue
+            if any(text.casefold() == row["text"].casefold() for row in alternatives):
+                continue  # seen live: the same alternative twice
             preview = context[:offset] + _match_case(target, text) + context[offset + len(target):]
             if compare_writing(context, preview)["introduced"]:
                 continue  # the sentence would no longer be grammatical with this word
@@ -171,8 +173,12 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
                 failures.append({"code": "protected_content_invented"})
             if len(tokens) != len(set(tokens)):
                 failures.append({"code": "protected_content_changed"})
-        added = sorted({match for text in texts for match in re.findall(r"\d[\d.,]*", PLACEHOLDER.sub("", text))})
-        if added:  # every number in the source text is a placeholder, so any digit left was written by the model
+        # A number may be written out instead of copied as a marker (seen live: "1.0" from "less than 1.0"); only a value
+        # that is not in the original passage is new.
+        known_numbers = set(re.findall(r"\d[\d.,]*\d|\d", original))
+        added = sorted({match.rstrip(".,") for text in texts for match in re.findall(r"\d[\d.,]*", PLACEHOLDER.sub("", text))}
+                       - known_numbers)
+        if added:
             failures.append({"code": "new_number", "detail": ", ".join(added[:6])})
         # Repeating the passage is not summarizing it (seen live: every sentence returned as a "key point").
         words_out = sum(len(PLACEHOLDER.sub(" x ", text).split()) for text in texts)

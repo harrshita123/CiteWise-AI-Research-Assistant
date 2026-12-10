@@ -44,6 +44,13 @@ class GrammarRuleTests(unittest.TestCase):
         # The acronym itself is unchanged: protection still counts it.
         self.assertEqual(r.protected_changes("different LLM and", "different LLMs and"), [])
 
+    def test_countable_plurals_take_fewer(self):
+        # Live: the AI check proposed "less studies" -> "less study"; the rule gives the right correction.
+        self.assertEqual(corrected("There was less studies on domain tasks."), "There was fewer studies on domain tasks.")
+        self.assertEqual(corrected("It took less hours than before."), "It took fewer hours than before.")
+        for text in ["This is less serious than expected.", "We used less data and less energy.", "It costs less than 10% of that."]:
+            self.assertEqual(corrected(text), text)
+
     def test_overlapping_corrections_finish_on_check_again(self):
         once = corrected("We measured it ,, again.")
         self.assertEqual(corrected(once), "We measured it, again.")

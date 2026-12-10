@@ -291,9 +291,21 @@ def compounds(text):
             yield match.start(), match.end(), replacement, "punctuation", f"“{fixed}” is written with a hyphen."
 
 
+# "less studies" -> "fewer studies": countable plurals take "fewer". Adjectives ending in -s ("less serious") are excluded.
+_LESS_PLURAL = re.compile(r"\bless\s+([a-z]+s)\b", re.I)
+
+
+def fewer(text):
+    for match in _LESS_PLURAL.finditer(text):
+        noun = match.group(1).casefold()
+        if _plural_noun(match.group(1)) and not noun.endswith(("ous", "ious", "less", "ness", "ics")):
+            word = "Fewer" if match.group()[0].isupper() else "fewer"
+            yield match.start(), match.start() + 4, word, "grammar", f"Use “fewer” with countable plurals such as “{match.group(1)}”."
+
+
 def grammar_rows(text):
     """All rule findings with replacements, in text order. Overlapping rows keep the first."""
-    rows = sorted([*common_mistakes(text), *spelling(text), *agreement(text), *verb_forms(text), *acronym_plurals(text), *compounds(text)],
+    rows = sorted([*common_mistakes(text), *spelling(text), *agreement(text), *verb_forms(text), *acronym_plurals(text), *compounds(text), *fewer(text)],
                   key=lambda row: (row[0], -row[1]))
     kept, end = [], -1
     for row in rows:
