@@ -1502,7 +1502,12 @@ async def research_capabilities(
     # provider reports its configuration.
     status = await run_in_threadpool(provider.model_status) if configured and isinstance(provider, OllamaAnswerProvider) \
         else "ready" if configured else "unavailable"
+    # Busy with this person's own earlier question (a reload while it runs, or another tab): say so, instead of
+    # implying someone else's request is in the way. Whose request it is otherwise is never reported.
+    admission = getattr(provider, "admission", None)
+    own = status == "busy" and admission is not None and getattr(admission, "active_owner", lambda: None)() == user.id
     return {"answer_generation": status != "unavailable", "model_status": status,
+            **({"busy_with_own_request": True} if own else {}),
             **({"private_device_inference": True} if _shared_ollama(provider) else {}),
             "retry_after_seconds": _cooldown_seconds(request, provider)
             if isinstance(provider, OpenRouterAnswerProvider) else 0}

@@ -245,9 +245,9 @@ export function retryVerification(conversationId: string, messageId: string): Pr
 
 export type ModelStatus = "ready" | "busy" | "unavailable";
 
-export async function answerGenerationAvailable(): Promise<{ available: boolean; retryAfterSeconds: number; privateDevice?: boolean; modelStatus: ModelStatus }> {
-  const result = await researchRequest<{ answer_generation: boolean; retry_after_seconds: number; private_device_inference?: boolean; model_status?: ModelStatus }>("/capabilities");
+export async function answerGenerationAvailable(): Promise<{ available: boolean; retryAfterSeconds: number; privateDevice?: boolean; modelStatus: ModelStatus; ownRequest?: boolean }> {
+  const result = await researchRequest<{ answer_generation: boolean; retry_after_seconds: number; private_device_inference?: boolean; model_status?: ModelStatus; busy_with_own_request?: boolean }>("/capabilities");
   return { available: result.answer_generation, retryAfterSeconds: result.retry_after_seconds,
-    privateDevice: result.private_device_inference,
+    privateDevice: result.private_device_inference, ownRequest: Boolean(result.busy_with_own_request),
     modelStatus: result.model_status ?? (result.answer_generation ? "ready" : "unavailable") };
 }

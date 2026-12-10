@@ -2860,6 +2860,14 @@ class ResearchTests(unittest.TestCase):
         self.assertTrue(down["private_device_inference"])
         self.assertEqual((up["answer_generation"], up["model_status"]), (True, "ready"))
         self.assertEqual((busy["answer_generation"], busy["model_status"]), (True, "busy"))
+        # Someone else's request: busy, without saying whose. The person's own earlier question: said so.
+        self.assertNotIn("busy_with_own_request", busy)
+        user_id = self.client.app.dependency_overrides[get_current_user]().id
+        admission._active = user_id
+        with patch.object(provider.health, "state", return_value="ready"):
+            own = self.client.get("/api/v1/research/capabilities").json()
+        self.assertEqual((own["model_status"], own["busy_with_own_request"]), ("busy", True))
+        admission._active = None
 
     def test_ask_handles_configuration_and_provider_failure(self):
         self.assertFalse(self.client.get("/api/v1/research/capabilities").json()["answer_generation"])

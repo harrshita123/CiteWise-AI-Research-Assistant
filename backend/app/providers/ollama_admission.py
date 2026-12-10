@@ -67,6 +67,11 @@ class OllamaAdmission:
         with self._condition:
             return self._active is not None
 
+    def active_owner(self):
+        """The account whose generation holds the model, if any (status only: never exposed to other accounts)."""
+        with self._condition:
+            return self._active if isinstance(self._active, str) else None
+
     def state(self):
         """What runs and how many requests wait, by kind, for status reporting (no positions or time estimates)."""
         with self._condition:

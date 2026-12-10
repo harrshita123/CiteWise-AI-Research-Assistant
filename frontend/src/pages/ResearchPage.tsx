@@ -83,6 +83,7 @@ export default function ResearchPage() {
   const [allowExternal, setAllowExternal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [ownRequestBusy, setOwnRequestBusy] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [failedQuestion, setFailedQuestion] = useState<{
     text: string; mode: "ask" | "search"; paperId: string; conversationId: string | null;
@@ -147,6 +148,7 @@ export default function ResearchPage() {
         setCanAnswer(capability.available);
         setPrivateDevice(Boolean(capability.privateDevice));
         setModelStatus(capability.modelStatus);
+        setOwnRequestBusy(Boolean(capability.ownRequest));
         modelStatusRef.current = capability.modelStatus;
         const deadline = deadlineFromRetry(capability.retryAfterSeconds);
         setRetryUntil(deadline);
@@ -186,7 +188,7 @@ export default function ResearchPage() {
     // While the model is unavailable or busy, check again so answers resume on their own after it reconnects.
     const recheck = window.setInterval(() => {
       if (modelStatusRef.current && modelStatusRef.current !== "ready") refreshCapability();
-    }, 30_000);
+    }, 10_000);
     return () => { active = false; window.clearInterval(recheck); window.removeEventListener("focus", refreshCapability); };
   }, [attempt, ownerId]);
 
@@ -416,6 +418,13 @@ export default function ResearchPage() {
       }
       setError(retryable && !verificationFailure ? "The request failed. Please try again." : caught instanceof Error ? caught.message : "Research could not finish.");
     } finally {
+      // The model may have become free with this answer: update the status now, not at the next periodic check.
+      if (modelStatusRef.current && modelStatusRef.current !== "ready") {
+        void answerGenerationAvailable().then((capability) => {
+          setModelStatus(capability.modelStatus); setOwnRequestBusy(Boolean(capability.ownRequest));
+          modelStatusRef.current = capability.modelStatus;
+        }).catch(() => undefined);
+      }
       if (activeRequestRef.current === requestId) {
         activeRequestRef.current = null;
         setPendingQuestion(null);
@@ -657,8 +666,9 @@ export default function ResearchPage() {
           {!demoMode && modelStatus === "unavailable" && <p className="research-progress research-model-status" role="status">
             {privateDevice ? "The private AI device is not reachable right now." : "AI answers are unavailable right now."} Questions
             will show matching passages from your paper until it reconnects; answers resume automatically.</p>}
-          {!demoMode && modelStatus === "busy" && <p className="research-progress research-model-status" role="status">
-            The AI device is busy with another request. Your question may wait before it is answered.</p>}
+          {!demoMode && modelStatus === "busy" && !busy && <p className="research-progress research-model-status" role="status">
+            {ownRequestBusy ? "Your earlier question is still being answered. A new question starts as soon as it finishes."
+              : "The AI is finishing another request. Your question will start as soon as it is free."}</p>}
           <form className="research-form research-composer" aria-label="Ask your paper" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void submit(submitMode); }}>
             {error && !failedQuestion && <p className="form-error" role="alert">{error}</p>}
             {!failedQuestion && retryRemaining > 0 && <p className="form-error" role="status">Answer retry available in {formatRetryDuration(retryRemaining)}. You can still find passages.</p>}
