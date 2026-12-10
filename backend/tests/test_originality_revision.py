@@ -66,7 +66,7 @@ class Harness:
             def get(self, where, include, limit):
                 return {"documents": [f"Background. {COPIED} More."], "metadatas": [{"chunk_index": 0, "page_number": 5}]}
         self.store = SimpleNamespace(finish_step=AsyncMock(return_value=True), advance_version=AsyncMock(return_value=True),
-                                     fail=AsyncMock(), defer=AsyncMock())
+                                     fail=AsyncMock(), defer=AsyncMock(), progress=AsyncMock())
         self.state = SimpleNamespace(
             orchestra_runs=self.store, orchestra_transport=None, originality_reports=self.reports,
             studio_repository=SimpleNamespace(find=find, save=save),

@@ -35,3 +35,27 @@ The Research and Studio interfaces disclose that the connected device processes 
 On a running service, a refused connection during a Studio stage defers the current step. The existing job checkpoint retains prior work. A post-dispatch timeout requires an author retry. If the tunnel is down during API startup, Studio reports the connection problem and repeats the metadata probe every 30 seconds until the connection returns. These probes do not run inference.
 
 Before clearing the public access restriction, verify the homepage, authenticated feature routes, citations and claim verification with public test papers. Test an interrupted draft, check the model admission limit across both lanes, and verify that reopening saved work makes no inference requests.
+
+## macOS forwarding supervisor
+
+`ollama_tunnel.py` uses the logged-in user's existing SSH agent and pinned
+host key. Run it as a per-user LaunchAgent with `RunAtLoad` and `KeepAlive`.
+Its arguments are the existing trusted SSH destination and a lock file in
+a private directory. Remove the previous manual forward before the agent
+claims its port. The server command assumes the current authorized deploy
+account can run the metadata probe as the CiteWise service user.
+
+The server sends a heartbeat only after a bounded `GET /api/tags` through the
+forwarded address succeeds. A missing heartbeat terminates that SSH client.
+Reconnection uses a two-second delay, doubling up to sixty seconds. The lock
+and SSH bind check prevent conflicting launches. Logs contain connection
+events and durations. No model is dispatched by the monitor. This setup
+requires the Mac to be awake, the user logged in and the key available in
+the login SSH agent.
+
+Refinement retries for pre-dispatch connection failures default to two
+retries, with a 15-second interval. Pending model refinement jobs that do
+not progress for 180 seconds fail safely. These limits can be adjusted
+independently of generation timeouts with `STUDIO_REFINE_CONNECTION_RETRIES`,
+`STUDIO_REFINE_CONNECTION_RETRY_SECONDS` and
+`STUDIO_REFINE_QUEUE_TIMEOUT_SECONDS`.

@@ -52,5 +52,8 @@ class ComponentReadinessTests(unittest.TestCase):
             "document_retrieval": "available",
             "research_inference": "unavailable",
             "studio_inference": "ready",
+            "research_ollama_model": "not_configured",
+            "studio_ollama_model": "not_configured",
+            "refinement_ollama_model": "not_configured",
             "pdf_compilation": "configured",
         })

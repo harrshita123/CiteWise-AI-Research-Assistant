@@ -215,6 +215,8 @@ def public(job, details=False):
                   stage_actions=[row.get("action") for row in job["stages"]],
                   stage_attempts=[row.get("attempt") if row.get("attempt") is not None else row.get("originality_attempt")
                                   for row in job["stages"]])
+    if job.get("progress"):
+        result["progress"] = job["progress"]
     if details:
         result["artifacts"] = [
             {**row, "data": {key: value for key, value in row["data"].items() if key != "image_png"}}
@@ -263,7 +265,8 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
         raise HTTPException(422, "Saved research materials are invalid.") from None
     body = body.model_copy(update={"materials": materials})
     data = snapshot(record["project"], materials.model_dump())
-    papers = await owned_papers(app.paper_repository, user.id, data["references"])
+    local_grammar = body.task == "refine_text" and body.refine and body.refine.operation == "rewrite" and body.refine.mode == "grammar"
+    papers = {} if local_grammar else await owned_papers(app.paper_repository, user.id, data["references"])
     try:
         if body.task == "figure":
             if not body.figure:
@@ -271,7 +274,7 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
             figure_data(body.figure.model_dump())
         transport = getattr(app, "orchestra_transport", None)
         configured = studio_provider(app)
-        provider = configured if body.task != "figure" or (body.figure and body.figure.assisted) else None
+        provider = configured if not local_grammar and (body.task != "figure" or (body.figure and body.figure.assisted)) else None
         job = new_job(user.id, project, record, body, papers, provider if isinstance(provider, str) else None)
     except WritingProviderError as exc:
         raise HTTPException(422, exc.category) from None

@@ -427,11 +427,22 @@ async def component_readiness(request: Request, user: UserResponse = Depends(req
             event("component_readiness", outcome="unavailable", **exception_fields(exc))
             return None
 
-    database, retrieval, qa, studio = await asyncio.gather(
+    def installed_state(provider):
+        if isinstance(provider, (OllamaAnswerProvider, OllamaRESTTransport)):
+            return provider.health.state(provider.model)
+        return "not_configured"
+
+    qa_provider = getattr(app.state, "answer_provider", None)
+    studio_provider = getattr(app.state, "orchestra_transport", None)
+    refinement_provider = getattr(app.state, "refine_transport", None) or studio_provider
+    database, retrieval, qa, studio, qa_model, studio_model, refine_model = await asyncio.gather(
         readiness(request),
         probe(run_in_threadpool, _retrieval_available, app),
         probe(research_capabilities, request, user),
         probe(studio_capabilities, request, user),
+        probe(run_in_threadpool, installed_state, qa_provider),
+        probe(run_in_threadpool, installed_state, studio_provider),
+        probe(run_in_threadpool, installed_state, refinement_provider),
     )
     config = get_settings()
     socket = config.orchestra_latex_socket
@@ -443,5 +454,8 @@ async def component_readiness(request: Request, user: UserResponse = Depends(req
         "document_retrieval": "available" if retrieval is True else "unavailable",
         "research_inference": "disabled" if demo else (qa or {}).get("model_status", "unavailable"),
         "studio_inference": "disabled" if demo else (studio or {}).get("model_status", "unavailable"),
+        "research_ollama_model": qa_model or "unavailable",
+        "studio_ollama_model": studio_model or "unavailable",
+        "refinement_ollama_model": refine_model or "unavailable",
         "pdf_compilation": "configured" if pdf and not demo else "unavailable",
     }

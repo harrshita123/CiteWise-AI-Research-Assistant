@@ -27,7 +27,7 @@ export type OrchestraRun = { id: string; project_version: number; task: Orchestr
   stage_actions?: (string | null)[];
   stage_attempts?: (number | null)[];
   decision?: "accepted" | "rejected"; expected_dispatches: number; dispatches: number; reserved_tokens: number;
-  retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
+  progress?: string; retry_at?: string | null; artifacts?: OrchestraArtifact[]; created?: string; updated?: string };
 export type OrchestraCapabilities = { upstream: string; model_transport: boolean; model_status?: "ready" | "busy" | "unavailable"; pdf_export: boolean; model_provider?: string | null; model?: string | null };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1/studio/projects";

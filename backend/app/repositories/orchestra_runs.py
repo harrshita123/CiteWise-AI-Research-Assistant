@@ -64,7 +64,7 @@ class OrchestraRunRepository:
             query["requires_model"] = False
         order = [("updated", 1), ("created", 1)] if fair else [("created", 1)]
         return await self.collection.find_one_and_update(query, {"$set": {"status": "running", "lease": lease,
-            "lease_until": expired + LEASE, "updated": expired}}, sort=order, return_document=ReturnDocument.AFTER)
+            "lease_until": expired + LEASE, "updated": expired, "progress": "preparing"}}, sort=order, return_document=ReturnDocument.AFTER)
 
     async def reserve(self, job, token_reservation):
         query = self.fence(job)
@@ -111,8 +111,18 @@ class OrchestraRunRepository:
             fields["retry_at"] = retry_at or stamp + timedelta(seconds=60)
         await self.collection.update_one(self.fence(job), {"$set": fields, "$unset": {"lease": "", "lease_until": ""}})
 
-    async def defer(self, job, reason, ready, provider_retry=False):
-        if provider_retry and job.get("step_retries", 0) >= MAX_STEP_RETRIES:
+    async def progress(self, job, phase):
+        await self.collection.update_one(self.fence(job), {"$set": {"progress": phase, "updated": now()}})
+
+    async def expire_pending_refinements(self, timeout):
+        stamp = now()
+        await self.collection.update_many(
+            {"status": "pending", "request.task": "refine_text", "requires_model": True,
+             "updated": {"$lt": stamp - timedelta(seconds=timeout)}},
+            {"$set": {"status": "failed", "reason": "ollama_queue_timeout", "updated": stamp}})
+
+    async def defer(self, job, reason, ready, provider_retry=False, *, retry_limit=MAX_STEP_RETRIES):
+        if provider_retry and job.get("step_retries", 0) >= retry_limit:
             await self.fail(job, reason)
             return False
         operation = {"$set": {"status": "pending", "reason": reason, "ready_at": ready, "updated": now()},
@@ -133,7 +143,7 @@ class OrchestraRunRepository:
             "reason": {"$nin": ["budget_exhausted", "provider_request_exceeds_budget", "provider_accounting_unavailable", "research_context_changed"]},
             "$or": [{"retry_at": {"$exists": False}}, {"retry_at": {"$lte": now()}}]},
             {"$set": {"status": "pending", "updated": now()}, "$inc": {"retry_count": 1},
-             "$unset": {"retry_at": "", "reason": "", "step_retries": "", "ready_at": ""}})
+             "$unset": {"retry_at": "", "reason": "", "step_retries": "", "ready_at": "", "progress": ""}})
         return bool(result.matched_count)
 
     async def review(self, owner, project, run, decision, version, *, partial=False):

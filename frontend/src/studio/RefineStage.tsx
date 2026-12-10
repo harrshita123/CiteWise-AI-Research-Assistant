@@ -129,6 +129,14 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const reviewRuns = review.map(id => runs[id]).filter(Boolean);
   const results = reviewRuns.flatMap(run => resultOf(run).map(result => ({ run: run.id, result })));
   const anyActive = Object.values(runs).some(isActive);
+  const [clock, setClock] = useState(Date.now);
+  const [progressUnavailable, setProgressUnavailable] = useState(false);
+  useEffect(() => {
+    if (!anyActive) return;
+    setClock(Date.now());
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [anyActive]);
 
   // Deterministic analysis of the current section (no model): protected items and rule-based proofreading.
   useEffect(() => {
@@ -145,12 +153,22 @@ export default function RefineStage({ project, update, accountReady, syncProject
     const active = Object.values(runs).filter(isActive);
     if (!active.length) return;
     let stopped = false;
-    const timer = window.setTimeout(async () => {
+    let failures = 0;
+    let timer: number;
+    async function poll() {
       try {
-        const next = await Promise.all(active.map(run => orchestraRun(project.id, run.id)));
-        if (!stopped) setRuns(rows => ({ ...rows, ...Object.fromEntries(next.map(run => [run.id, run])) }));
-      } catch { if (!stopped) setError("Progress is temporarily unavailable. Your text is unchanged."); }
-    }, 1200);
+        const next = await Promise.all(active.map(run => orchestraRun(project.id, run.id, AbortSignal.timeout(8000))));
+        if (!stopped) {
+          setProgressUnavailable(false);
+          setRuns(rows => ({ ...rows, ...Object.fromEntries(next.map(run => [run.id, run])) }));
+        }
+      } catch {
+        if (stopped) return;
+        if (++failures >= 3) setProgressUnavailable(true);
+        timer = window.setTimeout(poll, Math.min(10000, 1200 * 2 ** Math.min(failures, 4)));
+      }
+    }
+    timer = window.setTimeout(poll, 1200);
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [runs, project.id]);
 
@@ -296,7 +314,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
     setQueue(null); setReview([ids[0]]); setCompared(ids); setView("refined");
   });
   const cancel = () => act("cancel", async () => {
-    for (const run of reviewRuns.filter(isActive)) {
+    for (const run of Object.values(runs).filter(run => isActive(run) && (review.includes(run.id) || compared.includes(run.id)))) {
       const next = await performRunAction(project.id, run.id, "cancel");
       setRuns(rows => ({ ...rows, [next.id]: next }));
     }
@@ -442,6 +460,16 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const failed = results.filter(({ result }) => result.status === "failed");
   const unchanged = results.filter(({ result }) => result.status === "proposed" && !changedOf(result));
   const activeReview = reviewRuns.filter(isActive);
+  const activeRun = activeReview[0];
+  const elapsed = activeRun?.created ? Math.max(0, Math.floor((clock - Date.parse(activeRun.created)) / 1000)) : null;
+  const phaseLabels: Record<string, string> = {
+    preparing: "Preparing selected text…", checking_availability: "Checking AI availability…", waiting_model: "Waiting for the model…",
+    generating: "Generating revised text…", checking_grammar: "Checking grammar…",
+    verifying: "Verifying scientific information…", preparing_proposal: "Preparing the proposal…",
+  };
+  const activeLabel = activeRun?.status === "pending"
+    ? activeRun.reason === "ollama_unreachable" ? "Waiting for the AI connection to recover…" : "Waiting for the model…"
+    : phaseLabels[activeRun?.progress ?? ""] ?? "Preparing selected text…";
   const refinedText = proposed.map(({ run, result }) => proposalText(result, accepted[`${run}:${result.section_id}`] ?? new Set())).join("\n\n");
   const originalText = (proposed.length ? proposed.map(({ result }) => result.original ?? "") : shown.map(row => row.body)).join("\n\n");
   const statsBefore = textStats(originalText);
@@ -515,12 +543,12 @@ export default function RefineStage({ project, update, accountReady, syncProject
             </div>}
           </div>
         </div>
-        <label className="rf-strength" title={strengthRow.hint}>
+        {mode !== "grammar" && <label className="rf-strength" title={strengthRow.hint}>
           <span>Strength</span>
           <input type="range" min={0} max={4} step={1} value={STRENGTHS.findIndex(row => row.id === strength)} aria-valuetext={strengthRow.label}
             onChange={event => setStrength(STRENGTHS[Number(event.target.value)].id)} />
           <strong>{strengthRow.label}</strong>
-        </label>
+        </label>}
         <button className="rf-primary" type="button" disabled={!accountReady || !!busy || anyActive || (mode === "custom" && !instructions.trim())}
           onClick={() => void requestRewrite()}>{busy === "rewrite" ? "Starting…" : scope === "manuscript" ? "Refine manuscript" : "Refine"}</button>
       </div>
@@ -618,13 +646,20 @@ export default function RefineStage({ project, update, accountReady, syncProject
           <button type="button" className="rf-link" onClick={() => { setManual(section.body); setView("refined"); }}>Edit manually instead</button>
         </div>}
         {(activeReview.length > 0 || (queue && queueRows.some(row => row.state === "waiting"))) && <div role="status" className="rf-progress">
-          <span className="studio-spinner" aria-hidden="true" /><span>Rewriting, then checking protected content, grammar, meaning and sources…</span>
+          {!progressUnavailable && <span className="studio-spinner" aria-hidden="true" />}
+          <span>{progressUnavailable ? "Connection lost while checking job status. Your original text is unchanged." : activeLabel}
+            {elapsed !== null && Number.isFinite(elapsed) ? ` (${elapsed}s elapsed)` : ""}</span>
           <button type="button" className="rf-link" onClick={() => void cancel()}>Cancel</button></div>}
         {reviewRuns.filter(run => run.status === "failed" || run.status === "cancelled").map(run => <div key={run.id} className="rf-failed" role="status">
           <strong>{run.status === "cancelled" ? "Cancelled." : "The writing model could not complete this request."}</strong>
-          <p>{run.status === "failed" ? `(${(run.reason ?? "unavailable").replaceAll("_", " ")}) ` : ""}Your text is unchanged.</p>
+          <p>{run.status === "failed" && ["ollama_unreachable", "ollama_capacity", "ollama_queue_timeout"].includes(run.reason ?? "")
+            ? "The AI writing service is temporarily unavailable. Your original manuscript is safely saved. Please try again when the connection is restored."
+            : "Your original text is unchanged."}</p>
           <div className="rf-actions"><button type="button" className="studio-button" disabled={!accountReady || !!busy}
-            onClick={() => void retrySection(run.section_id ?? section.id)}>Try again</button></div>
+            onClick={() => void act("retry", async () => {
+              const resumed = await performRunAction(project.id, run.id, "retry");
+              setRuns(rows => ({ ...rows, [resumed.id]: resumed }));
+            })}>Try again</button></div>
         </div>)}
 
         {failed.map(({ run, result }) => {
@@ -832,7 +867,16 @@ export default function RefineStage({ project, update, accountReady, syncProject
         </dl>
         {statsBefore.repeated.length > 0 && <><h4>Frequently repeated words</h4>
           <div className="rf-chips">{statsBefore.repeated.map(row => <span key={row.word} className="rf-term">{row.word} ×{row.count}</span>)}</div></>}
-        <p className="rf-muted">Counts and the Flesch formula only; not a quality, originality or AI-authorship score.</p>
+        <h4>Writing recommendations</h4>
+        <ul>
+          {statsBefore.longSentences > 0 && <li>Review long sentences for separate findings, qualifications, or steps that would read more clearly on their own.</li>}
+          {statsBefore.repeated.length > 0 && <li>Check frequently repeated words and sentence openings. Keep scientific terms consistent where precision matters.</li>}
+          {allSuggestions.length > 0 && <li>Open Grammar to review the flagged wording, punctuation, and spacing.</li>}
+          {(project.claims ?? []).some(claim => claim.sectionId === section.id && ["Unsupported", "Partially supported", "Not checked"].includes(claim.status)) &&
+            <li>Review flagged statements in Plagiarism &amp; Originality before treating them as established findings.</li>}
+          <li>Check that each transition explains how the next sentence follows and that vague terms refer to specific methods or findings.</li>
+        </ul>
+        <p className="rf-muted">These writing patterns do not establish who wrote the text.</p>
       </>}
     </aside>}
   </section>;

@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     studio_ollama_output_tokens: int = Field(default=1100, ge=256, le=1800)
     studio_ollama_timeout_seconds: int = Field(default=150, ge=10, le=200)
     studio_ollama_think: bool = False
+    studio_refine_connection_retries: int = Field(default=2, ge=0, le=5)
+    studio_refine_connection_retry_seconds: int = Field(default=15, ge=5, le=60)
+    studio_refine_queue_timeout_seconds: int = Field(default=180, ge=30, le=600)
     # Refine & Polish may use its own installed local model (an instruction model suits editing better than a
     # reasoning model). Empty: refinement uses studio_ollama_model. Manuscript writing and Research Q&A are unaffected.
     studio_refine_ollama_model: str = Field(default="", max_length=80)
