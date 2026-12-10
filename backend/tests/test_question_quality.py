@@ -32,7 +32,7 @@ class QuestionQualityTests(unittest.TestCase):
         self.assertIn("What is CEBench, and how does it work?", texts)
         self.assertIn("What is Constrained-CoT, and how does it work?", texts)
         self.assertIn("Which evaluation metrics does the paper use, and what do they measure?", texts)
-        self.assertIn("How does the paper weigh cost or speed against accuracy?", texts)
+        self.assertIn("How does the paper measure cost and accuracy?", texts)
 
     def test_an_equation_question_needs_a_sentence_that_says_what_it_defines(self):
         self.assertIn("How does Equation (2) define the correct conciseness score?", [q for _, q in questions(
@@ -57,3 +57,18 @@ class QuestionQualityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExplanationRetrievalTests(unittest.TestCase):
+    def test_named_subjects_and_numberless_study_labels(self):
+        import os
+        os.environ.setdefault("JWT_SECRET", "test-secret-test-secret-test-secret-00")
+        from app.routers.research import _numberless_label, explained_subject, subject_aliases
+        self.assertEqual(explained_subject("What is Constrained-CoT, and how does it work?"), "Constrained-CoT")
+        self.assertEqual(explained_subject("How does LoRA reduce memory?"), "LoRA")
+        self.assertIsNone(explained_subject("What limitations do the authors acknowledge?"))
+        self.assertEqual(subject_aliases("Constrained-CoT", ["we introduce Constrained-CoT (CCoT), which"]), {"Constrained-CoT", "CCoT"})
+        # Labels in comparisons carry no numbers: every number in a claim must come from a quoted passage.
+        self.assertEqual(_numberless_label("Sun et al. (2024)"), "Sun et al.")
+        self.assertEqual(_numberless_label("concise-thoughts-2407.19825v2.pdf"), "concise thoughts")
+        self.assertEqual(_numberless_label("Nayab et al."), "Nayab et al.")

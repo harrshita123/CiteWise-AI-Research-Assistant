@@ -157,7 +157,7 @@ class QuestionRecommendationService:
          "Which evaluation metrics does the paper use, and what do they measure?"),
         ("cost", r"\b(?:cost|latency|inference time|throughput|computational (?:cost|budget)|price|token(?:s)? generated)\b"
          r".{0,80}\b(?:accuracy|performance|quality|correctness|effectiveness)\b|\btrade-?offs?\b.{0,60}\b(?:cost|accuracy|latency)\b",
-         "How does the paper weigh cost or speed against accuracy?"),
+         "How does the paper measure cost and accuracy?"),
         ("limitations", r"\b(?:limitations? (?:of (?:this|the|our) (?:study|work|analysis) )?(?:is|was|were|are|include)|"
          r"(?:this|our) (?:study|work|analysis) has (?:several |some |a few )?limitations?|a (?:key |main |major )?limitation)\b",
          "What limitations do the authors acknowledge?"),

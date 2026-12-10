@@ -1581,6 +1581,25 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
                 except Exception as exc:
                     logging.getLogger(__name__).info("research_rerank_unavailable error_type=%s",
                                                      type(exc).__name__)
+        named = explained_subject(question) if expand else None
+        if named:
+            # "What is X / how does X work": the first ranking favours the abstract, which names X; the definition
+            # and the worked example usually sit in the method section. Two focused searches add up to three
+            # passages that mention X or its defined abbreviation. Deterministic; no model call.
+            aliases = subject_aliases(named, [item.text for item in candidates])
+            selected = {(item.chunk_index, item.content_hash) for item in initial}
+            added = []
+            focused = [f"{named} is defined as formalized method procedure", f"{named} example of how it is applied step by step"]
+            for focused_question, vector in zip(focused, ingestion.embeddings.embed(focused)):
+                for candidate in ingestion.vectors.search(user.id, payload.paper_id, vector, 4, question=focused_question,
+                                                          candidate_limit=50, exclude_references=not cites):
+                    key = (candidate.chunk_index, candidate.content_hash)
+                    if key not in selected and len(added) < 3 and any(alias in candidate.text for alias in aliases):
+                        selected.add(key)
+                        added.append(candidate)
+            logging.getLogger(__name__).info("research_explanation_expansion added_ids=%s",
+                [f"c{item.chunk_index}-{item.content_hash[:12]}" for item in added])
+            initial = initial + added
         subjects, dimensions = requested_coverage(question, [item.text for item in initial])
         def diagnose(stage: str, items: list[ChunkResponse]) -> list[tuple[str, str]]:
             report = coverage_report(question, [CoveragePassage(
@@ -1641,6 +1660,26 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
             if len(_retrieval_cache) > 128:
                 _retrieval_cache.popitem(last=False)
     return passages
+
+
+_EXPLAINED = re.compile(r"^\s*(?i:what\s+(?:is|are)|how\s+(?:does|do|is|are)|explain|describe|define)\s+(?i:the\s+|a\s+|an\s+)?"
+                        r"(?P<name>[A-Za-z][\w]*(?:-[\w]+)+|[A-Z][a-z0-9]*[A-Z][\w-]*|[A-Z]{2,}[\w-]*)")
+
+
+def explained_subject(question: str) -> str | None:
+    """The named method, model or tool a question asks to have explained ("What is Constrained-CoT, and how does it
+    work?" -> "Constrained-CoT"); None for questions without such a name."""
+    match = _EXPLAINED.match(question)
+    return match["name"] if match else None
+
+
+def subject_aliases(subject: str, texts: list[str]) -> set[str]:
+    """The subject and the abbreviation the paper defines for it ("Constrained-CoT (CCoT)" -> {"CCoT"})."""
+    aliases = {subject}
+    for text in texts:
+        for match in re.finditer(rf"{re.escape(subject)}\s*\(([A-Z][A-Za-z0-9-]{{1,12}})\)", text):
+            aliases.add(match[1])
+    return aliases
 
 
 @router.post("/search", response_model=SearchResponse)
@@ -2127,13 +2166,14 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             if pdf_sources and not prior_pdf:
                 missing = assessment.missing_information.strip()
                 # The validated quotes are exact source text, so stating them adds nothing the PDF does not say.
-                reported = " ".join(f"The PDF reports: \u201c{row['quote'].strip()}\u201d [{row['chunk_id']}]."
-                                    for row in assessment.quotes[:3])
+                # Shown as a short structured result (what the paper reports, what it does not), not as run-on quotes.
+                reported = "\n".join(f"\u2022 \u201c{row['quote'].strip()}\u201d [{row['chunk_id']}]"
+                                     for row in assessment.quotes[:3])
                 return await save_result(no_web_answer(
-                    (reported + " " if reported else "The PDF contains related evidence, shown in the sources. ")
-                    + "It may not fully answer this question."
-                    + (f" Not established: {missing.rstrip('.')}." if missing else "")
-                    + " External research is disabled for this question."))
+                    "The paper answers this question only in part.\n\n"
+                    + (f"What the paper reports:\n{reported}" if reported else "Related evidence is shown in the sources.")
+                    + (f"\n\nNot established in the paper: {missing.rstrip('.')}." if missing else "")
+                    + "\n\nExternal research is off for this question."))
             return await save_result(no_web_answer("External research is disabled for this question."))
         if (_asks_for_paper_specific_fact(payload.question)
                 and not _requests_external_evidence(payload.question)):
@@ -2684,6 +2724,16 @@ def _pooled_without_source(claim: ClaimReviewResponse, texts: dict[str, str]) ->
     return match.group(1).lower() not in cited.lower()
 
 
+def _numberless_label(label: str) -> str:
+    """A study label without numbers: "Sun et al. (2024)" -> "Sun et al."; "concise-thoughts-2407.19825v2.pdf" ->
+    "concise thoughts"."""
+    text = re.sub(r"\.pdf$", "", label.strip(), flags=re.I)
+    text = re.sub(r"\s*\((?:19|20)\d{2}[a-z]?\)$", "", text)
+    if re.search(r"\d", text):
+        text = " ".join(word for word in re.split(r"[\s_-]+", text) if word and not re.search(r"\d", word))
+    return text or "this study"
+
+
 @router.post("/compare", response_model=CompareResponse)
 async def compare_papers(payload: CompareRequest, request: Request, user: UserResponse = Depends(get_current_user)):
     if getattr(request.app.state, "demo_mode", False):
@@ -2722,6 +2772,9 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
         surname = names[index]
         label = (f"{surname} et al." if surname and len(authors) > 1 else surname or _short_study_title(name))
         label += f" ({identity['year']})" if identity.get("year") else ""
+        # The label the model and the verifier see carries no numbers: every number in a claim must come from a
+        # quoted passage, so a year or a file name ("2407.19825v2") in the label made correct claims fail.
+        study = _numberless_label(label)
         focus, parts = _study_compare_parts(question, names, index)
         chunks = await _compare_passages(request, user, paper, paper_ids[index], focus, parts)
         for chunk, focus in chunks:
@@ -2730,9 +2783,9 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                                   document_name=name, **chunk.model_dump())
             sources[source_id] = source
             compact[source_id] = source.model_copy(update={"text": _evidence_context(focus, chunk.text)})
-            labels[source_id] = label
+            labels[source_id] = study
         rows.append({"paper_id": paper_ids[index], "label": label, "document_name": name, "passages": len(chunks),
-                     "name": surname})
+                     "name": surname, "study": study})
     if not sources:
         return CompareResponse(question=question, status="insufficient_evidence", sources=[],
                                answer="No passages in the selected papers relate to this question.",
@@ -2752,7 +2805,7 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                    ResearchDispatchBudget(provider.research_dispatch_limit) if isinstance(provider, OpenRouterAnswerProvider) else None))]
     try:
         with stage("multi_paper_generation", announce=True):
-            generated = await run_in_threadpool(provider.generate, _compare_instruction(question, [row["label"] for row in rows]), evidence)
+            generated = await run_in_threadpool(provider.generate, _compare_instruction(question, [row["study"] for row in rows]), evidence)
             calls += 1
         drafted, absences = _without_absence_statements(generated.text or "")
         claims: list[ClaimReviewResponse] = []
@@ -2778,6 +2831,8 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
             variable.reset(token)
     texts = {key: item.text for key, item in compact.items()}
     names = [row.pop("name") for row in rows]
+    for row in rows:
+        row.pop("study", None)
     if len({name.casefold() for name in names if name}) < len([name for name in names if name]):
         names = [None] * len(names)  # two studies share a first-author surname: names cannot identify a study
     reviewed = []
