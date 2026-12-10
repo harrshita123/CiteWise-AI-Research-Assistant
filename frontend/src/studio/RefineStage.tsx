@@ -751,7 +751,8 @@ export default function RefineStage({ project, update, accountReady, syncProject
                 : retrySection(proposed[0].result.section_id, { mode: proposed[0].result.mode, strength: proposed[0].result.strength,
                   scope: proposed[0].result.scope as Scope, range: [proposed[0].result.start, proposed[0].result.end] }))}>Another version</button>
             <span className="rf-muted rf-totals">{totals.modified} changed · {totals.added} added · {totals.removed} removed words
-              {usage.calls ? ` · ${usage.calls} model call${usage.calls === 1 ? "" : "s"}` : " · reused, no new call"}</span>
+              {usage.calls ? ` · ${usage.calls} model call${usage.calls === 1 ? "" : "s"}`
+                : proposed.every(({ result }) => result.mode === "grammar") ? " · Quick Grammar Check, offline" : " · no new model calls"}</span>
           </div>
         </footer>}
       </article>
@@ -827,7 +828,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
       </>}
 
       {drawer === "compare" && <>
-        <p className="rf-muted">Choose two or three modes. Each makes one request when you press Compare; the same text and settings reuse earlier results.</p>
+        <p className="rf-muted">Choose two or three modes. AI-assisted modes can generate and verify a proposal. Grammar Only checks local rules.</p>
         <div className="rf-chips">{REFINE_MODES.map(row => <button key={row.id} type="button" className="rf-term-btn" aria-pressed={compareModes.has(row.id)}
           onClick={() => setCompareModes(rows => { const next = new Set(rows); if (next.has(row.id)) next.delete(row.id); else if (next.size < 3) next.add(row.id); return next; })}>
           {row.label}</button>)}</div>
