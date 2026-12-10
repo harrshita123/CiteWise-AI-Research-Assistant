@@ -3417,3 +3417,17 @@ class ComparisonPresentationTests(unittest.TestCase):
         from app.services.claim_verification import split_claims
         texts = [claim.text for claim in split_claims("Agents resolved 2.5 issues per hour vs. 1.7 for never-treated agents [c2-5].", "")]
         self.assertEqual(len(texts), 1)
+
+
+class UnestablishedClaimTests(unittest.TestCase):
+    def test_a_claim_question_without_support_is_answered_as_not_established(self):
+        from app.routers.research import _unestablished_claim
+        text = _unestablished_claim("Does this study prove that ChatGPT improves productivity by 80% across all industries?")
+        self.assertEqual(text, "Not established by this paper. None of the retrieved passages supports the claim that ChatGPT "
+                               "improves productivity by 80% across all industries, so CiteWise does not confirm it.")
+        self.assertIsNotNone(_unestablished_claim("Did the paper show remote work lowers costs"))
+
+    def test_other_questions_keep_the_usual_wording(self):
+        from app.routers.research import _unestablished_claim
+        for question in ("What did the study find about productivity?", "How large was the sample?", "Does it work?"):
+            self.assertIsNone(_unestablished_claim(question))

@@ -2183,7 +2183,10 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                     + (f"What the paper reports:\n{reported}" if reported else "Related evidence is shown in the sources.")
                     + (f"\n\nNot established in the paper: {missing.rstrip('.')}." if missing else "")
                     + "\n\nExternal research is off for this question."))
-            return await save_result(no_web_answer("External research is disabled for this question."))
+            unestablished = None if pdf_sources or prior_pdf else _unestablished_claim(payload.question)
+            return await save_result(no_web_answer(
+                f"{unestablished}\n\nExternal research is off for this question." if unestablished
+                else "External research is disabled for this question."))
         if (_asks_for_paper_specific_fact(payload.question)
                 and not _requests_external_evidence(payload.question)):
             answer = no_web_answer("The retrieved passages do not establish the requested statistic for this PDF.")
@@ -2197,8 +2200,10 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
                 "This question has too few model requests remaining to generate and verify an external answer."))
         external_search = getattr(request.app.state, "external_search", None)
         if external_search is None or not external_search.available():
+            unestablished = None if pdf_sources or prior_pdf else _unestablished_claim(payload.question)
             explanation = ("The PDF supports part of the answer, but external search is not configured. "
                            f"Missing: {assessment.missing_information}" if assessment.level == "partial"
+                           else f"{unestablished} External search is not configured." if unestablished
                            else "The retrieved PDF passages do not establish an answer. External search is not configured.")
             return await save_result(no_web_answer(explanation))
         search_text = _external_search_text(question_for_retrieval)
@@ -2606,6 +2611,22 @@ def _compare_cache_key(provider, user_id, papers: list[tuple[str, dict]], questi
              unicodedata.normalize("NFC", question)]
     return "cmp-" + sha256(json.dumps(parts, default=str).encode()).hexdigest()
 _POOLING = re.compile(r"\b(pooled|weighted average|combined (?:estimate|effect|sample)|meta-analy\w*|overall (?:effect|estimate))\b", re.I)
+
+
+_CLAIM_QUESTION = re.compile(
+    r"^\s*(?:does|did|do|can|could)\s+(?:this|the)\s+(?:study|paper|research|article|experiment|trial|work)\s+"
+    r"(?:prove|show|demonstrate|establish|confirm|find|conclude|report)\s+(?:that\s+)?(?P<claim>.{8,300}?)\s*\??\s*$", re.I)
+
+
+def _unestablished_claim(question: str) -> str | None:
+    """For "Does this study prove that X?" with no supporting passage: say plainly that X is not established. The
+    sentence restates only the user's own claim; it asserts nothing about the paper beyond the failed search."""
+    match = _CLAIM_QUESTION.match(question or "")
+    if not match:
+        return None
+    claim = match.group("claim").rstrip(" ?.")
+    return (f"Not established by this paper. None of the retrieved passages supports the claim that {claim}, "
+            "so CiteWise does not confirm it.")
 
 
 def _compare_instruction(question: str, labels: list[str]) -> str:
