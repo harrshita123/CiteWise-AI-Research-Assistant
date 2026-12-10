@@ -444,6 +444,7 @@ FAILURE_MESSAGES = {
     "protected_content_moved": "Protected items changed order or were moved away from their original sentence.",
     "protected_content_invented": "The suggestion contained a protected-content marker that was never in the text.",
     "new_number": "The suggestion introduced a number that is not in the original.",
+    "summary_not_shorter": "The AI returned nearly the whole passage instead of a summary.",
     "new_citation": "The suggestion added a citation, link or identifier that is not in the original.",
     "finding_removed": "A sentence that carries a finding or a protected item was removed.",
     "uncertainty_removed": "A qualifier (for example 'may' or 'associated with') was removed, which overstates the finding.",
@@ -492,6 +493,13 @@ def local_suggestions(text: str, frozen=()) -> list[dict]:
                          "category": category, "severity": severity, "explanation": explanation, "origin": "rule"})
 
     for start, end, replacement, category, explanation in grammar_rows(text):
+        original = text[start:end]
+        if inside(start, end) and replacement.startswith(original) and replacement[len(original):].isalpha() \
+                and any(row.start == start and row.end == end for row in spans):
+            # A protected acronym may take a plural ending ("LLM" -> "LLMs"); the acronym itself never changes.
+            rows.append({"start": start, "end": end, "original": original, "replacement": replacement, "category": category,
+                         "severity": "error", "explanation": explanation, "origin": "rule"})
+            continue
         add(start, end, replacement, category, "error", explanation)
     for match in re.finditer(r"\b(\w+)\s+\1\b", text, re.I):
         if match.group(1).casefold() not in {"that", "had"}:

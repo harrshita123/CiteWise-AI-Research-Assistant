@@ -266,9 +266,35 @@ def common_mistakes(text):
         yield match.start(), match.end(), match.group().strip(), "punctuation", "No space belongs inside parentheses."
 
 
+_PLURAL_CUE = r"different|various|several|many|multiple|numerous|two|three|four|five|both|these|those|other|all|some|few"
+# Acronyms that are units, fields or mass nouns are never pluralised ("several GB of", "different AI and").
+_NO_PLURAL = {"KB", "MB", "GB", "TB", "PB", "MHZ", "GHZ", "AI", "ML", "NLP", "IR", "CV", "IT", "DNA", "RNA", "HIV", "COVID", "GDP", "CO",
+              "PM", "UK", "US", "EU", "USA", "UN", "WHO", "NHS", "PCR"}
+# A plural cue, an acronym, and then the end of the noun phrase (so "different LLM providers" is left alone).
+_ACRONYM_PLURAL = re.compile(rf"\b({_PLURAL_CUE})\s+([A-Z]{{2,6}})(?=\s+(?:and|or|but|for|in|on|with|to|that|which|are|were|have|from|across|of|by|than)\b|\s*[,.;:)])", re.I)
+_COMPOUNDS = {"cost effectiveness": "cost-effectiveness", "cost efficiency": "cost-efficiency", "cost benefit analysis": "cost-benefit analysis",
+              "cost effective": "cost-effective"}
+
+
+def acronym_plurals(text):
+    for match in _ACRONYM_PLURAL.finditer(text):
+        acronym = match.group(2)
+        if acronym.isupper() and acronym not in _NO_PLURAL:
+            yield match.start(2), match.end(2), acronym + "s", "agreement", f"After “{match.group(1)}”, use the plural “{acronym}s”."
+
+
+def compounds(text):
+    for phrase, fixed in _COMPOUNDS.items():
+        for match in re.finditer(rf"\b{re.escape(phrase)}\b", text, re.I):
+            original = match.group()
+            replacement = original[0] + fixed[1:] if original[0].isupper() else fixed
+            yield match.start(), match.end(), replacement, "punctuation", f"“{fixed}” is written with a hyphen."
+
+
 def grammar_rows(text):
     """All rule findings with replacements, in text order. Overlapping rows keep the first."""
-    rows = sorted([*common_mistakes(text), *spelling(text), *agreement(text), *verb_forms(text)], key=lambda row: (row[0], -row[1]))
+    rows = sorted([*common_mistakes(text), *spelling(text), *agreement(text), *verb_forms(text), *acronym_plurals(text), *compounds(text)],
+                  key=lambda row: (row[0], -row[1]))
     kept, end = [], -1
     for row in rows:
         if row[0] >= end and text[row[0]:row[1]] != row[2]:

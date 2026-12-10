@@ -34,6 +34,16 @@ class GrammarRuleTests(unittest.TestCase):
             with self.subTest(wrong):
                 self.assertEqual(corrected(wrong), right)
 
+    def test_the_reported_production_sentence_and_protected_acronym_plurals(self):
+        self.assertEqual(corrected("This review examines published evidence on comparing different LLM and cost effectiveness for a specific task."),
+                         "This review examines published evidence on comparing different LLMs and cost-effectiveness for a specific task.")
+        self.assertEqual(corrected("This reasearch compares different LLM."), "This research compares different LLMs.")
+        self.assertEqual(corrected("The the results shows an improvement."), "The results show an improvement.")
+        for text in ["We compared different LLM providers.", "It used several GB of memory.", "Different AI and ML methods were used."]:
+            self.assertEqual(corrected(text), text)
+        # The acronym itself is unchanged: protection still counts it.
+        self.assertEqual(r.protected_changes("different LLM and", "different LLMs and"), [])
+
     def test_overlapping_corrections_finish_on_check_again(self):
         once = corrected("We measured it ,, again.")
         self.assertEqual(corrected(once), "We measured it, again.")
