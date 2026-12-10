@@ -270,7 +270,7 @@ class QuestionRecommendationService:
                 name = match["name"]
                 if name not in named and len(named) < 2:
                     named.add(name)
-                    yield f"What is {name}, and how does it work?", source, "method"
+                    yield f"What is {name}?", source, "method"
             for match in re.finditer(r"\b(?:Equation|Eq\.?)\s*\(?(\d+)\)?\s+(?:defines?|gives?|expresses?|measures?|computes?|"
                                      r"formali[sz]es?|quantifies?)\s+(?:the |a |an )?([a-z][\w -]{3,60}?)(?=[,.;]|\s+(?:as|by|for|in|of|when|where)\b)", text):
                 yield f"How does Equation ({match[1]}) define the {match[2].strip()}?", source, "equation"

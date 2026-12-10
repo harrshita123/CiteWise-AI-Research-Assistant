@@ -29,8 +29,8 @@ class QuestionQualityTests(unittest.TestCase):
             "The evaluation metrics combine accuracy with the conciseness of the generated answer.",
             "Reducing generation length lowers inference time while preserving accuracy on most tasks.")
         texts = [question for _, question in found]
-        self.assertIn("What is CEBench, and how does it work?", texts)
-        self.assertIn("What is Constrained-CoT, and how does it work?", texts)
+        self.assertIn("What is CEBench?", texts)
+        self.assertIn("What is Constrained-CoT?", texts)
         self.assertIn("Which evaluation metrics does the paper use, and what do they measure?", texts)
         self.assertIn("How does the paper measure cost and accuracy?", texts)
 
@@ -51,7 +51,7 @@ class QuestionQualityTests(unittest.TestCase):
         environmental = [q for _, q in questions(
             "We propose SedNet, a model that predicts microplastic deposition in river sediments.",
             "Two additional sampling sites were added in the second year of monitoring.")]
-        self.assertIn("What is SedNet, and how does it work?", environmental)
+        self.assertIn("What is SedNet?", environmental)
         self.assertFalse([q for q in environmental if "additional sampling sites" in q])
 
 
@@ -64,7 +64,7 @@ class ExplanationRetrievalTests(unittest.TestCase):
         import os
         os.environ.setdefault("JWT_SECRET", "test-secret-test-secret-test-secret-00")
         from app.routers.research import _numberless_label, explained_subject, subject_aliases
-        self.assertEqual(explained_subject("What is Constrained-CoT, and how does it work?"), "Constrained-CoT")
+        self.assertEqual(explained_subject("What is Constrained-CoT?"), "Constrained-CoT")
         self.assertEqual(explained_subject("How does LoRA reduce memory?"), "LoRA")
         self.assertIsNone(explained_subject("What limitations do the authors acknowledge?"))
         self.assertEqual(subject_aliases("Constrained-CoT", ["we introduce Constrained-CoT (CCoT), which"]), {"Constrained-CoT", "CCoT"})
