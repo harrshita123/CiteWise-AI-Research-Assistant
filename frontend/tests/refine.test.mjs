@@ -122,7 +122,49 @@ test("refused suggestions come with a next step that fits the reason", () => {
   assert.match(refine.failureAdvice("writing_error_introduced"), /not grammatical/);
   assert.match(refine.failureAdvice("claim_not_supported"), /source passage/);
   assert.ok(refine.failureAdvice("anything_else").length > 0);
-  assert.deepEqual(refine.PRIMARY_MODES, ["standard", "academic", "fluency", "grammar", "shorten"]);
+  assert.deepEqual(refine.PRIMARY_MODES, ["standard", "academic", "formal", "fluency", "simplify", "shorten", "natural"]);
+  assert.ok(!refine.PRIMARY_MODES.includes("grammar"));  // Grammar is its own tool, not a writing style
   assert.ok(refine.BETA_MODES.every(id => !refine.PRIMARY_MODES.includes(id)));
   assert.ok(refine.PRIMARY_MODES.every(id => refine.REFINE_MODES.some(row => row.id === id)));
+});
+
+test("the scope follows the selection: nothing selected is the section, a selection widens to whole sentences", () => {
+  const text = "First sentence here. Second one follows.\n\nA new paragraph starts. It ends here.";
+  assert.deepEqual(refine.autoScope(text, null), { start: 0, end: text.length, kind: "section", words: 13 });
+  const word = refine.autoScope(text, { start: 2, end: 6 });
+  assert.equal(text.slice(word.start, word.end), "First sentence here.");
+  assert.equal(word.kind, "sentence");
+  const across = refine.autoScope(text, { start: 10, end: 25 });
+  assert.equal(text.slice(across.start, across.end), "First sentence here. Second one follows.");
+  assert.equal(across.kind, "paragraph");
+  const passage = refine.autoScope(text, { start: 25, end: 50 });
+  assert.equal(passage.kind, "passage");
+  assert.equal(refine.autoScope(text, { start: 0, end: text.length }).kind, "section");
+  assert.equal(refine.autoScope(text, { start: 3, end: 3 }).kind, "section");
+  assert.equal(refine.scopeLabel("Improving", "Abstract", refine.autoScope(text, null)), "Improving Abstract — 13 words");
+  assert.equal(refine.scopeLabel("Checking", "Abstract", word), "Checking selected sentence — 3 words");
+});
+
+test("a proposal belongs to one request: another style, range, section or text is a different request", () => {
+  const text = "Models differ in cost. They also differ in accuracy.";
+  const all = refine.autoScope(text, null);
+  const base = refine.requestKey("s1", text, all, "paraphrase", "academic");
+  assert.equal(base, refine.requestKey("s1", text, all, "paraphrase", "academic"));
+  assert.notEqual(base, refine.requestKey("s1", text, all, "paraphrase", "standard"));
+  assert.notEqual(base, refine.requestKey("s2", text, all, "paraphrase", "academic"));
+  assert.notEqual(base, refine.requestKey("s1", text, refine.autoScope(text, { start: 0, end: 5 }), "paraphrase", "academic"));
+  assert.notEqual(base, refine.requestKey("s1", text.replace("cost", "price"), all, "paraphrase", "academic"));
+});
+
+test("results are described honestly: a spelling fix is minor, never a rewrite", () => {
+  const segment = (changed) => ({ id: "s1", start: 0, end: 5, before: "a", after: "b", changed, claim_ids: [] });
+  const make = (extra) => ({ status: "proposed", segments: [segment(true)], change: { level: "rewrite" }, ...extra });
+  assert.equal(refine.outcomeOf(make({})), "rewrite");
+  assert.equal(refine.outcomeOf(make({ change: { level: "minor" } })), "minor");
+  assert.equal(refine.outcomeOf(make({ partial: true })), "partial");
+  assert.equal(refine.outcomeOf(make({ segments: [segment(false)] })), "unchanged");
+  assert.equal(refine.outcomeOf(make({ status: "failed" })), "refused");
+  assert.match(refine.OUTCOME_TEXT.minor, /No substantial rewrite/);
+  assert.match(refine.OUTCOME_TEXT.refused, /original text is unchanged/);
+  assert.match(refine.plainReason("protected_content_moved"), /research value, name or citation/);
 });

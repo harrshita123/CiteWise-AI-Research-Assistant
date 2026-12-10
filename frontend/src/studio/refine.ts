@@ -30,6 +30,7 @@ export type Operation = "rewrite" | "proofread" | "synonyms" | "summarize";
 export type ProtectedItem = { text: string; kind: string; reason: string };
 export type Suggestion = { id?: string; start: number; end: number; original: string; replacement: string | null; category: string;
   severity: "error" | "suggestion"; explanation: string; origin: "rule" | "model"; sentence?: string };
+export type HeldBack = { segment: string; before: string; after: string; codes: string[] };
 export type RefineSegment = { id: string; start: number; end: number; before: string; after: string; changed: boolean; claim_ids: string[] };
 export type RefineFailure = { code: string; message: string; segment?: string | null; detail?: string;
   evidence?: { quote: string; locator?: string | null; source_id?: string | null } };
@@ -47,6 +48,8 @@ export type RefineResult = {
   suggestions?: Suggestion[]; dropped_suggestions?: number;
   target?: string; target_start?: number; target_end?: number; alternatives?: { text: string; note: string; preview?: string }[];
   summary?: string; points?: string[]; summary_style?: "paragraph" | "key_points";
+  change?: { level: "none" | "minor" | "rewrite"; words_edited: number; words_before: number }; attempt?: number;
+  partial?: boolean; held_back?: HeldBack[];
 };
 export type RefinementEntry = { id: string; runId: string; sectionId: string; scope: string; operation: string; mode?: string | null;
   strength?: string | null; source: string; wordsBefore: number; wordsAfter: number; claimsRechecked: number; created: string;
@@ -276,6 +279,23 @@ export function failureAdvice(code: string): string {
   return "Try again, or edit the text yourself.";
 }
 
+/** Why a suggestion was not offered, in plain words. Technical details stay behind "Show details". */
+export function plainReason(code: string): string {
+  if (code === "uncertainty_removed" || code === "certainty_increased") return "It made a cautious finding sound certain.";
+  if (code === "possible_reversed_conclusion") return "It could reverse the meaning (a negation was added or removed).";
+  if (code === "limitation_removed") return "It dropped a stated limitation.";
+  if (code.startsWith("protected")) return "It changed, dropped or moved a research value, name or citation.";
+  if (code === "new_number") return "It added a number that is not in your text.";
+  if (code === "new_citation") return "It added a citation that is not in your text.";
+  if (code === "meaning_changed") return "The meaning changed too much.";
+  if (code === "writing_error_introduced") return "The new wording was not grammatical.";
+  if (code === "claim_not_supported") return "The new wording is not supported by the cited source.";
+  if (code === "mode_not_followed") return "It did not do what this writing style asks for.";
+  if (code === "change_exceeds_strength") return "It changed more than the chosen strength allows.";
+  if (code === "segments_mismatch") return "The AI reply was incomplete.";
+  return "It did not pass a safety check.";
+}
+
 export type HistoryPair = { before: string | null; after: string | null };
 /** Before and after text for each applied refinement of one section, from the stored section snapshots.
  *  Snapshots are taken before each change, so an entry's "after" is the next snapshot (or the current text). */
@@ -318,6 +338,53 @@ export function readableDiff(parts: DiffPart[]): (DiffPart & { gap?: boolean })[
   return out;
 }
 
-export const PRIMARY_MODES: RefineMode[] = ["standard", "academic", "fluency", "grammar", "shorten"];
+export const PRIMARY_MODES: RefineMode[] = ["standard", "academic", "formal", "fluency", "simplify", "shorten", "natural"];
 /** Modes not yet validated with the configured writing model: available, labelled as beta. */
-export const BETA_MODES: RefineMode[] = ["formal", "simplify", "expand", "natural", "custom"];
+export const BETA_MODES: RefineMode[] = ["expand", "custom"];
+/** Styles offered for Paraphrase. Grammar has its own tool (offline rules, optional AI check), not a writing style. */
+export const MORE_MODES: RefineMode[] = ["expand", "custom"];
+
+export type AutoScope = { start: number; end: number; kind: "section" | "paragraph" | "sentence" | "passage"; words: number };
+/** What a request covers: the whole section without a selection, otherwise every sentence the selection touches. */
+export function autoScope(body: string, selection: { start: number; end: number } | null): AutoScope {
+  const count = (from: number, to: number) => (body.slice(from, to).match(/\S+/g) ?? []).length;
+  const whole = (): AutoScope => ({ start: 0, end: body.length, kind: "section", words: count(0, body.length) });
+  if (!selection || selection.end <= selection.start || !body.slice(selection.start, selection.end).trim()) return whole();
+  const [start, end] = scopeRange(body, "sentence", selection.start, selection.end);
+  const [first, last] = [body.slice(0, start).trim(), body.slice(end).trim()];
+  if (!first && !last) return whole();
+  const touched = sentences(body).filter(([from, to]) => from < end && to > start);
+  const paragraph = paragraphs(body).find(([from, to]) => from <= start && end <= to);
+  const kind = touched.length === 1 ? "sentence"
+    : paragraph && body.slice(paragraph[0], paragraph[1]).trim() === body.slice(start, end).trim() ? "paragraph" : "passage";
+  return { start, end, kind, words: count(start, end) };
+}
+export function scopeLabel(verb: string, sectionTitle: string, scope: AutoScope) {
+  const where = scope.kind === "section" ? sectionTitle || "this section" : `selected ${scope.kind}`;
+  return `${verb} ${where} — ${scope.words} word${scope.words === 1 ? "" : "s"}`;
+}
+/** A proposal belongs to one request: section, exact range and text, tool and style. Anything else is a different request. */
+export function requestKey(sectionId: string, body: string, scope: AutoScope, tool: string, mode: string) {
+  return [sectionId, scope.start, scope.end, body.slice(scope.start, scope.end).length, hashText(body.slice(scope.start, scope.end)), tool, mode].join("|");
+}
+export function hashText(text: string) {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index++) hash = ((hash << 5) + hash + text.charCodeAt(index)) | 0;
+  return (hash >>> 0).toString(36);
+}
+export type Outcome = "rewrite" | "minor" | "partial" | "unchanged" | "refused";
+/** The plain-language outcome of a rewrite proposal. A spelling fix is "minor", never presented as a rewrite. */
+export function outcomeOf(result: RefineResult): Outcome {
+  if (result.status === "failed") return "refused";
+  const changed = (result.segments ?? []).some(row => row.changed);
+  if (!changed) return "unchanged";
+  if (result.partial) return "partial";
+  return result.change?.level === "minor" ? "minor" : "rewrite";
+}
+export const OUTCOME_TEXT: Record<Outcome, string> = {
+  rewrite: "",
+  minor: "Minor corrections were found. No substantial rewrite was generated.",
+  partial: "Some sentences could not be improved safely and keep your wording. The others are ready for review.",
+  unchanged: "No meaningful improvement was generated for this writing style.",
+  refused: "We couldn't safely improve this passage. Your original text is unchanged.",
+};
