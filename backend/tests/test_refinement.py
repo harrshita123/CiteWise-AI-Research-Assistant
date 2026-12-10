@@ -312,6 +312,18 @@ class RefineRunTests(unittest.TestCase):
         self.assertEqual(artifact["data"]["start"], start)
         self.assertEqual(artifact["usage"]["dispatch_count"], 0)
 
+    def test_grammar_only_corrects_a_paragraph_with_long_passive_sentences_without_failing(self):
+        # Notes without a correction (sentence length, passive voice) once broke the whole run.
+        body = ("This study examine different LLMs. The cost of inference was measured and the latency was recorded and the "
+                "throughput was reported for every model that was evaluated in the experiments across four providers and three tasks.")
+        self.harness.saved["project"]["sections"][0]["body"] = body
+        self.before = deepcopy(self.harness.saved)
+        reply = AsyncMock()
+        artifact, = self.run_refine(reply, mode="grammar", scope="paragraph", start=0, end=len(body))
+        reply.assert_not_awaited()
+        self.assertEqual(artifact["data"]["status"], "proposed")
+        self.assertTrue(artifact["data"]["refined"].startswith("This study examines different LLMs. The cost of inference was measured"))
+
     def test_writing_errors_introduced_by_a_rewrite_reject_it_and_existing_errors_are_reported(self):
         reply = polish_reply(change=lambda text: text.replace("increased", "increased a").replace("Regular", "a Regular")
                              .replace("in older adults", "in a older adults"))

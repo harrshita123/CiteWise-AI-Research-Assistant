@@ -14,3 +14,4 @@ tokenizers>=0.20,<1
 cloudinary>=1.46,<2
 jsonschema>=4.26,<5
 httpx>=0.28,<1
+pyspellchecker==0.8.3  # offline Grammar Check spelling (MIT code; English word list from FrequencyWords, CC-BY-SA 4.0)

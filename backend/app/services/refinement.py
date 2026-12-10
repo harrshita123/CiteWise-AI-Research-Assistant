@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 
 from .claim_verification import _DEFINITIVE, _HEDGE
+from .grammar_rules import grammar_rows
 from .manuscript_engine import _DETAIL_ATTRIBUTION, _DETAIL_NEGATION
 
 OPERATIONS = ("rewrite", "proofread", "synonyms", "summarize")
@@ -439,6 +440,8 @@ def local_suggestions(text: str, frozen=()) -> list[dict]:
             rows.append({"start": start, "end": end, "original": text[start:end], "replacement": replacement,
                          "category": category, "severity": severity, "explanation": explanation, "origin": "rule"})
 
+    for start, end, replacement, category, explanation in grammar_rows(text):
+        add(start, end, replacement, category, "error", explanation)
     for match in re.finditer(r"\b(\w+)\s+\1\b", text, re.I):
         if match.group(1).casefold() not in {"that", "had"}:
             add(match.start(), match.end(), match.group(1), "repetition", "error", "The word is repeated.")
@@ -478,7 +481,16 @@ def local_suggestions(text: str, frozen=()) -> list[dict]:
                 add(split.start(), split.end(), None, "terminology", "suggestion",
                     f"Written both as '{split.group()}' and '{word}'. Use one form consistently.")
                 break
-    return sorted(rows, key=lambda row: row["start"])[:60]
+    # One correction per place: a later correction overlapping an earlier one is dropped (notes without a
+    # replacement, such as sentence length, may overlap anything).
+    kept, end = [], -1
+    for row in sorted(rows, key=lambda row: (row["start"], row["replacement"] is None)):
+        if row["replacement"] is None:
+            kept.append(row)
+        elif row["start"] >= end:
+            kept.append(row)
+            end = row["end"]
+    return kept[:80]
 
 
 def refinement_record(run_id, section_id, scope, request, before, after, source, checks, claims_rechecked, created):

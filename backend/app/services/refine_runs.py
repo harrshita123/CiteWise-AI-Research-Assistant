@@ -174,7 +174,9 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
         if progress:
             await progress("checking_grammar")
         frozen = refine.get("frozen") or []
-        suggestions = local_suggestions(original, frozen)
+        # Notes without an automatic correction (sentence length, passive voice) are shown in Grammar Check,
+        # never spliced into the text.
+        suggestions = [row for row in local_suggestions(original, frozen) if row["replacement"] is not None]
         rows = []
         for segment in segments:
             start, end = segment.start, segment.end
