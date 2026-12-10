@@ -3431,3 +3431,25 @@ class UnestablishedClaimTests(unittest.TestCase):
         from app.routers.research import _unestablished_claim
         for question in ("What did the study find about productivity?", "How large was the sample?", "Does it work?"):
             self.assertIsNone(_unestablished_claim(question))
+
+
+class StatementExcerptTests(unittest.TestCase):
+    def test_the_sentence_with_the_statements_numbers_is_shown(self):
+        from app.routers.research import _statement_excerpt
+        text = ("We measure productivity as earnings per minute. Figure 1 shows that the intervention increases this outcome "
+                "dramatically. In the treatment group, time taken drops by 10 minutes (37%) relative to the control group.")
+        self.assertEqual(_statement_excerpt(["Finds a 37% reduction in time (10 minutes)."], text),
+                         "In the treatment group, time taken drops by 10 minutes (37%) relative to the control group.")
+
+    def test_without_numbers_the_closest_wording_is_shown(self):
+        from app.routers.research import _statement_excerpt
+        text = "Figure 1 shows the outcome. We measure productivity as earnings per minute."
+        self.assertEqual(_statement_excerpt(["Measures productivity as earnings per minute."], text),
+                         "We measure productivity as earnings per minute.")
+        self.assertIsNone(_statement_excerpt([], text))
+
+    def test_and_between_two_subjects_of_one_verb_is_not_a_clause_boundary(self):
+        from app.services.claim_verification import _independent_clauses
+        self.assertEqual(len(_independent_clauses(
+            "It also notes that results on job satisfaction and self-efficacy are limited, as they reflect small tasks.")), 1)
+        self.assertEqual(len(_independent_clauses("The model reduced errors and the baseline increased costs.")), 2)

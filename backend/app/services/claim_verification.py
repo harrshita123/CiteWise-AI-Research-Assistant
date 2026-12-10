@@ -54,6 +54,11 @@ def _independent_clauses(text: str) -> list[str]:
         if (not left or re.search(r"\bnot only\b", left, re.I)
                 or not re.match(rf"(?:[A-Za-z][\w'-]*\s+){{1,6}}{_CLAUSE_VERB}\b", right, re.I)):
             continue
+        # "results on X and Y are limited": "and" joins two subjects of one verb, so the left side (after its last
+        # "that"/"which") has no verb of its own and is not an independent clause.
+        if match.group().strip(", ").lower() == "and" and not re.search(
+                rf"\b{_CLAUSE_VERB}\b", re.split(r"\b(?:that|which|whether)\b", left, flags=re.I)[-1], re.I):
+            continue
         pieces.append(left)
         start = match.end()
     pieces.append(text[start:].strip())

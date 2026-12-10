@@ -994,6 +994,25 @@ def _evidence_excerpt(question: str, text: str) -> str:
     return best[:600].strip()
 
 
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _statement_excerpt(statements: list[str], text: str) -> str | None:
+    """The sentences of a cited passage that show what its verified statements say: for each statement, the sentence
+    carrying most of its numbers, else the one sharing most of its words; in passage order, at most 900 characters.
+    None when no sentence relates to them."""
+    sentences = [sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", text) if sentence.strip()]
+    chosen = set()
+    for statement in statements:
+        numbers, terms = set(_NUMBER.findall(statement)), VectorRepository._terms(statement)
+        scores = [(len(numbers & set(_NUMBER.findall(sentence))), len(terms & VectorRepository._terms(sentence)))
+                  for sentence in sentences]
+        if scores and any(max(scores)):
+            chosen.add(scores.index(max(scores)))
+    shown = " … ".join(sentences[index] for index in sorted(chosen))
+    return shown[:900] if shown else None
+
+
 def _evidence_context(question: str, text: str) -> str:
     """Retain requested facts and nearby qualifications within a fixed chunk budget."""
     if len(text) <= 2400:
@@ -2594,7 +2613,7 @@ class CompareResponse(BaseModel):
 
 
 COMPARE_PASSAGES_PER_PAPER = 3
-COMPARE_CACHE_VERSION = 1
+COMPARE_CACHE_VERSION = 2  # 2: claim-based excerpts and clause splitting; earlier saves are recomputed
 
 
 def _compare_cache_key(provider, user_id, papers: list[tuple[str, dict]], question: str) -> str:
@@ -2932,7 +2951,14 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
           statements=len(claims), kept=len(kept), absence_statements_removed=absences,
           misattributed=sum(claim.reason_code == "misattributed_study" for claim in claims))
     status = _reviewed_status(claims, bool(missing))
-    used = [sources[item] for item in sources if item in cited]
+    used = []
+    for item in sources:
+        if item not in cited:
+            continue
+        statements = [claim.text for claim in claims if claim.status == "supported"
+                      and any(quote.source_id == item for quote in claim.supporting)]
+        shown = _statement_excerpt(statements, sources[item].text)
+        used.append(sources[item].model_copy(update={"highlight_text": shown}) if shown else sources[item])
     response = CompareResponse(question=question, status=status if answer else "insufficient_evidence",
                                answer=answer or "The selected papers' passages do not establish an answer to this question.",
                                papers=papers_out, sources=used, claims=claims, model_calls=calls,
