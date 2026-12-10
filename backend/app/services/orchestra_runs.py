@@ -882,11 +882,15 @@ async def execute_step(app, job):
         event("orchestra_stage", component="RESEARCH ORCHESTRATOR", operation_id=operation,
               project_id=job["project"], agent=role, outcome="failed", reason=exc.category,
               duration_ms=round((monotonic() - began) * 1000, 2))
-    except Exception:
+    except Exception as exc:
         await store.fail(job, "stage_unavailable")
+        # Where it failed, for developers: the exception type and the innermost CiteWise frame. Never text or prompts.
+        import traceback
+        frames = [frame for frame in traceback.extract_tb(exc.__traceback__) if "/app/" in frame.filename]
+        where = f"{frames[-1].filename.rsplit('/app/', 1)[-1]}:{frames[-1].lineno}" if frames else None
         event("orchestra_stage", component="RESEARCH ORCHESTRATOR", operation_id=operation,
               project_id=job["project"], agent=role, outcome="failed", reason="stage_unavailable",
-              duration_ms=round((monotonic() - began) * 1000, 2))
+              error_type=type(exc).__name__, error_location=where, duration_ms=round((monotonic() - began) * 1000, 2))
     finally:
         if owner_token is not None:
             ollama_owner.reset(owner_token)
@@ -1704,7 +1708,7 @@ async def _dispatch(store, job, agents, role, payload):
     provider = getattr(agents.transport, "budget_version", None)
     parts = [ORCHESTRA_VERSION, UPSTREAM, job["owner"], job["project"], job["source_versions"], model,
              provider if isinstance(provider, str) else None, role, payload]
-    if job["request"].get("task") == "refine_text":
+    if (job.get("request") or {}).get("task") == "refine_text":
         # Refine replies depend on their instructions: a changed prompt never reuses a reply to the old one.
         from .orchestra_agents import REFINE_POLICY, REFINE_PROMPTS
         parts.append(stable_hash([REFINE_POLICY, REFINE_PROMPTS.get(role, "")]))

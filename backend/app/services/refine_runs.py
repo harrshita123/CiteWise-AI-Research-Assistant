@@ -162,6 +162,10 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
         added = sorted({match for text in texts for match in re.findall(r"\d[\d.,]*", PLACEHOLDER.sub("", text))})
         if added:  # every number in the source text is a placeholder, so any digit left was written by the model
             failures.append({"code": "new_number", "detail": ", ".join(added[:6])})
+        # Repeating the passage is not summarizing it (seen live: every sentence returned as a "key point").
+        words_in, words_out = len(original.split()), sum(len(PLACEHOLDER.sub(" x ", text).split()) for text in texts)
+        if not words_out or (words_in >= 40 and words_out > .75 * words_in):
+            failures.append({"code": "summary_not_shorter", "detail": f"{words_out} of {words_in} words"})
         if failures:
             agents.cache_write = None
             return finish({**base, "status": "failed",
@@ -219,7 +223,10 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
             result = await call("proofread", {"segments": [{"id": row.id, "text": row.masked} for row in group]})
             for row in result["suggestions"]:
                 segment = by_id.get(row["segment_id"])
-                if (segment is None or PLACEHOLDER_ARTIFACT.search(row["original"] + row["replacement"])
+                explanation = row.get("explanation") or ""
+                # A reply that ignores the requested format (seen live: "Original: ... Severity: High") is not trusted.
+                if (len(explanation.split()) > 16 or re.search(r"\b(?:original|replacement|severity)\s*:", explanation, re.I)
+                        or segment is None or PLACEHOLDER_ARTIFACT.search(row["original"] + row["replacement"])
                         or row["original"] not in segment.text or row["original"] not in segment.masked
                         or row["original"] == row["replacement"]):
                     dropped += 1
@@ -358,9 +365,10 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
     for segment in segments:
         if segment.id in held():
             reasons = [row for row in failures if row.get("segment") == segment.id]
-            held_back.append({"segment": segment.id, "before": segment.text,
-                              "after": unmask(attempted.get(segment.id, ""), table) if not PLACEHOLDER_ARTIFACT.search(
-                                  unmask(attempted.get(segment.id, ""), table)) else "",
+            reply = attempted.get(segment.id, "")
+            # A refused reply is shown only when its markers restore exactly; a broken or unknown marker shows nothing.
+            readable = not PLACEHOLDER_ARTIFACT.search(PLACEHOLDER.sub("", reply)) and all(token in table for token in PLACEHOLDER.findall(reply))
+            held_back.append({"segment": segment.id, "before": segment.text, "after": unmask(reply, table) if readable else "",
                               "codes": sorted({row["code"] for row in reasons})})
             texts[segment.id] = segment.text
     kept_claims = {row["id"] for row in changed_claims_of({sid: text for sid, text in refined.items() if sid not in held()})}

@@ -429,6 +429,20 @@ class RefineRunTests(unittest.TestCase):
         self.assertIn("do not generalise", held["after"])
         self.assertFalse(next(row for row in data["segments"] if row["id"] == held["segment"])["changed"])
 
+    def test_a_broken_marker_in_one_sentence_holds_it_back_without_failing_the_run(self):
+        # Live with qwen3:4b-instruct: a reply with a truncated marker made the whole run fail (stage_unavailable).
+        def change(text):
+            if r.PLACEHOLDER.search(text):
+                return r.PLACEHOLDER.sub(lambda match: match.group()[:-1], text, count=1)
+            return text.replace("younger groups", "younger populations")
+        data = self.run_refine(polish_reply(change=change), mode="academic", strength="light")[0]["data"]
+        self.assertEqual(data["status"], "proposed")
+        self.assertTrue(data["partial"])
+        self.assertIn("younger populations", data["refined"])
+        self.assertIn("2,000 steps", data["refined"])
+        held = next(row for row in data["held_back"] if any(code.startswith("protected") for code in row["codes"]))
+        self.assertEqual(held["after"], "")
+
     def test_an_unsupported_rewrite_shows_its_source_evidence(self):
         data = self.run_refine(polish_reply(verify="unsupported"), mode="academic", strength="substantial")[0]["data"]
         failure = data["failures"][0]
@@ -518,9 +532,12 @@ class RefineRunTests(unittest.TestCase):
                 {"segment_id": "s2", "original": "the trial", "replacement": "the the trial", "category": "grammar",
                  "severity": "error", "explanation": "Introduces a repeated word."},
                 {"segment_id": "s2", "original": "generalise", "replacement": "generalize", "category": "spelling",
-                 "severity": "error", "explanation": "Spelling."}]}
+                 "severity": "error", "explanation": "Spelling."},
+                # Live: a wrong change whose explanation ignored the format.
+                {"segment_id": "s2", "original": "younger groups", "replacement": "younger group", "category": "grammar",
+                 "severity": "error", "explanation": "Original: 'younger groups'. Replacement: 'younger group'. Severity: High"}]}
         data = self.run_refine(AsyncMock(side_effect=reply), operation="proofread")[0]["data"]
-        self.assertEqual(data["dropped_suggestions"], 2)
+        self.assertEqual(data["dropped_suggestions"], 3)
         self.assertEqual([row["replacement"] for row in data["suggestions"] if row["origin"] == "model"], ["generalize"])
 
     def test_proofreading_is_planned_in_small_batches(self):
@@ -591,6 +608,21 @@ class RefineRunTests(unittest.TestCase):
         data = self.run_refine(AsyncMock(side_effect=numbered), operation="summarize", attempt=1)[0]["data"]
         self.assertEqual(data["status"], "proposed", data.get("failures"))  # list markers are layout, not values
         self.assertEqual(data["points"][1], "The small trial may not generalise.")
+
+
+    def test_a_summary_that_repeats_the_passage_is_refused(self):
+        # Live: every sentence came back as a "key point".
+        body = " ".join([FINDING, LIMIT, "Adherence was high in both groups and most participants completed the twelve-week programme.",
+                         "Future trials should follow participants for longer and include younger adults with chronic conditions."])
+        self.harness.saved["project"]["sections"][0]["body"] = body
+        self.before = deepcopy(self.harness.saved)
+
+        async def echo(store, job, agents, role, payload):
+            agents.usage = {"dispatch_count": 1}
+            return {"paragraph": "", "points": [row["text"] for row in payload["segments"]]}
+        data = self.run_refine(AsyncMock(side_effect=echo), operation="summarize")[0]["data"]
+        self.assertEqual(data["status"], "failed")
+        self.assertEqual(data["failures"][-1]["code"], "summary_not_shorter")
 
 
 class LocalModelSchemaTests(unittest.TestCase):
