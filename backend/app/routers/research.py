@@ -1584,21 +1584,24 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
         named = explained_subject(question) if expand else None
         if named:
             # "What is X / how does X work": the first ranking favours the abstract, which names X; the definition
-            # and the worked example usually sit in the method section. Two focused searches add up to three
-            # passages that mention X or its defined abbreviation. Deterministic; no model call.
+            # and the worked example usually sit in the method section. From a wider pool, add up to three passages
+            # that mention X (or the abbreviation the paper defines for it) and read like a definition or an example.
+            # Deterministic; no model call.
             aliases = subject_aliases(named, [item.text for item in candidates])
+            pool = list(ingestion.vectors.search(user.id, payload.paper_id, embedding, 10, question=question,
+                                                 candidate_limit=50, exclude_references=not cites))
+            focused = f"{named} method definition example"
+            pool += ingestion.vectors.search(user.id, payload.paper_id, ingestion.embeddings.embed([focused])[0], 10,
+                                             question=focused, candidate_limit=50, exclude_references=not cites)
             selected = {(item.chunk_index, item.content_hash) for item in initial}
             added = []
-            focused = [f"{named} is defined as formalized method procedure", f"{named} example of how it is applied step by step"]
-            for focused_question, vector in zip(focused, ingestion.embeddings.embed(focused)):
-                for candidate in ingestion.vectors.search(user.id, payload.paper_id, vector, 4, question=focused_question,
-                                                          candidate_limit=50, exclude_references=not cites):
-                    key = (candidate.chunk_index, candidate.content_hash)
-                    if key not in selected and len(added) < 3 and any(alias in candidate.text for alias in aliases):
-                        selected.add(key)
-                        added.append(candidate)
-            logging.getLogger(__name__).info("research_explanation_expansion added_ids=%s",
-                [f"c{item.chunk_index}-{item.content_hash[:12]}" for item in added])
+            for candidate in pool:
+                key = (candidate.chunk_index, candidate.content_hash)
+                if (key not in selected and len(added) < 3 and _DEFINITION_CUE.search(candidate.text)
+                        and any(alias in candidate.text for alias in aliases)):
+                    selected.add(key)
+                    added.append(candidate)
+            event("explanation_retrieval", outcome="ok", subject_found=True, added_count=len(added))
             initial = initial + added
         subjects, dimensions = requested_coverage(question, [item.text for item in initial])
         def diagnose(stage: str, items: list[ChunkResponse]) -> list[tuple[str, str]]:
@@ -1664,6 +1667,12 @@ async def _retrieve(payload: SearchRequest, request: Request, user: UserResponse
 
 _EXPLAINED = re.compile(r"^\s*(?i:what\s+(?:is|are)|how\s+(?:does|do|is|are)|explain|describe|define)\s+(?i:the\s+|a\s+|an\s+)?"
                         r"(?P<name>[A-Za-z][\w]*(?:-[\w]+)+|[A-Z][a-z0-9]*[A-Z][\w-]*|[A-Z]{2,}[\w-]*)")
+
+
+_DEFINITION_CUE = re.compile(
+    r"\b(?:is|are|was|were) (?:formalized|formalised|defined|computed|calculated|implemented|obtained|given|expressed) (?:as|by)\b|"
+    r"\bconsists? of\b|\bworks by\b|\b(?:is|are) designed to\b|\bformally\b|\bfor example\b|\be\.g\.|\bexample of\b|"
+    r"\bwe (?:design|define|formali[sz]e)\b", re.I)
 
 
 def explained_subject(question: str) -> str | None:
