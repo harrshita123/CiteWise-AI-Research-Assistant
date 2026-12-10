@@ -18,27 +18,28 @@ OPERATIONS = ("rewrite", "proofread", "synonyms", "summarize")
 SCOPES = ("manuscript", "section", "paragraph", "sentence")
 
 MODES = {
-    "standard": ("Standard", "Balanced rewriting: clearer, more direct sentences with the same meaning and level of "
-                             "formality."),
-    "academic": ("Academic", "Scholarly precision: replace vague or colloquial phrases (such as 'a lot of', 'big', 'get') "
-                             "with precise academic expressions and improve sentence construction, without inflating "
-                             "simple words or adding jargon."),
-    "fluency": ("Fluency", "Natural flow: smooth awkward constructions and transitions between clauses and sentences, "
-                           "keeping the author's wording where it already reads well."),
-    "formal": ("Formal", "Professional expression: full forms instead of contractions, no colloquial phrases, neutral "
-                         "and impersonal tone."),
+    "standard": ("Standard", "Improve wording and sentence structure so each sentence is clearer and more direct, with the "
+                             "same meaning and level of formality."),
+    "academic": ("Academic", "Raise the scholarly quality: precise academic vocabulary, well-constructed and varied sentences, "
+                             "and explicit logical links between sentences (for example 'however', 'consequently', 'in "
+                             "contrast'). Restructure sentences where that improves them; do not merely swap single words, "
+                             "inflate simple words or add jargon."),
+    "fluency": ("Fluency", "Improve readability and flow: smooth awkward constructions, vary sentence openings, and add or "
+                           "improve transitions between sentences."),
+    "formal": ("Formal", "Professional, impersonal register: full forms instead of contractions and no colloquial phrases, "
+                         "without making the language unnecessarily complex."),
     "simplify": ("Simplify", "Make difficult explanations easier to understand: split long sentences and replace dense "
                              "or abstract phrasing with plainer wording, without removing essential information, "
                              "qualifiers or technical terms that carry meaning. Return a sentence unchanged only if it is "
                              "already short and plain."),
-    "shorten": ("Shorten", "Remove redundancy and unnecessary words so the passage becomes shorter. Never remove a "
-                           "finding, value, name, link, qualifier, limitation or attribution."),
+    "shorten": ("Shorten", "Remove redundant words and phrases so the passage becomes shorter. Never remove a method, "
+                           "finding, value, name, citation, qualifier, limitation or attribution."),
     "expand": ("Expand", "Explain the existing concepts more clearly: spell out what terse phrases mean and how the "
                          "stated steps connect, so the passage becomes longer. Returning it unchanged does not meet this "
                          "mode. Do not add findings, values, sources, examples or claims that the text does not already state."),
     "grammar": ("Grammar only", "Correct grammar, spelling and punctuation only. Keep every other word unchanged."),
-    "natural": ("Natural writing", "Reduce repetitive, awkward or mechanical phrasing so the text reads as a careful "
-                                   "human author wrote it, keeping academic register."),
+    "natural": ("Natural writing", "Reduce awkward, repetitive or mechanical phrasing so the passage reads naturally, "
+                                   "keeping the academic register."),
     "custom": ("Custom", "Follow the author's instructions below, within the preservation rules."),
 }
 
@@ -690,6 +691,18 @@ def _profile(text: str):
     sentences = max(1, len(_sentences(text)))
     long_words = sum(1 for word in words if len(word) >= 9)
     return {"words": len(words), "per_sentence": len(words) / sentences, "long_share": long_words / max(1, len(words))}
+
+
+def change_level(before: str, after: str) -> dict:
+    """How much a proposal changed, by words: "none", "minor" (a few words, such as spelling fixes) or "rewrite".
+    A description of the change, not a judgement of quality; well-written text may rightly stay unchanged."""
+    from difflib import SequenceMatcher
+    old, new = _WORD.findall(before.casefold()), _WORD.findall(after.casefold())
+    edited = sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+                 if tag != "equal")
+    level = "none" if not edited and before.strip() == after.strip() else \
+        "minor" if edited <= max(2, round(.06 * len(old))) else "rewrite"
+    return {"level": level, "words_edited": edited, "words_before": len(old)}
 
 
 def mode_compliance(before: str, after: str, mode: str) -> dict:

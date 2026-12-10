@@ -135,8 +135,11 @@ class OllamaRESTTransport:
             instruction = instruction[:1600] + "\n" + instruction[-650:]
         data = json.loads(payload["contents"][0]["parts"][0]["text"])
         output = min(config["maxOutputTokens"], self.output_tokens)
+        # A requested alternative (Refine & Polish "Another version") samples with a seed; everything else is deterministic.
+        variant = data.pop("variant", 0) if isinstance(data, dict) else 0
+        sampling = {"temperature": 0.7, "seed": int(variant)} if isinstance(variant, int) and variant > 0 else {"temperature": 0}
         body = {"model": self.model, "stream": False, "think": self.think, "keep_alive": "5m",
-                "options": {"num_ctx": self.context_tokens, "num_predict": output, "temperature": 0},
+                "options": {"num_ctx": self.context_tokens, "num_predict": output, **sampling},
                 "format": structured_schema(config["responseJsonSchema"])}
         system = instruction + "\nReturn only the JSON object required by the schema."
         prepared = compact(data)

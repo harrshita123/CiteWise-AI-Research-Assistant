@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from ..telemetry import event
 from .manuscript_engine import GENERATED, claim_passages
 from .manuscript_plan import DETERMINISTIC, section_role
-from .refinement import (WRITING_LIMITATIONS, compare_writing, mode_compliance,
+from .refinement import (change_level, WRITING_LIMITATIONS, compare_writing, mode_compliance,
                          BATCH_CHARACTERS, PROOFREAD_CHARACTERS, MAX_SCOPE_CHARACTERS, MODES, PLACEHOLDER, PLACEHOLDER_ARTIFACT, STRENGTHS, batches, check_segment,
                          describe, failure_message, local_suggestions, needs_verification, new_numbers, prepare, protected_changes, semantic_failures,
                          text_hash, unmask)
@@ -250,11 +250,15 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
 
     # Rewrite in one of the writing modes.
     brief = _brief(refine)
-    refined, failures = {}, []
+    refined, attempted, failures = {}, {}, []
     all_tokens = table
     for group in batches(segments):
-        result = await call("polish", {"mode": MODES[refine["mode"]][0], "strength": STRENGTHS[refine["strength"]][0],
-                                       "brief": brief, "segments": [{"id": row.id, "text": row.masked} for row in group]})
+        payload = {"mode": MODES[refine["mode"]][0], "strength": STRENGTHS[refine["strength"]][0],
+                   "brief": brief, "segments": [{"id": row.id, "text": row.masked} for row in group]}
+        if refine.get("attempt"):
+            # Another version or a retry: a separate cached result and a varied sample, not the same reply again.
+            payload["variant"] = refine["attempt"]
+        result = await call("polish", payload)
         returned = [row["id"] for row in result["segments"]]
         if sorted(returned) != sorted(row.id for row in group):
             agents.cache_write = None
@@ -263,6 +267,7 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
         group_failures = []
         for row in result["segments"]:
             segment = next(item for item in group if item.id == row["id"])
+            attempted[row["id"]] = row["text"]
             rejected = check_segment(segment, row["text"], refine["mode"], refine["strength"], all_tokens)
             group_failures.extend(rejected)
             if not any(failure["code"].startswith("protected_content_") for failure in rejected):
@@ -274,7 +279,6 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
             await _save_cache(agents)
     if progress:
         await progress("checking_grammar")
-    pairs = [(segment, refined[segment.id]) for segment in segments if segment.id in refined]
     texts = {segment.id: unmask(refined.get(segment.id, segment.masked), table) for segment in segments}
     frozen = refine.get("frozen") or []
     introduced, remaining = [], []
@@ -289,31 +293,34 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
             if row["severity"] == "error":
                 failures.append({"code": "writing_error_introduced", "segment": segment.id,
                                  "detail": f"{row['excerpt']}: {row['explanation']}"})
-    joined_before = "".join(segment.text + segment.gap for segment in segments)
-    joined_after = "".join(texts[segment.id] + segment.gap for segment in segments)
-    compliance = mode_compliance(joined_before, joined_after, refine["mode"])
-    if compliance["status"] == "failed":
-        failures.append({"code": "mode_not_followed", "segment": None, "detail": compliance["detail"]})
-    writing = {"status": "failed" if any(row["severity"] == "error" for row in introduced) else
-               "issues_remain" if remaining or introduced else "passed",
-               "introduced": introduced[:20], "remaining": remaining[:20], "mode": compliance, "limitations": WRITING_LIMITATIONS}
+
+    # A failure tied to one sentence holds back only that sentence; a failure of the whole reply (wrong segments,
+    # mode not followed) refuses the proposal. Held-back sentences keep the author's wording.
+    whole = lambda: any(not row.get("segment") for row in failures)
+    held = lambda: {row["segment"] for row in failures if row.get("segment")}
     semantic = {"status": "not_run"}
-    if not failures:
+    if not whole():
         if progress:
             await progress("verifying")
         embed = _embedder(getattr(app.state, "ingestion_service", None))
+        pairs = [(segment, refined[segment.id]) for segment in segments if segment.id in refined and segment.id not in held()]
         semantic_rows, semantic = await run_in_threadpool(semantic_failures, pairs, refine["mode"], refine["strength"], embed)
         failures += semantic_rows
 
-    changed_claims = []
+    def changed_claims_of(usable):
+        rows = []
+        for segment in segments:
+            if segment.id in usable and usable[segment.id] != segment.masked:
+                for claim_id in segment.claim_ids:
+                    claim = next(row for row in claims if row["id"] == claim_id)
+                    rows.append({"id": claim_id, "before": claim["text"], "after": texts[segment.id],
+                                 "status": "Not checked", "previous_status": claim.get("status")})
+        return rows
+
+    usable = {sid: text for sid, text in refined.items() if sid not in held()}
+    changed_claims = changed_claims_of(usable)
     verification = {"status": "not_needed"}
-    for segment in segments:
-        if segment.id in refined and refined[segment.id] != segment.masked:
-            for claim_id in segment.claim_ids:
-                claim = next(row for row in claims if row["id"] == claim_id)
-                changed_claims.append({"id": claim_id, "before": claim["text"], "after": texts[segment.id],
-                                       "status": "Not checked", "previous_status": claim.get("status")})
-    if not failures and needs_verification(refine["mode"], refine["strength"], segments, refined):
+    if not whole() and needs_verification(refine["mode"], refine["strength"], segments, usable):
         checkable = [row for row in changed_claims
                      if claim_passages(next(claim for claim in claims if claim["id"] == row["id"]))][:VERIFY_LIMIT]
         if checkable:
@@ -347,6 +354,30 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
     elif changed_claims:
         verification = {"status": "deferred"}  # light edits: statements are re-checked by final verification
 
+    held_back, proposed_texts = [], dict(texts)
+    for segment in segments:
+        if segment.id in held():
+            reasons = [row for row in failures if row.get("segment") == segment.id]
+            held_back.append({"segment": segment.id, "before": segment.text,
+                              "after": unmask(attempted.get(segment.id, ""), table) if not PLACEHOLDER_ARTIFACT.search(
+                                  unmask(attempted.get(segment.id, ""), table)) else "",
+                              "codes": sorted({row["code"] for row in reasons})})
+            texts[segment.id] = segment.text
+    kept_claims = {row["id"] for row in changed_claims_of({sid: text for sid, text in refined.items() if sid not in held()})}
+    changed_claims = [row for row in changed_claims if row["id"] in kept_claims]
+    joined_before = "".join(segment.text + segment.gap for segment in segments)
+    joined_after = "".join(texts[segment.id] + segment.gap for segment in segments)
+    compliance = mode_compliance(joined_before, joined_after, refine["mode"])
+    if compliance["status"] == "failed":
+        failures.append({"code": "mode_not_followed", "segment": None, "detail": compliance["detail"]})
+    writing = {"status": "failed" if any(row["severity"] == "error" and row["segment"] not in held() for row in introduced) else
+               "issues_remain" if remaining or introduced else "passed",
+               "introduced": [row for row in introduced if row["segment"] not in held()][:20], "remaining": remaining[:20],
+               "mode": compliance, "limitations": WRITING_LIMITATIONS}
+    partial = bool(failures) and not whole() and any(texts[segment.id] != segment.text for segment in segments)
+    if failures and not partial:
+        texts = proposed_texts  # a refused proposal shows what was refused, next to the original
+
     if progress:
         await progress("preparing_proposal")
     refined_text = "".join(texts[segment.id] + segment.gap for segment in segments)
@@ -357,8 +388,9 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
         # Protected-content details name the item itself, never an internal placeholder.
         if row.get("detail") and PLACEHOLDER.fullmatch(row["detail"]):
             row["detail"] = table.get(row["detail"], "")
-    return finish({**base, "status": "failed" if failures else "proposed", "refined": refined_text,
-                   "words_after": len(refined_text.split()),
+    return finish({**base, "status": "proposed" if not failures or partial else "failed", "refined": refined_text,
+                   "words_after": len(refined_text.split()), "change": change_level(original, refined_text),
+                   "attempt": refine.get("attempt", 0), "partial": partial, "held_back": held_back,
                    "segments": [{"id": segment.id, "start": segment.start, "end": segment.end, "before": segment.text,
                                  "after": texts[segment.id], "changed": texts[segment.id] != segment.text,
                                  "claim_ids": segment.claim_ids} for segment in segments],

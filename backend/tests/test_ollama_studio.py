@@ -122,6 +122,19 @@ class OllamaStudioTests(unittest.TestCase):
         self.assertEqual(packed["instructions"], data["instructions"])
         self.assertLessEqual(tokens + output, 4096)
 
+    def test_a_requested_alternative_samples_with_a_seed_and_is_not_sent_as_text(self):
+        adapter = OllamaRESTTransport(context_tokens=4096)
+        def build(data):
+            return adapter.prepare({"systemInstruction": {"parts": [{"text": "Edit."}]},
+                                    "contents": [{"parts": [{"text": json.dumps(data)}]}],
+                                    "generationConfig": {"maxOutputTokens": 500, "responseJsonSchema": {"type": "object"}}})[0]
+        first = build({"segments": [{"id": "s1", "text": "Text."}]})
+        other = build({"segments": [{"id": "s1", "text": "Text."}], "variant": 2})
+        self.assertEqual(first["options"]["temperature"], 0)
+        self.assertNotIn("seed", first["options"])
+        self.assertEqual((other["options"]["temperature"], other["options"]["seed"]), (0.7, 2))
+        self.assertNotIn("variant", other["messages"][-1]["content"])
+
     def test_section_focus_and_bibliography_exclusion_preserve_provenance(self):
         rows = [
             {"paper_id": "one", "alias": "p1", "title": "Bridge fatigue", "section": "Background", "text": "Bridge fatigue affects the lifespan of structures."},

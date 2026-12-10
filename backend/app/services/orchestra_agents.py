@@ -289,9 +289,10 @@ REFINE_POLICY = (
 )
 REFINE_PROMPTS = {
     "polish": "Return every segment id once with its refined text; keep each sentence's content in its own segment. "
-              "Rewrite whole sentences for the mode, reading the segments as one passage; never swap single words. Every "
-              "sentence must be complete and grammatical. Correct existing errors. Return a sentence unchanged if it "
-              "already fits the mode. The strength is a limit, not a target.",
+              "Read the segments as one passage and revise each sentence to meet the mode objective, rewriting whole "
+              "sentences rather than swapping single words. Keep a sentence unchanged only if it already fully meets the "
+              "objective. Every sentence must be complete and grammatical; also correct existing errors. Stay within "
+              "the strength.",
     "proofread": "Find real grammar, spelling, punctuation, agreement and tense errors in the segments. For each: "
                  "original is the shortest exact wrong phrase copied from one segment (no protected marker), replacement its "
                  "correction, explanation under ten words, severity error. At most six. Return an empty list when the "

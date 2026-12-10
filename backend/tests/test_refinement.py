@@ -337,6 +337,23 @@ class RefineRunTests(unittest.TestCase):
         self.assertEqual(artifact["data"]["start"], start)
         self.assertEqual(artifact["usage"]["dispatch_count"], 0)
 
+    def test_another_version_is_a_new_request_and_a_spelling_fix_is_reported_as_minor(self):
+        # Production: Academic mode returned the text with only "comapring" -> "comparing", and Another version returned
+        # the same cached proposal ("reused, no new call") because the attempt never reached the model request.
+        first, again = polish_reply(change=lambda text: text), polish_reply(change=lambda text: text)
+        self.run_refine(first, mode="academic")
+        self.run_refine(again, mode="academic", attempt=1)
+        payloads = [call.args[4] for call in first.await_args_list + again.await_args_list if call.args[3] == "polish"]
+        self.assertNotIn("variant", payloads[0])
+        self.assertEqual(payloads[-1]["variant"], 1)
+        words = ("Large language models differ widely in cost and accuracy across tasks. " * 12).strip()
+        self.assertEqual(r.change_level(words, words)["level"], "none")
+        self.assertEqual(r.change_level("A study comapring models. " + words, "A study comparing models. " + words)["level"], "minor")
+        self.assertEqual(r.change_level("Models differ in cost.", "The cost of these models varies considerably.")["level"], "rewrite")
+        artifact, = self.run_refine(polish_reply(), mode="academic")
+        self.assertEqual(artifact["data"]["change"]["level"], "minor")
+        self.assertEqual(artifact["data"]["attempt"], 0)
+
     def test_grammar_only_corrects_a_paragraph_with_long_passive_sentences_without_failing(self):
         # Notes without a correction (sentence length, passive voice) once broke the whole run.
         body = ("This study examine different LLMs. The cost of inference was measured and the latency was recorded and the "
@@ -381,6 +398,19 @@ class RefineRunTests(unittest.TestCase):
         self.assertIn("do not generalise", segment["after"])
         data = self.run_refine(polish_reply(change=lambda text: r.PLACEHOLDER.sub("two thousand steps", text, count=1)), mode="academic")[0]["data"]
         self.assertEqual(next(row for row in data["failures"] if row["code"] == "protected_content_changed")["detail"], "2,000 steps")
+
+    def test_a_sentence_that_fails_is_held_back_and_the_safe_ones_are_offered(self):
+        def change(text):
+            return text.replace("may not", "do not").replace("Regular walking", "Routine walking")
+        data = self.run_refine(polish_reply(change=change), mode="academic", strength="light")[0]["data"]
+        self.assertEqual(data["status"], "proposed")
+        self.assertTrue(data["partial"])
+        self.assertIn("Routine walking", data["refined"])
+        self.assertIn("may not generalise", data["refined"])  # the held-back sentence keeps the author's wording
+        held, = data["held_back"]
+        self.assertIn("uncertainty_removed", held["codes"])
+        self.assertIn("do not generalise", held["after"])
+        self.assertFalse(next(row for row in data["segments"] if row["id"] == held["segment"])["changed"])
 
     def test_an_unsupported_rewrite_shows_its_source_evidence(self):
         data = self.run_refine(polish_reply(verify="unsupported"), mode="academic", strength="substantial")[0]["data"]
