@@ -10,7 +10,7 @@ export const REFINE_MODES = [
   { id: "simplify", label: "Simplify", hint: "Plainer words, shorter sentences" },
   { id: "shorten", label: "Shorten", hint: "Remove redundancy" },
   { id: "expand", label: "Expand", hint: "Explain what is already said" },
-  { id: "grammar", label: "Grammar only", hint: "Correct errors, nothing else" },
+  { id: "grammar", label: "Grammar only", hint: "Quick Grammar Check. Correct common errors with offline rules." },
   { id: "natural", label: "Natural writing", hint: "Varied, readable rhythm" },
   { id: "custom", label: "Custom", hint: "Your own instruction" },
 ] as const;

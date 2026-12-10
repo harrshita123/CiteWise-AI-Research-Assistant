@@ -864,7 +864,7 @@ async def execute_step(app, job):
             # A worker restart repeats the same hosted operation id (the ledger refuses a second charge); a deferred
             # or author-approved retry increments retry_count and so is a new, separately admitted operation.
             await store.defer(job, exc.category, provider_retry_at(agents, job), provider_retry=True)
-        elif (job["request"]["task"] == "refine_text" and exc.category in {"ollama_unreachable", "ollama_capacity"}
+        elif (job["request"]["task"] == "refine_text" and exc.category in {"ollama_unreachable", "ollama_capacity", "ollama_preflight_required"}
               and agents.usage.get("dispatch_count", 0) == 0):
             settings = get_settings()
             await store.defer(job, exc.category, now() + timedelta(seconds=settings.studio_refine_connection_retry_seconds),
@@ -2277,7 +2277,8 @@ async def run_worker(app):
                 await app.state.orchestra_runs.expire_pending_refinements(get_settings().studio_refine_queue_timeout_seconds)
                 next_expiration = monotonic() + 15
             job = await app.state.orchestra_runs.claim(uuid4().hex, studio_model_available(app.state),
-                fair=bool(admission and admission.owner_requests))
+                fair=bool(admission and admission.owner_requests),
+                refinement_available=bool(getattr(getattr(app.state, "refine_transport", None), "ready", False)))
             if job:
                 await execute_step(app, job)
                 await asyncio.sleep(0)

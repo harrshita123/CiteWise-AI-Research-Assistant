@@ -57,3 +57,15 @@ class ComponentReadinessTests(unittest.TestCase):
             "refinement_ollama_model": "not_configured",
             "pdf_compilation": "configured",
         })
+
+
+class RefinePreflightTests(unittest.IsolatedAsyncioTestCase):
+    async def test_preflight_failure_leaves_explicit_route_selected_for_recovery(self):
+        transport = SimpleNamespace(model="qwen", preflight=unittest.mock.Mock(
+            side_effect=main.OllamaStudioError("ollama_unreachable")))
+        app = SimpleNamespace(state=SimpleNamespace(refine_transport=transport))
+        self.assertFalse(await main._connect_refine_model(app, transport))
+        self.assertIs(app.state.refine_transport, transport)
+        transport.preflight.side_effect = None
+        self.assertTrue(await main._connect_refine_model(app, transport))
+        self.assertIs(app.state.refine_transport, transport)

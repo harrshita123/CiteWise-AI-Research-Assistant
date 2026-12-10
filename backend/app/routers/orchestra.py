@@ -232,11 +232,14 @@ async def capabilities(request: Request, user: UserResponse = Depends(get_curren
     drafting = hosted[1].get("manuscript_generation") if hosted else None
     model_status = await run_in_threadpool(transport.model_status) if callable(getattr(transport, "model_status", None)) \
         and not drafting else "ready" if studio_model_available(app) else "unavailable"
+    refine_transport = getattr(app, "refine_transport", None)
+    refine_status = await run_in_threadpool(refine_transport.model_status) if refine_transport else model_status
     return {"upstream": UPSTREAM, "model_transport": studio_model_available(app), "model_status": model_status,
             "model_provider": "DeepSeek" if drafting else getattr(transport, "name", None),
             "model": drafting.model if drafting else getattr(transport, "model", None),
             "hosted_roles": sorted(hosted[1]) if hosted else [],
-            "refine_model": getattr(getattr(app, "refine_transport", None) or transport, "model", None),
+            "refine_model": getattr(refine_transport or transport, "model", None),
+            "refine_model_status": refine_status,
             "pdf_export": compiler_available(get_settings().orchestra_latex_image, get_settings().orchestra_latex_socket)}
 
 
@@ -285,7 +288,10 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
     if job["requires_model"] and hosted and transport is None and (missing := required_hosted_routes(job) - set(hosted[1])):
         # Hosted-only Studio: a task whose model stages have no configured route is refused before any dispatch.
         raise HTTPException(503, "This task is not enabled for the hosted AI provider (" + ", ".join(sorted(missing)) + ").")
-    if job["requires_model"] and not studio_model_available(app):
+    refinement = getattr(app, "refine_transport", None) if body.task == "refine_text" else None
+    if job["requires_model"] and refinement and not refinement.ready:
+        raise HTTPException(503, "The configured refinement model is temporarily unavailable. Your original manuscript is safely saved.")
+    if job["requires_model"] and not studio_model_available(app) and refinement is None:
         if (problem := getattr(app, "studio_model_problem", None)) and problem.startswith("ollama_"):
             raise HTTPException(503, f"Local AI is unavailable ({problem}).")
         raise HTTPException(503, "PaperOrchestra model access is disabled.")

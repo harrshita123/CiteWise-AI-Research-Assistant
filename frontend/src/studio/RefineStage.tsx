@@ -652,7 +652,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
           <button type="button" className="rf-link" onClick={() => void cancel()}>Cancel</button></div>}
         {reviewRuns.filter(run => run.status === "failed" || run.status === "cancelled").map(run => <div key={run.id} className="rf-failed" role="status">
           <strong>{run.status === "cancelled" ? "Cancelled." : "The writing model could not complete this request."}</strong>
-          <p>{run.status === "failed" && ["ollama_unreachable", "ollama_capacity", "ollama_queue_timeout"].includes(run.reason ?? "")
+          <p>{run.status === "failed" && ["ollama_unreachable", "ollama_capacity", "ollama_queue_timeout", "ollama_preflight_required"].includes(run.reason ?? "")
             ? "The AI writing service is temporarily unavailable. Your original manuscript is safely saved. Please try again when the connection is restored."
             : "Your original text is unchanged."}</p>
           <div className="rf-actions"><button type="button" className="studio-button" disabled={!accountReady || !!busy}
@@ -804,7 +804,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
           <button type="button" className="studio-button secondary" disabled={!accountReady || !!busy || isActive(runs[proofRun])}
             onClick={() => void act("proofread", async () => { const value = await start("proofread", { scope: "section" });
               setRuns(rows => ({ ...rows, [value.id]: value })); setProofRun(value.id); })}>
-            {isActive(runs[proofRun]) ? "Checking…" : "Deeper check (uses AI)"}</button>
+            {isActive(runs[proofRun]) ? "Checking…" : "Deep Grammar Check (uses AI)"}</button>
         </div>
       </>}
 

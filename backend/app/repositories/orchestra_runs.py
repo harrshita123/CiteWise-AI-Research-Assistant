@@ -54,14 +54,17 @@ class OrchestraRunRepository:
     def fence(job):
         return {"_id": job["_id"], "status": "running", "lease": job["lease"], "cursor": job["cursor"]}
 
-    async def claim(self, lease, model_available, *, fair=False):
+    async def claim(self, lease, model_available, *, fair=False, refinement_available=False):
         expired = now()
         await self.collection.update_many({"status": "running", "lease_until": {"$lt": expired}},
             {"$set": {"status": "failed", "reason": "worker_interrupted", "updated": expired},
              "$unset": {"lease": "", "lease_until": ""}})
         query = {"status": "pending", "$or": [{"ready_at": {"$exists": False}}, {"ready_at": {"$lte": expired}}]}
         if not model_available:
-            query["requires_model"] = False
+            if refinement_available:
+                query["$and"] = [{"$or": [{"requires_model": False}, {"request.task": "refine_text"}]}]
+            else:
+                query["requires_model"] = False
         order = [("updated", 1), ("created", 1)] if fair else [("created", 1)]
         return await self.collection.find_one_and_update(query, {"$set": {"status": "running", "lease": lease,
             "lease_until": expired + LEASE, "updated": expired, "progress": "preparing"}}, sort=order, return_document=ReturnDocument.AFTER)

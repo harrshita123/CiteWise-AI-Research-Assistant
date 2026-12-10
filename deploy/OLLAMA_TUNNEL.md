@@ -59,3 +59,12 @@ not progress for 180 seconds fail safely. These limits can be adjusted
 independently of generation timeouts with `STUDIO_REFINE_CONNECTION_RETRIES`,
 `STUDIO_REFINE_CONNECTION_RETRY_SECONDS` and
 `STUDIO_REFINE_QUEUE_TIMEOUT_SECONDS`.
+
+Set `STUDIO_REFINE_OLLAMA_MODEL=qwen3:4b-instruct` to select the preinstalled
+Qwen model independently of manuscript writing and Research Q&A. An empty
+setting uses the Studio model. If an explicitly selected model fails
+preflight, Refine & Polish reports it as unavailable and retries the
+metadata check in the background. Confirm `refine_model` and
+`refine_model_status` on the authenticated Studio capabilities endpoint
+before dispatching live validation. Quick Grammar Check uses local rules;
+Deep Grammar Check uses the selected refinement model.
