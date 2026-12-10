@@ -78,6 +78,7 @@ REASONS = {
     "study": "Study and experiment identifiers keep findings attributed to the right study.",
     "statistic": "Statistical results are reported exactly.",
     "number": "Numbers, units and percentages are research values and are never reworded.",
+    "source": "Databases and registries name where evidence came from and are kept exactly.",
     "name": "Algorithm, model and dataset names are not replaced with synonyms.",
     "method": "Named methods and study designs are kept exactly.",
     "term": "Technical terms keep their established meaning.",
@@ -106,11 +107,15 @@ PATTERNS = (
                              r"(?:\s*[–-]\s*[-−]?\d[\d.,]*)?|\b\d{2}\s?% (?:CI|confidence interval)\b")),
     ("number", re.compile(rf"(?<![\w.⟦-])[-−±]?\d[\d,]*(?:\.\d+)?(?:\s?(?:{_UNITS})(?![A-Za-z]))?")),
     ("method", re.compile(r"\b[A-Za-z]+(?:[-–][A-Za-z]+)*[-–](?:based|assisted|controlled|blind|matched)\b")),
+    # Scholarly databases and registries are protected consistently, whatever their capitalisation.
+    ("source", re.compile(r"\b(?:OpenAlex|Cross[Rr]ef|Semantic Scholar|PubMed Central|PubMed|MEDLINE|Embase|Scopus|Web of Science|"
+                          r"Google Scholar|arXiv|bioRxiv|medRxiv|Unpaywall|Europe PMC|IEEE Xplore|ACM Digital Library|DBLP|"
+                          r"PsycINFO|CINAHL|JSTOR|Cochrane Library|ClinicalTrials\.gov|SSRN)\b")),
     ("name", re.compile(r"\b(?:[A-Z]{2,}[A-Za-z]*(?:-?\d+[A-Za-z]*)*(?:-[a-z]+\b)?|[A-Z][a-z]+[A-Z][A-Za-z0-9]*(?:-\d+)?"
                         r"|[A-Za-z]+-\d+[A-Za-z]*|[a-z]+[A-Z][A-Za-z0-9]*|[a-z]+\d+[a-z]+)\b")),
 )
 _ORDER = ("equation", "link", "doi", "quotation", "citation", "literal", "frozen", "figure_table", "study", "statistic", "number",
-          "method", "name", "term")
+          "method", "source", "name", "term")
 _NOT_NAMES = {"I", "II", "III", "IV", "AI"}
 
 _ABBREVIATION = re.compile(r"(?:\b(?:et al|e\.g|i\.e|cf|vs|approx|Fig|Figs|Eq|Eqs|No|Dr|Prof|Ref|Refs|Vol|pp|ca)|\b[A-Z])\.$")
@@ -303,6 +308,57 @@ def _sentences(text: str) -> list[str]:
     return [row.text for row in split_segments(text, [])] or ([text] if text.strip() else [])
 
 
+_LIST_JOIN = re.compile(r"^\s*(?:,|,?\s*(?:and|or|as well as)|/|;)\s*$", re.I)
+
+
+def protected_order_failures(segment: Segment, refined: str, table) -> list[tuple[str, str]]:
+    """Protected items compared by their values, not their marker ids (two markers for "OpenAlex" are interchangeable).
+
+    Every value must come back as often as it appeared. Items may change order only inside a coordinated list
+    ("OpenAlex and Crossref" -> "Crossref and OpenAlex"), and never when the sentence pairs items "respectively",
+    so a rewrite cannot reassign a finding, number or role to a different item. ``table`` maps marker -> text; a set
+    of markers is accepted for callers without values (then markers are compared directly)."""
+    from collections import Counter
+    value = (lambda token: table.get(token, token)) if isinstance(table, dict) else (lambda token: token)
+    returned = PLACEHOLDER.findall(refined)
+    own = Counter(value(token) for token in segment.tokens)
+    back = Counter(value(token) for token in returned if token in segment.tokens or value(token) in own)
+    failures = []
+    for token in {value(token): token for token in reversed(segment.tokens)}.values():
+        if back[value(token)] < own[value(token)]:
+            failures.append(("protected_content_changed", token))
+        elif back[value(token)] > own[value(token)]:
+            failures.append(("protected_content_invented", token))
+    for token in dict.fromkeys(returned):
+        if token not in segment.tokens and value(token) not in own:
+            failures.append(("protected_content_moved" if token in table else "protected_content_invented", token))
+    if failures:
+        return failures
+    before = [value(token) for token in segment.tokens]
+    after = [value(token) for token in returned if value(token) in own]
+    if before == after:
+        return []
+    # Group items joined only by a list separator in the original; reordering is allowed inside a group.
+    group, current = [], 0
+    for index, token in enumerate(segment.tokens):
+        if index:
+            between = segment.masked[segment.masked.index(segment.tokens[index - 1]) + len(segment.tokens[index - 1]):
+                                     segment.masked.index(token)]
+            current += 0 if _LIST_JOIN.match(between) else 1
+        group.append(current)
+    unused = list(range(len(segment.tokens)))
+    order = []
+    for item in after:
+        index = next(index for index in unused if before[index] == item)
+        unused.remove(index)
+        order.append(group[index])
+    compress = lambda rows: [row for index, row in enumerate(rows) if not index or rows[index - 1] != row]
+    if re.search(r"\brespectively\b", segment.masked, re.I) or compress(order) != compress(group):
+        moved = next(item for item, was in zip(after, before) if item != was)
+        return [("protected_content_moved", next(token for token in segment.tokens if value(token) == moved))]
+    return []
+
+
 def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_tokens: set[str]) -> list[dict]:
     """Deterministic preservation rules for one refined sentence (masked text). Returns failures."""
     failures = []
@@ -311,14 +367,8 @@ def check_segment(segment: Segment, refined: str, mode: str, strength: str, all_
         failures.append({"code": code, "segment": segment.id, "detail": detail})
 
     returned = PLACEHOLDER.findall(refined)
-    for token in segment.tokens:
-        if returned.count(token) != 1:
-            fail("protected_content_changed", token)
-    for token in dict.fromkeys(returned):
-        if token not in segment.tokens:
-            fail("protected_content_moved" if token in all_tokens else "protected_content_invented", token)
-    if set(returned) == set(segment.tokens) and len(returned) == len(segment.tokens) and returned != segment.tokens:
-        fail("protected_content_moved")
+    for code, detail in protected_order_failures(segment, refined, all_tokens):
+        fail(code, detail)
     plain = PLACEHOLDER.sub(" ", refined)
     if PLACEHOLDER_ARTIFACT.search(plain):
         fail("protected_content_invented")

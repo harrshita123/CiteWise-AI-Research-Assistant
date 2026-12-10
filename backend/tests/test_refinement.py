@@ -146,6 +146,31 @@ class SegmentCheckTests(unittest.TestCase):
     def test_a_faithful_rewrite_passes(self):
         self.assertEqual(self.codes(self.first, self.first.masked.replace("Regular walking", "Routine walking")), set())
 
+    def test_protected_items_are_compared_by_value_and_may_reorder_only_within_a_list(self):
+        # A live false positive: "OpenAlex" occurs twice, the model reused one marker, and the proposal was refused
+        # although the visible text kept both mentions.
+        def outcome(text, edit):
+            segment, table = r.prepare(text, 0, len(text))[0][0], r.prepare(text, 0, len(text))[1]
+            tokens = r.PLACEHOLDER.findall(segment.masked)
+            return [(row["code"], table.get(row["detail"], row["detail"]))
+                    for row in r.check_segment(segment, edit(segment.masked, tokens), "academic", "balanced", table)
+                    if row["code"].startswith("protected")]
+        swap = lambda masked, tokens, i=0, j=1: masked.replace(tokens[i], "@").replace(tokens[j], tokens[i]).replace("@", tokens[j])
+        repeated = "Metadata came from OpenAlex, Crossref and Semantic Scholar, and OpenAlex identifiers were deduplicated."
+        self.assertEqual(outcome(repeated, lambda m, t: m.replace(t[-1], t[0])), [])
+        self.assertEqual(outcome(repeated, lambda m, t: swap(m, t, 0, len(t) - 1)), [])
+        self.assertEqual(outcome("We searched OpenAlex and Crossref in 2020.", swap), [])
+        self.assertEqual(outcome(repeated, lambda m, t: m.replace(t[-1], "the")), [("protected_content_changed", "OpenAlex")])
+        self.assertEqual(outcome("GPT-4 outperformed LLaMA-2 on the benchmark.", swap), [("protected_content_moved", "LLaMA-2")])
+        self.assertEqual(outcome("GPT-4 and LLaMA-2 reached 80% and 60%, respectively.", swap), [("protected_content_moved", "LLaMA-2")])
+        self.assertEqual(outcome("GPT-4 and LLaMA-2 reached 80% and 60%, respectively.", lambda m, t: swap(m, t, 2, 3)),
+                         [("protected_content_moved", "60%")])
+
+    def test_scholarly_databases_are_protected_consistently(self):
+        kinds = {row["text"]: row["kind"] for row in r.describe(r.protected_spans(
+            "Records from Crossref, OpenAlex, Semantic Scholar and PubMed were screened."))}
+        self.assertEqual(kinds, {"Crossref": "source", "OpenAlex": "source", "Semantic Scholar": "source", "PubMed": "source"})
+
     def test_equivalent_negative_wording_is_not_a_reversed_conclusion(self):
         # Seen live with the local instruction model; both rewrites keep the negative meaning.
         for before, after in (("Factors that are not likely to be causal were included.", "Factors that are unlikely to be causal were included."),

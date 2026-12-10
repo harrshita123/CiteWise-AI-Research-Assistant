@@ -228,7 +228,7 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
                 # negation, limitation or protected content (checked as a minimal grammar edit).
                 fixed = segment.masked.replace(row["original"], row["replacement"], 1)
                 if (compare_writing(segment.masked, fixed, refine.get("frozen") or [])["introduced"]
-                        or check_segment(segment, fixed, "grammar", "minimal", set(table))):
+                        or check_segment(segment, fixed, "grammar", "minimal", table)):
                     dropped += 1
                     continue
                 start = segment.start + segment.text.index(row["original"])
@@ -251,7 +251,7 @@ async def refine_step(app, job, step, saved, agents, store, progress=None):
     # Rewrite in one of the writing modes.
     brief = _brief(refine)
     refined, failures = {}, []
-    all_tokens = set(table)
+    all_tokens = table
     for group in batches(segments):
         result = await call("polish", {"mode": MODES[refine["mode"]][0], "strength": STRENGTHS[refine["strength"]][0],
                                        "brief": brief, "segments": [{"id": row.id, "text": row.masked} for row in group]})
