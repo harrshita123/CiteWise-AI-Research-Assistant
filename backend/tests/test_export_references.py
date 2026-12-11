@@ -70,6 +70,47 @@ class VersionSafeReferenceTests(unittest.TestCase):
                          "A B. T. https://doi.org/10.1/abc")
 
 
+class UnresolvedEditionReferenceTests(unittest.TestCase):
+    EDITIONS = [
+        {"key": "doi:10.1126/science.adh2586", "status": "verified_published", "venue": "Science", "year": 2023,
+         "title": "Experimental evidence on the productivity effects of generative artificial intelligence",
+         "authors": ["Shakked Noy", "Whitney Zhang"], "doi": "10.1126/science.adh2586"},
+        {"key": "doi:10.2139/ssrn.4375283", "status": "registry_record", "year": 2023, "doi": "10.2139/ssrn.4375283",
+         "title": "Experimental Evidence on the Productivity Effects of Generative Artificial Intelligence",
+         "authors": ["Shakked Noy", "Whitney Zhang"]},
+    ]
+
+    def test_fields_every_edition_shares_name_the_work_without_choosing_an_edition(self):
+        from app.services.manuscript_plan import reference_entry
+        identity = {"status": "conflicting", "reason_code": "ambiguous_editions", "editions": self.EDITIONS}
+        entry = reference_entry(identity, {"title": "noy-zhang-mit.pdf"})
+        self.assertEqual(entry, "Shakked Noy, Whitney Zhang (2023). "
+                                "Experimental Evidence on the Productivity Effects of Generative Artificial Intelligence.")
+        self.assertNotIn("Science", entry)
+        self.assertNotIn("doi", entry)
+
+    def test_editions_that_disagree_give_nothing(self):
+        from app.services.manuscript_plan import agreed_edition_record
+        other = [self.EDITIONS[0], {**self.EDITIONS[1], "title": "A different paper"}]
+        self.assertEqual(agreed_edition_record({"reason_code": "ambiguous_editions", "editions": other}), {})
+        years = [self.EDITIONS[0], {**self.EDITIONS[1], "year": 2024}]
+        self.assertNotIn("year", agreed_edition_record({"reason_code": "ambiguous_editions", "editions": years}))
+        self.assertEqual(agreed_edition_record({"reason_code": "not_found", "editions": self.EDITIONS}), {})
+
+    def test_draft_export_record_carries_the_agreed_fields_and_stays_unverified(self):
+        from app.services.orchestra_export import reference_records
+        project = {"approved": ["s1"], "candidates": [{"id": "s1", "paperId": "p1", "title": "noy-zhang-mit.pdf"}],
+                   "sections": [{"title": "Results", "body": "Time fell [@source-s1]."}]}
+        meta = {"p1": {"publication_identity": {"status": "conflicting", "reason_code": "ambiguous_editions",
+                                                "editions": self.EDITIONS}}}
+        with self.assertRaises(Exception):
+            reference_records(project, meta)
+        number, record = reference_records(project, meta, allow_unverified=True)["s1"]
+        self.assertTrue(record["unverified"])
+        self.assertEqual(record["authors"], ["Shakked Noy", "Whitney Zhang"])
+        self.assertTrue(record["title"].startswith("Experimental Evidence"))
+
+
 class LatexLayoutTests(unittest.TestCase):
     def test_keywords_follow_the_abstract_unnumbered(self):
         project = {"title": "T", "topic": "T", "approved": [], "candidates": [], "claims": [], "sections": [

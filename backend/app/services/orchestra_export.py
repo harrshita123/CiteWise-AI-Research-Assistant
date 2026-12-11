@@ -3,7 +3,7 @@ from io import BytesIO
 import re
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from .manuscript_plan import preprint
+from .manuscript_plan import agreed_edition_record, preprint
 from .orchestra_materials import TEMPLATES
 from .studio_writing import WritingProviderError
 
@@ -166,12 +166,14 @@ def reference_records(project, paper_meta, allow_unverified=False):
             verified = identity.get("status") in {"verified_published", "verified_preprint", "corroborated_metadata"}
             verified_fulltext = identity.get("status") == "verified_fulltext" and identity.get("doi")
             if not identity.get("title") or not (verified or verified_fulltext):
+                agreed = {} if identity.get("title") else agreed_edition_record(identity)
                 unverified.append({"sourceId": source_id, "paperId": (source or {}).get("paperId"),
-                                   "title": identity.get("title") or (source or {}).get("title") or "Untitled source",
-                                   "status": identity.get("status") or "not_checked"})
-                # Draft only: the approved record's own title and DOI, flagged; nothing is filled in or guessed.
-                records[source_id] = (len(records) + 1, {"title": unverified[-1]["title"], "doi": (source or {}).get("doi"),
-                                                         "unverified": True})
+                                   "title": identity.get("title") or agreed.get("title") or (source or {}).get("title")
+                                   or "Untitled source", "status": identity.get("status") or "not_checked"})
+                # Draft only: the approved record's own title and DOI, or the fields every candidate edition agrees
+                # on, flagged; nothing is filled in or guessed.
+                records[source_id] = (len(records) + 1, {**agreed, "title": unverified[-1]["title"],
+                                                         "doi": (source or {}).get("doi"), "unverified": True})
                 continue
             records[source_id] = (len(records) + 1, with_registry_metadata(identity, source or {}))
     if unverified and not allow_unverified:

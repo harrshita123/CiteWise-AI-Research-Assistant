@@ -253,6 +253,8 @@ def reference_entry(identity, source=None):
     verified preprint (the discovery record may be the later journal version) and never across differing DOIs.
     """
     source = source or {}
+    if not identity.get("title"):
+        identity = {**identity, **agreed_edition_record(identity)}
     authors = identity.get("authors") if isinstance(identity.get("authors"), list) else None
     if not authors and source.get("authors"):
         authors = [name.strip() for name in str(source["authors"]).split(",") if name.strip()]
@@ -273,6 +275,32 @@ def reference_entry(identity, source=None):
     head = f"{author_text} ({year})." if author_text and year else f"{author_text}." if author_text else f"({year})." if year else ""
     parts = [head, f"{title.rstrip('.')}.", f"{venue}." if venue else "", link]
     return " ".join(part for part in parts if part).strip()
+
+
+def agreed_edition_record(identity):
+    """Title, authors and year that every candidate edition of an unresolved paper agrees on.
+
+    When a PDF matches several editions (say a working paper and its journal version) and none is chosen, the edition
+    stays unconfirmed, but fields all of them share describe the work whatever its edition. Venue, DOI and links differ
+    between editions and are never taken. Returns {} unless the editions agree."""
+    editions = [row for row in identity.get("editions") or [] if row.get("title")]
+    if identity.get("reason_code") != "ambiguous_editions" or not editions:
+        return {}
+    def title_key(value):
+        return " ".join(re.sub(r"[^\w\s]", " ", str(value)).casefold().split())
+    def author_key(row):
+        return sorted(" ".join(str(name).split()).casefold() for name in row.get("authors") or [])
+    first = editions[0]
+    if any(title_key(row["title"]) != title_key(first["title"]) for row in editions):
+        return {}
+    # Of equal titles, prefer the capitalised form a registry gives the work itself.
+    record = {"title": max((row["title"] for row in editions), key=lambda value: sum(map(str.isupper, value)))}
+    if author_key(first) and all(author_key(row) == author_key(first) for row in editions):
+        record["authors"] = list(first["authors"])
+    years = {row.get("year") for row in editions}
+    if len(years) == 1 and None not in years:
+        record["year"] = years.pop()
+    return record
 
 
 def clean_file_title(title):
