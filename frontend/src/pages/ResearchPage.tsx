@@ -6,7 +6,7 @@ import { getPaper, listReadyPapers, paperFileUrl, Paper, PaperApiError } from ".
 import ComparePapers from "../components/ComparePapers";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, externalSourceKind, followUpQuestions, type ModelStatus, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
-import { evidenceText } from "../utils/evidenceOutcome";
+import { answerStateLabel, evidenceText } from "../utils/evidenceOutcome";
 import { matchesAnswerRequest } from "../utils/answerRequest";
 import { deadlineFromRetry, formatRetryDuration, remainingSeconds } from "../utils/providerCooldown";
 import CitedAnswer from "../components/CitedAnswer";
@@ -584,7 +584,7 @@ export default function ResearchPage() {
                 {demoMode && <small>{message.claims?.length ? "Sample answer · Sample claim check" : "Sample response"}</small>}
                 {!demoMode && message.answer_state === "VERIFIED" && <small className="research-claim-status is-verified">Verified against cited evidence</small>}
                 {message.answer_state === "PARTIALLY_SUPPORTED" && <small className="research-claim-status is-partial">{message.status === "contradictory_evidence" ? "Conflicting evidence" : "Partially supported"}</small>}
-                {!demoMode && message.answer_state === "INSUFFICIENT_EVIDENCE" && <small>Insufficient evidence</small>}
+                {!demoMode && message.answer_state === "INSUFFICIENT_EVIDENCE" && <small>{answerStateLabel(message.answer_state, message.status)}</small>}
                 {message.reused && <small className="research-claim-status">Saved verified answer · reused, no new AI call</small>}
                 {message.verification_status === "unavailable" && <div role="status">
                   <small className="research-claim-status is-unverified">Claim verification is temporarily unavailable. This draft is not verified.</small>

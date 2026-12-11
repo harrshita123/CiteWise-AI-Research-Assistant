@@ -25,3 +25,10 @@ export function evidenceLabel(status: EvidenceStatus): string {
 export function evidenceText(status: EvidenceStatus, answer: string | null): string {
   return answer?.trim() || fallbacks[status] || fallbacks.insufficient_evidence;
 }
+
+/** The short state shown above a saved answer. An answer that only quotes the passages that address part of the
+ * question has no generated statements to verify, so the gates rate it insufficient; say what it is instead. */
+export function answerStateLabel(state?: string | null, status?: EvidenceStatus | null): string | null {
+  if (state === "INSUFFICIENT_EVIDENCE") return status === "partially_supported" ? "Partly answered · quoted passages only" : "Insufficient evidence";
+  return null;
+}
