@@ -1255,7 +1255,7 @@ class ResearchTests(unittest.TestCase):
                 "paper_id": "paper-1", "question": "How many participants were in Trial Juniper?"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "partially_supported")
-        self.assertIn("cited claims", response.json()["answer"])
+        self.assertIn("could not be verified against the cited passages", response.json()["answer"])
         self.assertNotIn("entire PDF", response.json()["answer"])
 
     def test_long_assessment_context_keeps_requested_fact_within_budget(self):
@@ -3453,3 +3453,16 @@ class StatementExcerptTests(unittest.TestCase):
         self.assertEqual(len(_independent_clauses(
             "It also notes that results on job satisfaction and self-efficacy are limited, as they reflect small tasks.")), 1)
         self.assertEqual(len(_independent_clauses("The model reduced errors and the baseline increased costs.")), 2)
+
+
+class DanglingConnectiveTests(unittest.TestCase):
+    def test_a_connective_left_by_a_removed_sentence_is_dropped(self):
+        from app.routers.research import _without_dangling_connective
+        self.assertEqual(_without_dangling_connective("However, the evidence covers writing tasks only. [1]"),
+                         "The evidence covers writing tasks only. [1]")
+        self.assertEqual(_without_dangling_connective("In addition, time fell."), "Time fell.")
+
+    def test_other_openings_are_unchanged(self):
+        from app.routers.research import _without_dangling_connective
+        for text in ("However the effect varied.", "ChatGPT reduced time taken.", "However, ChatGPT helped.", ""):
+            self.assertEqual(_without_dangling_connective(text), text)

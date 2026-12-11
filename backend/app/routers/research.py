@@ -1723,6 +1723,21 @@ async def search_paper(
     ])
 
 
+_DANGLING_CONNECTIVE = re.compile(
+    r"^(?:However|Additionally|Furthermore|Moreover|In addition|Also|Conversely|Nevertheless|Similarly),\s+(?=[a-z])")
+
+
+def _without_dangling_connective(text: str) -> str:
+    """Verification can remove the sentence an answer's first kept sentence answered ("However, ..."): drop the
+    connective that now refers to nothing. Wording only; no claim or citation changes."""
+    stripped = text.lstrip()
+    match = _DANGLING_CONNECTIVE.match(stripped)
+    if not match:
+        return text
+    rest = stripped[match.end():]
+    return rest[:1].upper() + rest[1:]
+
+
 def _simple_generation(question: str, resolved_question: str, passages: list[str]) -> bool:
     """Use the short route only for a standalone lookup with one selected source."""
     if question.strip() != resolved_question or len(passages) != 1:
@@ -2502,6 +2517,7 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         return await save_result(AskResponse(paper_id=payload.paper_id,
             status="insufficient_evidence", answer="The generated claims could not be verified.",
             sources=[], assessment=assessment))
+    checked_pdf = _without_dangling_connective(checked_pdf)
     assessment = _reconcile_assessment_gap(assessment, claim_reviews, question_for_retrieval, sources)
     used_ids = {quote.source_id for item in claim_reviews for quote in item.supporting + item.opposing}
     _log_evidence_handoff(payload.request_id, "verified_claims", sorted(used_ids), sources)
@@ -2532,7 +2548,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
         elif unresolved_parts and (not assessment or assessment.level == "sufficient"):
             labels = ", ".join(f"{subject + ' ' if subject else ''}{dimension}"
                                 for subject, dimension in unresolved_parts)
-            checked_pdf = (f"{checked_pdf} The cited claims do not fully verify: {labels}.".strip())
+            checked_pdf = (f"{checked_pdf} Some statements about the {labels} could not be verified against the "
+                           "cited passages.").strip()
     if status == "insufficient_evidence" and payload.allow_external and claim_reviews:
         # The PDF looked sufficient, but every drafted statement failed claim verification. With external research
         # enabled, search once (bounded like the partial case); the PDF section states that nothing was verified.
