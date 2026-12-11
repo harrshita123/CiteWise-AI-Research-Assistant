@@ -43,7 +43,15 @@ class OrchestraRunRepository:
         return await self.collection.find_one({"owner": owner, "project": project, "_id": run})
 
     async def list(self, owner, project):
-        return await self.collection.find({"owner": owner, "project": project}).sort("created", -1).limit(12).to_list(12)
+        """The 12 most recent runs, plus older ones still waiting for the author or still working, so a proposal awaiting
+        review is restored on reopen however many newer runs there are. Newest first."""
+        base = {"owner": owner, "project": project}
+        recent = await self.collection.find(base).sort("created", -1).limit(12).to_list(12)
+        waiting = await self.collection.find({**base, "status": {"$in": ["awaiting_review", "running", "queued", "pending"]}}
+                                             ).sort("created", -1).limit(40).to_list(40)
+        listed = {row["_id"] for row in recent}
+        rows = recent + [row for row in waiting if row["_id"] not in listed]
+        return sorted(rows, key=lambda row: (row.get("created") is not None, row.get("created") or 0), reverse=True)
 
     async def accepted_figures(self, owner, project, limit=8):
         """Figure runs the author accepted, newest first (not limited to the most recent runs of other kinds)."""

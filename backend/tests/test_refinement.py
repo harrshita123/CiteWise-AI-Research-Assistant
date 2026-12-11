@@ -901,6 +901,37 @@ class RefineModelTests(unittest.TestCase):
         self.assertEqual(set(seen), {"studio-model"})
 
 
+class RunListingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_proposal_awaiting_review_stays_listed_behind_newer_runs(self):
+        from datetime import datetime, timedelta
+        from app.repositories.orchestra_runs import OrchestraRunRepository
+
+        start = datetime(2026, 12, 11, 10)
+        rows = [{"_id": "old-proposal", "owner": "u", "project": "p", "status": "awaiting_review", "created": start}]
+        rows += [{"_id": f"run-{i}", "owner": "u", "project": "p", "status": "completed", "created": start + timedelta(minutes=i + 1)}
+                 for i in range(15)]
+        rows.append({"_id": "other", "owner": "u", "project": "q", "status": "awaiting_review", "created": start})
+
+        class Cursor:
+            def __init__(self, items): self.items = items
+            def sort(self, key, direction): return Cursor(sorted(self.items, key=lambda row: row[key], reverse=direction < 0))
+            def limit(self, count): return Cursor(self.items[:count])
+            async def to_list(self, length): return self.items[:length]
+
+        def find(query):
+            def matches(row):
+                return all(row.get(key) in value["$in"] if isinstance(value, dict) else row.get(key) == value
+                           for key, value in query.items())
+            return Cursor([row for row in rows if matches(row)])
+
+        listed = await OrchestraRunRepository(SimpleNamespace(find=find)).list("u", "p")
+        ids = [row["_id"] for row in listed]
+        self.assertEqual(ids[:12], [f"run-{i}" for i in range(14, 2, -1)])
+        self.assertEqual(ids[-1], "old-proposal")
+        self.assertNotIn("other", ids)
+        self.assertEqual(len(ids), 13)
+
+
 class RefinementRetryTests(unittest.IsolatedAsyncioTestCase):
     async def test_connection_retry_exhaustion_fails_under_same_lease(self):
         from app.repositories.orchestra_runs import OrchestraRunRepository, now

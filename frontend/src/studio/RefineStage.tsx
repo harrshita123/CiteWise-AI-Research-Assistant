@@ -148,7 +148,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
     const controller = new AbortController();
     void orchestraRuns(project.id, controller.signal).then(async stored => {
       const pending = stored.filter(row => row.task === "refine_text" && ["awaiting_review", "running", "queued"].includes(row.status));
-      const full = await Promise.all(pending.slice(0, 12).map(row => orchestraRun(project.id, row.id, controller.signal).catch(() => null)));
+      const full = await Promise.all(pending.slice(0, 24).map(row => orchestraRun(project.id, row.id, controller.signal).catch(() => null)));
       const restored = full.flatMap(row => {
         const request = row ? restoredRequest(row, latest.current.sections) : null;
         return row && request ? [{ run: row, request }] : [];
