@@ -1,3 +1,4 @@
+import { serverTime } from "../utils/serverTime";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FOCUS_MODE_EVENT } from "../components/WorkspaceLayout";
 import "../styles/refine.css";
@@ -454,7 +455,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const resultCurrent = !!result && body.slice(result.start, result.end) === (result.original ?? "");
   const refinedText = result && outcome && outcome !== "refused" ? proposalText(result, keep) : "";
   const totals = result?.segments ? diffSummary(result.segments.filter(row => row.changed && keep.has(row.id)).flatMap(row => wordDiff(row.before, row.after))) : null;
-  const elapsed = run?.created ? Math.max(0, Math.floor((clock - Date.parse(run.created)) / 1000)) : null;
+  const elapsed = run?.created ? Math.max(0, Math.floor((clock - serverTime(run.created)) / 1000)) : null;
   const phase = run?.status === "pending" ? (run.reason === "ollama_unreachable" ? "Waiting for the AI service to reconnect…" : "Waiting for the AI service…")
     : PHASES[run?.progress ?? ""] ?? "Preparing your text…";
   const runFailed = !!run && (run.status === "failed" || run.status === "cancelled");
@@ -848,7 +849,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
         {!historyRows.length && <p className="rf-muted">No saved changes to this section yet.</p>}
         <ol className="rf-history">{historyRows.map(({ row, pair }, at) => <li key={row.id} className={row.status}>
           <div><strong>{OPERATION_LABEL[row.source] ?? row.source}{row.mode ? ` · ${modeLabel(row.mode)}` : ""}</strong>
-            <small>{new Date(row.created).toLocaleString()} · {row.wordsBefore} → {row.wordsAfter} words{row.status === "restored" ? " · restored" : ""}
+            <small>{new Date(serverTime(row.created)).toLocaleString()} · {row.wordsBefore} → {row.wordsAfter} words{row.status === "restored" ? " · restored" : ""}
               {["unavailable", "timeout"].includes((row.checks as { semantic?: { status?: string } } | undefined)?.semantic?.status ?? "")
                 ? " · meaning check did not run" : ""}</small></div>
           <div className="rf-actions">

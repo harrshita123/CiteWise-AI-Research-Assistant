@@ -1,3 +1,4 @@
+import { serverTime } from "../utils/serverTime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { countWords, type Project } from "./model";
 import { orchestraRun, orchestraRuns, performRunAction, startOrchestra, type OrchestraRun } from "./orchestraApi";
@@ -356,7 +357,7 @@ export default function OriginalityStage({ project, update, accountReady, syncPr
             <h4>Check history</h4>
             <table className="studio-confidence-table"><thead><tr><th scope="col">Checked</th><th scope="col">Status</th>
               <th scope="col">Similarity</th><th scope="col">Open issues</th></tr></thead>
-              <tbody>{history.map(row => <tr key={row.id}><td>{new Date(row.created).toLocaleString()}</td>
+              <tbody>{history.map(row => <tr key={row.id}><td>{new Date(serverTime(row.created)).toLocaleString()}</td>
                 <td>{row.status.replaceAll("_", " ")}</td><td>{row.adjusted_similarity ?? "n/a"}{row.adjusted_similarity !== null ? "%" : ""}</td>
                 <td>{row.open_issues ?? 0}</td></tr>)}</tbody></table>
           </>}
