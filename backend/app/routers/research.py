@@ -2220,7 +2220,8 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
             unestablished = None if pdf_sources or prior_pdf else _unestablished_claim(payload.question)
             return await save_result(no_web_answer(
                 f"{unestablished}\n\nExternal research is off for this question." if unestablished
-                else "External research is disabled for this question."))
+                else "The retrieved passages from this paper do not establish an answer to this question.\n\n"
+                     "External research is disabled for this question."))
         if (_asks_for_paper_specific_fact(payload.question)
                 and not _requests_external_evidence(payload.question)):
             answer = no_web_answer("The retrieved passages do not establish the requested statistic for this PDF.")

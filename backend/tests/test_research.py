@@ -569,6 +569,7 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(response.json()["search_trace"]["tavily_calls"], 0)
         self.assertEqual(response.json()["search_trace"]["openrouter_dispatched"], 0)
         self.assertIn("External research is disabled", response.json()["answer"])
+        self.assertIn("do not establish an answer", response.json()["answer"])
         transport.assert_not_called()
 
     def test_quotes_match_across_pdf_line_break_hyphenation(self):
