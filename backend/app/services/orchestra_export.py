@@ -190,6 +190,12 @@ def escape_author(value):
                    escape(value.replace("{", "\ue000").replace("}", "\ue001")))
 
 
+def _protected_title(title):
+    """Escaped title with acronyms and capitalised mixed-case words braced, so sentence-case styles such as IEEEtran
+    print "AI" or "CEBench" as written instead of lowering them."""
+    return re.sub(r"(?<![\\{\w])([A-Za-z]*[A-Z][A-Za-z]*[A-Z][A-Za-z0-9]*)", r"{\1}", escape(title))
+
+
 def bib_entry(number, identity, links="note"):
     """One BibTeX entry from validated metadata only. Journal articles use @article so standard styles print
     the venue; the DOI link goes in ``note`` because ``plain``-family styles ignore ``doi`` and ``url``."""
@@ -207,8 +213,8 @@ def bib_entry(number, identity, links="note"):
     fields = {"author": " and ".join(authors), "title": identity["title"],
               "journal" if venue else "howpublished": venue or identity.get("howpublished"), "year": identity.get("year"),
               "doi": doi if _DOI.fullmatch(doi) else ""}
-    lines = [f"  {name} = {{{escape(value)}}}" if name != "author" else f"  author = {{{escape_author(value)}}}"
-             for name, value in fields.items() if value]
+    lines = [f"  {name} = {{{_protected_title(value) if name == 'title' else escape(value)}}}" if name != "author"
+             else f"  author = {{{escape_author(value)}}}" for name, value in fields.items() if value]
     notes = ["Publication metadata not yet verified"] if identity.get("unverified") else []
     # links: "note" for plain-family styles (they ignore doi and url), "url" for IEEEtran (prints url, ignores doi),
     # "doi" for splncs04 (prints the doi field itself; a url is added only when there is no DOI).

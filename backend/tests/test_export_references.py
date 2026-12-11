@@ -204,3 +204,11 @@ class MarkdownExportTests(unittest.TestCase):
         text = manuscript_markdown(project, meta, citation_style="none").decode()
         self.assertIn("final evidence verification is incomplete", text)
         self.assertNotIn("[1]", text.split("## References")[0])
+
+
+class BibTitleCaseTests(unittest.TestCase):
+    def test_acronyms_keep_their_capitals_in_sentence_case_styles(self):
+        entry = bib_entry(1, {"title": "Generative AI at Work", "authors": ["Erik Brynjolfsson"], "year": 2023})
+        self.assertIn("title = {Generative {AI} at Work}", entry)
+        entry = bib_entry(1, {"title": "CEBench: Cost of LLM Pipelines", "authors": ["Wenbo Sun"], "year": 2024})
+        self.assertIn("title = {{CEBench}: Cost of {LLM} Pipelines}", entry)
