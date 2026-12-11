@@ -125,6 +125,14 @@ class SectionReviewTests(unittest.TestCase):
         self.assertIn("minor overlap", rows["methods"]["reason"])
         self.assertEqual(rows["results"]["status"], "insufficient_evidence")
 
+    def test_an_empty_section_is_never_reported_as_passed(self):
+        proj = project()
+        proj["sections"].append({"id": "limits", "title": "Limitations", "body": ""})
+        rows, _ = review(proj, report(proj, status="no_unresolved_issues"))
+        self.assertEqual(rows["limits"]["status"], "insufficient_evidence")
+        self.assertEqual(rows["limits"]["label"], "Insufficient evidence")
+        self.assertEqual(rows["results"]["status"], "eligible")
+
     def test_section_fingerprints_are_not_exposed(self):
         proj = project()
         self.assertNotIn("section_fingerprints", public_report(report(proj), proj))

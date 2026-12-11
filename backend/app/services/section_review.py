@@ -62,6 +62,10 @@ def section_review(report: dict | None, project: dict, comparable: list[dict]) -
             status, reason = "not_checked", "Run the check to review this section."
         elif metric is None and section_id not in stored:
             status, reason = "not_checked", "This section was added after the last check."
+        elif not section.get("body", "").strip():
+            # An empty section has nothing to compare or verify: it has not passed anything.
+            status, reason = ("insufficient_evidence",
+                              "This section has no text: no statement for it could be supported by the indexed sources.")
         elif changed:
             status, reason = "recheck_required", "This section changed after the last check, so its results are out of date."
         elif blocking or over:
