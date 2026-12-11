@@ -239,6 +239,54 @@ class PreparationTests(unittest.TestCase):
         self.assertNotIn("objectives", self.project)
 
 
+class SavedPlanTests(PreparationTests):
+    """A completed plan is reused after the short in-memory cache is gone (a restart, or a reopen minutes later)."""
+
+    class Store:
+        def __init__(self):
+            self.rows = {}
+
+        def get(self, key):
+            return self.rows.get(key)
+
+        def put(self, key, plan):
+            self.rows[key] = plan
+
+    def provider(self):
+        provider = Mock(model="mock-plan", cache_version="saved-plan-test")
+        provider.prepare_plan.return_value = {
+            **{field: "" for field in PLAN_FIELDS}, "objectives": "Compare depth profiles for soil carbon recovery.",
+            "paperType": "Review", "outline": ["Carbon profiles by soil depth"], "evidence_ids": ["p1"],
+            "opportunities": [{"description": "Would deeper sampling change estimated soil carbon recovery?",
+                               "evidence_ids": ["p1"]}]}
+        return provider
+
+    def test_a_saved_plan_is_restored_without_a_model_call_after_the_memory_cache_is_emptied(self):
+        from app.services import studio_preparation
+        store, provider = self.Store(), self.provider()
+        with patch("app.services.studio_preparation.retrieve", return_value=([("pdf", self.chunk)], 0, False)):
+            first = prepare(object(), "owner", self.project, self.owned, provider, "operation", store)
+            studio_preparation._cache._items.clear()  # a backend restart
+            reopened = prepare(object(), "owner", self.project, self.owned, provider, "operation", store)
+        self.assertEqual((first["model_dispatch_count"], reopened["model_dispatch_count"]), (1, 0))
+        self.assertEqual(provider.prepare_plan.call_count, 1)
+        self.assertEqual(reopened["plan"], first["plan"])
+        self.assertEqual(reopened["outline"], first["outline"])
+
+    def test_changed_inputs_do_not_reuse_a_saved_plan(self):
+        from app.services import studio_preparation
+        store, provider = self.Store(), self.provider()
+        with patch("app.services.studio_preparation.retrieve", return_value=([("pdf", self.chunk)], 0, False)):
+            prepare(object(), "owner", self.project, self.owned, provider, "operation", store)
+            studio_preparation._cache._items.clear()
+            changed = {**self.project, "topic": "Soil carbon in grazed grasslands"}
+            prepare(object(), "owner", changed, self.owned, provider, "operation", store)
+            newer = {"pdf": {**self.owned["pdf"], "file_hash": "version-2"}}
+            prepare(object(), "owner", self.project, newer, provider, "operation", store)
+            prepare(object(), "another-owner", self.project, self.owned, provider, "operation", store)
+        self.assertEqual(provider.prepare_plan.call_count, 4)
+
+
 # Separate from the original reference-topics threshold calibration set.
 HOLDOUT = [
     ("computer science", "Retrieval augmented language generation hallucination detection",
@@ -411,3 +459,37 @@ class PlanCleaningTests(unittest.TestCase):
         short = shorten(text, 160)
         self.assertTrue(short.endswith("?"))
         self.assertLessEqual(len(short), 160)
+
+
+class SavedPlansStoreTests(unittest.TestCase):
+    """The durable plan store is called from the preparation worker thread against an async collection."""
+
+    class AsyncCollection:
+        def __init__(self):
+            self.rows = {}
+
+        async def find_one(self, query):
+            row = self.rows.get(query["_id"])
+            return row if row and row["owner_id"] == query["owner_id"] and row["kind"] == query["kind"] else None
+
+        async def update_one(self, query, update, *, upsert):
+            assert upsert is True
+            self.rows[query["_id"]] = {"_id": query["_id"], **update["$set"]}
+
+    def test_a_plan_written_from_a_worker_thread_is_read_back_only_by_its_owner(self):
+        import anyio
+        from app.routers.studio import SavedPlans
+        collection = self.AsyncCollection()
+        key = ("studio_plan_v1", "owner", "project", "model", "v1", "fingerprint")
+        plan = {"objectives": "Compare outcomes.", "outline": ["Introduction"]}
+
+        async def scenario():
+            await anyio.to_thread.run_sync(SavedPlans(collection, "owner").put, key, plan)
+            mine = await anyio.to_thread.run_sync(SavedPlans(collection, "owner").get, key)
+            theirs = await anyio.to_thread.run_sync(SavedPlans(collection, "someone-else").get, key)
+            return mine, theirs
+
+        mine, theirs = anyio.run(scenario)
+        self.assertEqual(mine, plan)
+        self.assertIsNone(theirs)
+        self.assertIsNone(SavedPlans(None, "owner").get(key))

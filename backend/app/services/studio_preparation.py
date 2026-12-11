@@ -121,7 +121,9 @@ def _evidence_outline(topic, project, evidence, observations):
                          source_count=len({row["paperId"] for row in evidence}))
 
 
-def prepare(ingestion, owner, project, owned, provider, operation):
+def prepare(ingestion, owner, project, owned, provider, operation, saved_plans=None):
+    """saved_plans: an optional durable store (get(key) / put(key, plan)) behind the short in-memory cache, so a
+    reopened project or a restarted backend reuses a completed plan for the same inputs instead of asking the model."""
     started = monotonic()
     topic = project["topic"].strip()
     inputs = {key: project.get(key, "") for key in PLAN_FIELDS}
@@ -152,7 +154,14 @@ def prepare(ingestion, owner, project, owned, provider, operation):
         key = ("studio_plan_v1", owner, project["id"], model, getattr(provider, "cache_version", None),
                fingerprint([topic, project.get("paperType"), inputs, versions, evidence]))
         cached = _cache.get(key)
-        log("MODEL ROUTING", operation, started, provider=getattr(provider, "name", "Gemini"), model=model, cache_hit=cached is not None)
+        saved_hit = False
+        if cached is None and saved_plans is not None:
+            cached = saved_plans.get(key)
+            saved_hit = cached is not None
+            if saved_hit:
+                _cache.put(key, cached)
+        log("MODEL ROUTING", operation, started, provider=getattr(provider, "name", "Gemini"), model=model,
+            cache_hit=cached is not None, saved_result_restored=saved_hit)
         try:
             if cached is None:
                 result["model_dispatch_count"] = 1
@@ -181,6 +190,8 @@ def prepare(ingestion, owner, project, owned, provider, operation):
                 if not cached["outline"] or not any(cached[field].strip() for field in PLAN_FIELDS):
                     raise WritingProviderError("empty_plan")
                 _cache.put(key, cached)
+                if saved_plans is not None:
+                    saved_plans.put(key, cached)
             by_id = {row["id"]: row for row in evidence}
             result.update(plan={field: cached[field] for field in (*PLAN_FIELDS, "paperType")},
                           outline=cached["outline"], origin="ai_review_required",

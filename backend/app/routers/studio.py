@@ -2,7 +2,9 @@
 import asyncio
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from functools import partial
+from anyio import from_thread
 from hashlib import sha256
 from io import BytesIO
 from time import monotonic
@@ -30,7 +32,7 @@ from ..services.publication_identity import extracted_paper_metadata
 from ..services.orchestra_materials import version as source_version
 from ..services.orchestra_runs import stable_hash
 from ..services.manuscript_plan import clean_keywords, valid_domain
-from ..services.reference_topics import ReferenceCache, gather_context, recommend_reference
+from ..services.reference_topics import ReferenceCache, fingerprint, gather_context, recommend_reference
 from ..services.evidence_recovery import (coverage_recovery_target, section_focus, eligible, known_keys, measure_coverage, record_keys, recovery_queries,
                                           research_questions, source_from_record)
 from ..services.reference_topics import screen_literature
@@ -41,7 +43,7 @@ from ..services.studio_preparation import prepare
 from ..services.studio_model_runtime import StudioSemanticVerifier
 from ..services.verification_gates import ready_for_research
 from ..services.studio_writing import LocalWritingAdapter, WritingProviderError, context_and_draft, section_kind
-from ..telemetry import stage
+from ..telemetry import event, stage
 from .papers import get_upload_lock, upload_paper
 
 reference_cache = ReferenceCache()
@@ -532,6 +534,46 @@ async def understand_topic(project_id: UUID, body: UnderstandRequest, request: R
     return {"plan": plan, "model_dispatch_count": usage.get("dispatch_count") or 0, "usage": usage}
 
 
+class SavedPlans:
+    """Completed research plans in the existing answer cache (TTL-indexed, owner-scoped), read and written from the
+    preparation worker thread. A cache failure never blocks preparation: it behaves as a miss."""
+    DAYS = 30
+
+    def __init__(self, collection, owner):
+        self.collection, self.owner = collection, owner
+
+    @staticmethod
+    def _id(key):
+        return "plan-" + fingerprint(list(key))
+
+    def get(self, key):
+        if self.collection is None:
+            return None
+        try:
+            row = from_thread.run(self.collection.find_one, {
+                "_id": self._id(key), "owner_id": self.owner, "kind": "studio_plan",
+                "expires": {"$gt": datetime.now(timezone.utc)}})
+        except Exception as exc:
+            event("studio_plan_cache", outcome="read_failed", error_type=type(exc).__name__)
+            return None
+        event("studio_plan_cache", outcome="saved_result_restored" if row else "cache_miss",
+              **({} if row else {"miss_reason": "no_saved_plan_for_these_inputs"}))
+        return row.get("plan") if row else None
+
+    def put(self, key, plan):
+        if self.collection is None:
+            return
+        now = datetime.now(timezone.utc)
+        try:
+            from_thread.run(partial(self.collection.update_one, upsert=True), {"_id": self._id(key)}, {"$set": {
+                # Stored as the JSON the API returns: the plan can hold values the database cannot encode directly.
+                "kind": "studio_plan", "owner_id": self.owner, "created": now, "plan": json.loads(json.dumps(plan, default=str)),
+                "expires": now + timedelta(days=self.DAYS)}})
+            event("studio_plan_cache", outcome="saved")
+        except Exception as exc:
+            event("studio_plan_cache", outcome="write_failed", error_type=type(exc).__name__)
+
+
 @router.post("/{project_id}/prepare")
 async def prepare_research(project_id: UUID, body: PrepareResearch, request: Request,
                            user: UserResponse = Depends(get_current_user)):
@@ -557,7 +599,8 @@ async def prepare_research(project_id: UUID, body: PrepareResearch, request: Req
     accounted = runtime.scoped(operation) if runtime else None
     if accounted:
         provider = GeminiReferenceTopics(accounted)
-    result = await run_in_threadpool(prepare, request.app.state.ingestion_service, user.id, project, owned, provider, operation)
+    result = await run_in_threadpool(prepare, request.app.state.ingestion_service, user.id, project, owned, provider, operation,
+                                     SavedPlans(getattr(request.app.state, "answer_cache", None), user.id))
     if accounted:
         result["model_dispatch_count"] = accounted.dispatches
         if accounted.name == "Ollama" and result.get("model_error"):

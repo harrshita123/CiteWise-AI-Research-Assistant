@@ -8,6 +8,7 @@ import { referencePlanFor, type ReferenceTopics, type ResearchDirection } from "
 import LiteratureMatrix from "./LiteratureMatrix";
 import { discoveryHandoff, recommendationSource, sameSource, stageReferenceSources } from "./academicDiscovery";
 import { loadReferenceTopics, recoverStudioEvidence, understandTopic, type EvidenceRecovery } from "./studioApi";
+import { recoveryKey, savedOutline } from "./restoration";
 import { librarySource, SourceCard, SourceWorkspace } from "./StudioSources";
 import { PreparationSummary, useResearchPreparation } from "./StudioPreparation";
 
@@ -181,7 +182,8 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
   const rows = sourceReadiness(project, papers);
   const summary = readinessSummary(rows, project.candidates.length);
   const matrixRows = Object.keys(research.preparation?.matrix?.notes ?? project.literatureReview?.notes ?? {}).length;
-  const outline = research.preparation?.outline ?? [];
+  // A reopened project shows its saved outline (or its written sections) instead of waiting for a new preparation.
+  const outline = research.preparation?.outline ?? savedOutline(project);
   // Publication checks run in the background after a PDF is stored; refresh the Library view until they settle.
   useEffect(() => {
     if (!refreshLibrary || !summary.checking) return;
@@ -196,7 +198,7 @@ export function StudioResearch({ project, update, papers, onWrite, accountReady,
         ? `${summary.indexed} indexed · ${summary.verified} publication${summary.verified === 1 ? "" : "s"} verified${summary.checking ? ` · ${summary.checking} being checked` : ""}`
         : "Waiting for sources" },
     { label: "Analyzing literature and evidence", done: matrixRows > 0, detail: research.preparing ? "Comparing studies and finding gaps…" :
-      matrixRows ? `${matrixRows} papers compared · ${research.preparation?.opportunities.length ?? 0} possible gaps` : "Waiting for evidence" },
+      matrixRows ? `${matrixRows} papers compared · ${research.preparation?.opportunities.length ?? project.gaps.length} possible gaps` : "Waiting for evidence" },
     { label: "Preparing the research outline", done: outline.length > 0, detail: research.preparing ? "Creating your outline…" : outline.length ? `${outline.length} sections planned` : "Waiting for evidence" },
   ];
   const ready = Boolean(research.preparation && !research.stale && (outline.length || research.preparation.plan));
@@ -306,10 +308,10 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
       const response = await recoverStudioEvidence(latest.current.id, version, target, checkQuestionCoverage);
       const current = latest.current;
       const fresh = response.sources.filter(source => !current.candidates.some(row => sameSource(row, source)));
-      if (fresh.length) {
-        // Choosing this action approves the relevant, already indexed sources it finds; each can still be removed.
-        update({ candidates: [...current.candidates, ...fresh], approved: [...current.approved, ...fresh.map(source => source.id)] });
-      }
+      const approved = [...current.approved, ...fresh.map(source => source.id)];
+      // Choosing this action approves the relevant, already indexed sources it finds; each can still be removed.
+      update({ ...(fresh.length && { candidates: [...current.candidates, ...fresh], approved }),
+        evidenceRecoveredFor: recoveryKey(current.topic, approved, target) });
       setResult(response);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Evidence search didn’t finish. Try again.");
@@ -320,9 +322,13 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
     }
   }, [onRecovering, syncProject, target, update]);
   const autoAttempted = useRef(false);
+  // Reopening a project never repeats a finished search: the automatic search runs only when its inputs changed
+  // since the last completed one, and not once the manuscript has text (the author can still search explicitly).
+  const unchanged = project.evidenceRecoveredFor === recoveryKey(project.topic, project.approved, target);
+  const manuscriptWritten = project.sections.some(section => section.body?.trim());
   useEffect(() => {
     if (!project.autoRecoverEvidence || !accountReady || approvedPending || retrieving ||
-        autoAttempted.current) return;
+        autoAttempted.current || unchanged || manuscriptWritten) return;
     const key = `citewise:recovery:${project.id}`;
     try {
       if (sessionStorage.getItem(key)) return;
@@ -330,7 +336,7 @@ function EvidencePanel({ project, update, indexed, accountReady, syncProject, re
     } catch { /* Use the in-memory guard when browser storage is unavailable. */ }
     autoAttempted.current = true;
     void recover(true);
-  }, [accountReady, approvedPending, project.autoRecoverEvidence, project.id, recover, retrieving]);
+  }, [accountReady, approvedPending, manuscriptWritten, project.autoRecoverEvidence, project.id, recover, retrieving, unchanged]);
   const coverage = result?.coverage ?? [];
   return <section className="studio-item studio-stack" aria-label="Evidence">
     <div className="studio-actions"><div className="studio-grow"><h3>Evidence</h3>

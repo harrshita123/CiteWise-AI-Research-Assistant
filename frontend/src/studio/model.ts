@@ -83,6 +83,9 @@ export type ManuscriptTable = { id: string; kind: string; title: string; caption
   sourceIds?: string[]; accepted?: boolean; dismissed?: boolean };
 export type Project = {
   autoRecoverEvidence?: boolean;
+  /** What the last completed evidence search was run for (topic, approved sources, target). Automatic searches
+   * run again only when this changes; "Find more accessible sources" always runs. */
+  evidenceRecoveredFor?: string;
   /** Set only when the author explicitly confirms they reviewed the manuscript. */
   authorReviewed?: boolean;
   /** The topic text the current research brief was prepared for. */
