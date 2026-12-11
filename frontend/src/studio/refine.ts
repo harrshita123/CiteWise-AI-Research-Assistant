@@ -391,3 +391,23 @@ export const OUTCOME_TEXT: Record<Outcome, string> = {
   unchanged: "No meaningful improvement was generated for this writing style.",
   refused: "We couldn't safely improve this passage. Your original text is unchanged.",
 };
+
+/** A saved, unfinished or awaiting-review refinement run turned back into the request the stage would have made, so a
+ * reopened project shows its pending proposal. Only when the section still holds exactly the text it was made for:
+ * a proposal for older text is never shown as current. Synonym and proofreading runs are not restored. */
+export function restoredRequest(run: { id: string; task?: string; status?: string; artifacts?: { role?: string; data?: unknown }[] },
+  sections: { id: string; body?: string }[]) {
+  if (run.task !== "refine_text" || !["awaiting_review", "running", "queued"].includes(run.status ?? "")) return null;
+  const data = (run.artifacts ?? []).find(row => row.role === "polish")?.data as
+    { operation?: string; mode?: string; summary_style?: string; section_id?: string; start?: number; end?: number; original?: string } | undefined;
+  if (!data || typeof data.start !== "number" || typeof data.end !== "number" || !data.section_id) return null;
+  const section = sections.find(row => row.id === data.section_id);
+  const body = section?.body ?? "";
+  if (!section || body.slice(data.start, data.end) !== (data.original ?? "")) return null;
+  const tool = data.operation === "rewrite" ? "paraphrase" : data.operation === "summarize" ? "summarize" : null;
+  if (!tool || !data.mode) return null;
+  const modeKey = tool === "summarize" ? `summarize:${data.summary_style ?? "key_points"}` : data.mode;
+  const scope = { start: data.start, end: data.end };
+  return { key: requestKey(section.id, body, { ...scope, kind: "section", words: 0 }, tool, modeKey), runId: run.id, tool,
+    mode: data.mode, sectionId: section.id, start: data.start, end: data.end, attempt: 0 };
+}

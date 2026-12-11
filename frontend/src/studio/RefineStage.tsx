@@ -3,12 +3,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { FOCUS_MODE_EVENT } from "../components/WorkspaceLayout";
 import "../styles/refine.css";
 import type { Project } from "./model";
-import { orchestraRun, performRunAction, startOrchestra, type OrchestraRun } from "./orchestraApi";
+import { orchestraRun, orchestraRuns, performRunAction, startOrchestra, type OrchestraRun } from "./orchestraApi";
 import { isActive } from "./runSync";
 import { wordDiff } from "./sectionEditing";
 import {
   MORE_MODES, OPERATION_LABEL, OUTCOME_TEXT, PRIMARY_MODES, REFINE_MODES, STRENGTHS, autoScope, diffSummary, failureAdvice,
-  hashText, historyPairs, localSynonyms, modeLabel, outcomeOf, plainReason, proposalText, protectedRanges, readableDiff, readingLabel,
+  hashText, historyPairs, localSynonyms, modeLabel, outcomeOf, plainReason, proposalText, protectedRanges, readableDiff, readingLabel, restoredRequest,
   requestKey, scopeLabel, textStats, wordAt, type AutoScope, type ProtectedItem, type RefineMode, type RefineResult, type Strength,
   type Suggestion,
 } from "./refine";
@@ -140,6 +140,25 @@ export default function RefineStage({ project, update, accountReady, syncProject
   const result = resultOf(run)[0];
   const running = !!run && isActive(run);
   const anyActive = Object.values(runs).some(isActive);
+
+  // Reopening the project shows proposals that were waiting for review (or still running) from the saved runs,
+  // instead of offering to generate them again. Read-only: nothing is started here.
+  useEffect(() => {
+    if (!accountReady) return;
+    const controller = new AbortController();
+    void orchestraRuns(project.id, controller.signal).then(async stored => {
+      const pending = stored.filter(row => row.task === "refine_text" && ["awaiting_review", "running", "queued"].includes(row.status));
+      const full = await Promise.all(pending.slice(0, 12).map(row => orchestraRun(project.id, row.id, controller.signal).catch(() => null)));
+      const restored = full.flatMap(row => {
+        const request = row ? restoredRequest(row, latest.current.sections) : null;
+        return row && request ? [{ run: row, request }] : [];
+      });
+      if (!restored.length || controller.signal.aborted) return;
+      setRuns(rows => ({ ...Object.fromEntries(restored.map(item => [item.run.id, item.run])), ...rows }));
+      setRequests(rows => ({ ...Object.fromEntries(restored.map(item => [item.request.key, item.request as Request])), ...rows }));
+    }).catch(() => { /* restoring is best effort; the author can still improve the section */ });
+    return () => controller.abort();
+  }, [accountReady, project.id]);
 
   // Unsaved edits survive section switches, stage changes and a reload in this tab.
   useEffect(() => {

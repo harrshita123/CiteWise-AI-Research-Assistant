@@ -168,3 +168,17 @@ test("results are described honestly: a spelling fix is minor, never a rewrite",
   assert.match(refine.OUTCOME_TEXT.refused, /original text is unchanged/);
   assert.match(refine.plainReason("protected_content_moved"), /research value, name or citation/);
 });
+
+test("a reopened project restores a pending proposal only for the text it was made for", () => {
+  const body = "First sentence here. Second sentence here.";
+  const run = { id: "r1", task: "refine_text", status: "awaiting_review", artifacts: [{ role: "polish", data: {
+    operation: "rewrite", mode: "academic", section_id: "s1", start: 0, end: body.length, original: body } }] };
+  const restored = refine.restoredRequest(run, [{ id: "s1", body }]);
+  assert.equal(restored.runId, "r1");
+  assert.equal(restored.tool, "paraphrase");
+  assert.equal(restored.key, refine.requestKey("s1", body, { start: 0, end: body.length, kind: "section", words: 0 }, "paraphrase", "academic"));
+  assert.equal(refine.restoredRequest(run, [{ id: "s1", body: body + " Edited." }]).runId, "r1");  // the range itself is unchanged
+  assert.equal(refine.restoredRequest(run, [{ id: "s1", body: "Changed text entirely." }]), null);
+  assert.equal(refine.restoredRequest({ ...run, status: "accepted" }, [{ id: "s1", body }]), null);
+  assert.equal(refine.restoredRequest({ ...run, task: "manuscript" }, [{ id: "s1", body }]), null);
+});
