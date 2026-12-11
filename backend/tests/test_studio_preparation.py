@@ -493,3 +493,33 @@ class SavedPlansStoreTests(unittest.TestCase):
         self.assertEqual(mine, plan)
         self.assertIsNone(theirs)
         self.assertIsNone(SavedPlans(None, "owner").get(key))
+
+
+class ConcurrentPreparationTests(unittest.TestCase):
+    def test_a_second_preparation_waits_for_the_running_one_instead_of_running_alongside_it(self):
+        import asyncio
+        from uuid import uuid4
+        from app.routers import studio
+        running, overlaps, order = 0, [], []
+
+        async def slow(project_id, body, request, user):
+            nonlocal running
+            running += 1
+            overlaps.append(running)
+            order.append("start")
+            await asyncio.sleep(0.05)
+            running -= 1
+            order.append("end")
+            return {"ok": True}
+
+        user = SimpleNamespace(id="owner")
+        project = uuid4()
+
+        async def scenario():
+            with patch.object(studio, "_prepare_research", slow):
+                return await asyncio.gather(*(studio.prepare_research(project, None, None, user) for _ in range(3)))
+
+        results = asyncio.run(scenario())
+        self.assertEqual(results, [{"ok": True}] * 3)
+        self.assertEqual(max(overlaps), 1)
+        self.assertEqual(order, ["start", "end"] * 3)

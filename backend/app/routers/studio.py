@@ -574,9 +574,24 @@ class SavedPlans:
             event("studio_plan_cache", outcome="write_failed", error_type=type(exc).__name__)
 
 
+_preparation_locks: dict[tuple, asyncio.Lock] = {}
+
+
 @router.post("/{project_id}/prepare")
 async def prepare_research(project_id: UUID, body: PrepareResearch, request: Request,
                            user: UserResponse = Depends(get_current_user)):
+    """One preparation per owner and project at a time. A reopen or refresh while one runs waits for it and then
+    reuses the plan it saved, instead of starting a second model request (which the model queue would refuse)."""
+    key = (user.id, str(project_id))
+    lock = _preparation_locks.setdefault(key, asyncio.Lock())
+    waited = lock.locked()
+    async with lock:
+        if waited:
+            event("studio_prepare", outcome="duplicate_request_prevented", operation_id=str(project_id))
+        return await _prepare_research(project_id, body, request, user)
+
+
+async def _prepare_research(project_id: UUID, body: PrepareResearch, request: Request, user: UserResponse):
     operation = str(project_id)
     saved = await repository(request).find(user.id, operation)
     if not saved or saved["version"] != body.version:
