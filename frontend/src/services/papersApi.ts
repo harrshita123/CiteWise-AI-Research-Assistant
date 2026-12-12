@@ -39,6 +39,21 @@ export type Paper = {
   }) | null;
 };
 
+/** The paper's publication title: its verified record's title, or (when several editions match and none is chosen) the
+ * title every edition agrees on, as the server uses for draft references. Falls back to the file name. Display only. */
+export function paperTitle(paper: Pick<Paper, "filename" | "publication_identity"> | null | undefined): string {
+  if (!paper) return "";
+  const identity = paper.publication_identity;
+  if (identity?.title) return identity.title;
+  const editions = (identity?.editions ?? []).filter(row => row.title);
+  const key = (value: string) => value.replace(/[^\p{L}\p{N}\s]/gu, " ").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+  if (identity?.reason_code === "ambiguous_editions" && editions.length
+      && editions.every(row => key(row.title!) === key(editions[0].title!))) {
+    return editions.map(row => row.title!).sort((a, b) => (b.match(/\p{Lu}/gu)?.length ?? 0) - (a.match(/\p{Lu}/gu)?.length ?? 0))[0];
+  }
+  return paper.filename;
+}
+
 /** One academic record that matched the PDF's title and authors when several editions match. */
 export type PublicationEdition = AcademicMetadata & {
   key: string; status: string; publication_type?: string; source?: string; source_url?: string | null;

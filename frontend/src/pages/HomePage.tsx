@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
-import { getPaperSummary, listPapers, paperFileUrl, Paper, PaperApiError, PaperSummary } from "../services/papersApi";
+import { getPaperSummary, listPapers, paperFileUrl, paperTitle, Paper, PaperApiError, PaperSummary } from "../services/papersApi";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -92,7 +92,7 @@ export default function HomePage() {
               <h2 id="continue-title">Continue with your research</h2>
               {latestReady ? <div className="home-featured-paper">
                 <span className="home-paper-cover"><WorkspaceIcon name="file" size={52} /><small>PDF</small></span>
-                <div><h3>{latestReady.filename}</h3><p>{latestReady.page_count} {latestReady.page_count === 1 ? "page" : "pages"} · {latestReady.chunk_count} evidence chunks</p><span>Added {displayDate(latestReady.created_at)}</span></div>
+                <div><h3>{paperTitle(latestReady)}</h3><p>{latestReady.page_count} {latestReady.page_count === 1 ? "page" : "pages"} · {latestReady.chunk_count} evidence chunks</p><span>Added {displayDate(latestReady.created_at)}</span></div>
                 <div className="home-featured-actions">
                   <Link className="home-outline-link" to={`/research?paper=${encodeURIComponent(latestReady.id)}`}>Ask this paper <WorkspaceIcon name="arrow" size={16} /></Link>
                   <a href={paperFileUrl(latestReady.id)} target="_blank" rel="noopener noreferrer">Open PDF ↗</a>
@@ -103,7 +103,7 @@ export default function HomePage() {
             <section className="home-card home-recent" aria-labelledby="recent-title">
               <div className="home-card-header"><h2 id="recent-title">Recent papers</h2><Link to="/papers">View all papers <WorkspaceIcon name="chevron" size={16} /></Link></div>
               {recent.length ? <div className="home-table-wrap"><table><thead><tr><th>Paper</th><th>Status</th><th>Added</th><th><span className="sr-only">Open</span></th></tr></thead><tbody>
-                {recent.map((paper) => <tr key={paper.id}><td><span className="home-table-paper"><WorkspaceIcon name="file" size={18} /><span>{paper.filename}</span></span></td><td><PaperStatus status={paper.status} /></td><td>{displayDate(paper.created_at)}</td><td>{paper.status === "ready" ? <a aria-label={`View ${paper.filename} PDF`} href={paperFileUrl(paper.id)} target="_blank" rel="noopener noreferrer"><WorkspaceIcon name="arrow" size={18} /></a> : <Link aria-label={`View ${paper.filename} status`} to={`/papers?paper=${encodeURIComponent(paper.id)}`}><WorkspaceIcon name="arrow" size={18} /></Link>}</td></tr>)}
+                {recent.map((paper) => <tr key={paper.id}><td><span className="home-table-paper"><WorkspaceIcon name="file" size={18} /><span>{paperTitle(paper)}</span></span></td><td><PaperStatus status={paper.status} /></td><td>{displayDate(paper.created_at)}</td><td>{paper.status === "ready" ? <a aria-label={`View ${paper.filename} PDF`} href={paperFileUrl(paper.id)} target="_blank" rel="noopener noreferrer"><WorkspaceIcon name="arrow" size={18} /></a> : <Link aria-label={`View ${paper.filename} status`} to={`/papers?paper=${encodeURIComponent(paper.id)}`}><WorkspaceIcon name="arrow" size={18} /></Link>}</td></tr>)}
               </tbody></table></div> : <div className="home-empty"><p>No papers yet. Upload a PDF to start your library.</p></div>}
             </section>
           </div>
@@ -116,7 +116,7 @@ export default function HomePage() {
               {user.role === "admin" && <Link to="/admin"><span className="home-action-icon"><WorkspaceIcon name="user" size={28} /></span><span><strong>Admin access</strong><small>View user accounts</small></span><WorkspaceIcon name="chevron" size={19} /></Link>}
             </section>
             <section className="home-card home-processing" aria-labelledby="processing-title"><div className="home-card-header"><h2 id="processing-title">Ingestion status</h2><Link to="/papers?status=processing">View processing <WorkspaceIcon name="chevron" size={16} /></Link></div>
-              {inProgress.length ? <ul>{inProgress.map((paper) => <li key={paper.id}><WorkspaceIcon name="file" size={19} /><span><strong>{paper.filename}</strong><PaperStatus status={paper.status} /></span></li>)}</ul> : <p>All your recent papers are ready. New uploads will show their status here.</p>}
+              {inProgress.length ? <ul>{inProgress.map((paper) => <li key={paper.id}><WorkspaceIcon name="file" size={19} /><span><strong>{paperTitle(paper)}</strong><PaperStatus status={paper.status} /></span></li>)}</ul> : <p>All your recent papers are ready. New uploads will show their status here.</p>}
             </section>
           </div>
         </div>

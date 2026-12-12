@@ -2,7 +2,7 @@ import { wholeSentences } from "../services/passageText";
 import { Component, FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AuthApiError, getCurrentUser, SignedInUser } from "../services/authApi";
-import { getPaper, listReadyPapers, paperFileUrl, Paper, PaperApiError } from "../services/papersApi";
+import { getPaper, listReadyPapers, paperFileUrl, paperTitle as publicationTitle, Paper, PaperApiError } from "../services/papersApi";
 import ComparePapers from "../components/ComparePapers";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import { alternativeQuestions, answerGenerationAvailable, askPaper, AskResult, externalSourceKind, followUpQuestions, type ModelStatus, getConversation, RecommendationRequestError, RecommendationResult, RecommendedQuestion, ResearchApiError, RetrievedPassage, SavedMessage, saveAnswerFeedback, searchPaper, starterQuestions, retryVerification } from "../services/researchApi";
@@ -552,7 +552,7 @@ export default function ResearchPage() {
   const conversationActive = Boolean(conversationId || requestedConversation || messages.length || pendingQuestion || failedQuestion || answerResult || result);
   const paper = papers.find(item => item.id === paperId);
 
-  const paperTitle = paper?.publication_identity?.title || paper?.filename;
+  const paperTitle = paper ? publicationTitle(paper) : undefined;
 
   return <>
     <main className={`paper-main research-main research-chat${conversationActive ? " research-active" : ""}`}>
@@ -719,7 +719,7 @@ export default function ResearchPage() {
               <button className="research-attach-button" type="button" title="Choose a Library PDF" aria-label="Choose a Library PDF" disabled={busy} onClick={() => { paperSelectRef.current?.focus(); try { paperSelectRef.current?.showPicker?.(); } catch { /* Keyboard focus remains on the selector. */ } }}><WorkspaceIcon name="paperclip" size={19} /></button>
               <select ref={paperSelectRef} aria-label="Select Library PDF" value={paperId} disabled={busy} onChange={(event) => { openedFromRouteRef.current = null; setParams(event.target.value ? { paper: event.target.value } : {}, { replace: true }); selectPaper(event.target.value); }}>
                 <option value="">Select a PDF from Library</option>
-                {papers.map((paper) => <option key={paper.id} value={paper.id}>{paper.filename}</option>)}
+                {papers.map((paper) => <option key={paper.id} value={paper.id}>{publicationTitle(paper)}</option>)}
               </select>
               {!demoMode && <ComparePapers key={paperId} papers={papers} currentPaperId={paperId} />}
               {privateDevice && <button className="research-web-toggle" type="button" disabled={busy}

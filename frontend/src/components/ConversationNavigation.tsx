@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type MouseEvent, type SetSt
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Conversation, deleteConversation, updateConversation } from "../services/researchApi";
-import type { Paper } from "../services/papersApi";
+import { paperTitle, type Paper } from "../services/papersApi";
 import { conversationViews } from "../utils/conversationViews";
 import WorkspaceIcon from "./WorkspaceIcon";
 
@@ -96,7 +96,8 @@ export default function ConversationNavigation({ conversations, papers, setConve
   }
 
   function row(conversation: Conversation, view: string) {
-    const filename = conversation.paper_filename ?? "Paper unavailable";
+    const libraryPaper = papers.find((paper) => paper.id === conversation.paper_id);
+    const filename = libraryPaper ? paperTitle(libraryPaper) : conversation.paper_filename ?? "Paper unavailable";
     return <li key={conversation.id} className={selectedId === conversation.id ? "selected" : ""}>
       {renaming?.id === conversation.id && renaming.view === view ?
         <form className="research-history-rename" onSubmit={(event) => { event.preventDefault();
@@ -133,8 +134,8 @@ export default function ConversationNavigation({ conversations, papers, setConve
             <button type="button" className="research-history-folder-toggle" aria-expanded={openFolders.has(paperId)}
               onClick={() => setOpenFolders((current) => { const next = new Set(current); if (next.has(paperId)) next.delete(paperId); else next.add(paperId); return next; })}>
               <span aria-hidden="true">{openFolders.has(paperId) ? "▾" : "▸"}</span>
-              <span title={papers.find((paper) => paper.id === paperId)?.filename ?? items[0]?.paper_filename ?? "Paper unavailable"}>
-                {papers.find((paper) => paper.id === paperId)?.filename ?? items[0]?.paper_filename ?? "Paper unavailable"}
+              <span title={(() => { const found = papers.find((paper) => paper.id === paperId); return found ? paperTitle(found) : items[0]?.paper_filename ?? "Paper unavailable"; })()}>
+                {(() => { const found = papers.find((paper) => paper.id === paperId); return found ? paperTitle(found) : items[0]?.paper_filename ?? "Paper unavailable"; })()}
               </span>
               <small>{items.length}</small>
             </button>

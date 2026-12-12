@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { Paper } from "../services/papersApi";
+import { paperTitle, type Paper } from "../services/papersApi";
 import type { Source } from "./model";
 
 export type ReferenceChoice = { type: "library"; id: string } | { type: "upload"; file: File };
@@ -33,7 +33,7 @@ export default function ReferencePicker({ papers, reference, pendingId, busy, li
         <option value="" disabled>Choose a paper</option>
         {selected && !selectable.some(paper => paper.id === selected) &&
           <option value={selected}>{reference?.paperId === selected ? reference.title : "Selected paper"}</option>}
-        {selectable.map(paper => <option key={paper.id} value={paper.id}>{paper.filename}{paper.status === "processing" ? " (processing)" : ""}</option>)}
+        {selectable.map(paper => <option key={paper.id} value={paper.id}>{paperTitle(paper)}{paper.status === "processing" ? " (processing)" : ""}</option>)}
       </select></label>
       {libraryState === "failed" && <button type="button" className="studio-button secondary" onClick={refresh}>Retry loading Library</button>}
     </> : <label>Choose a PDF<input type="file" accept=".pdf,application/pdf" onChange={event => {

@@ -1,7 +1,7 @@
 import { serverTime } from "../utils/serverTime";
 import { useRef, useState } from "react";
 import { comparePapers, type CompareResult } from "../services/researchApi";
-import { paperFileUrl, type Paper } from "../services/papersApi";
+import { paperFileUrl, paperTitle, type Paper } from "../services/papersApi";
 
 const STATUS: Record<string, string> = {
   answered: "Answered from the selected papers", partially_supported: "Partly answered",
@@ -46,7 +46,7 @@ export default function ComparePapers({ papers, currentPaperId }: { papers: Pape
     <fieldset disabled={busy}>
       <legend>Choose two to four papers</legend>
       {ready.map(paper => <label key={paper.id}><input type="checkbox" checked={selected.includes(paper.id)}
-        disabled={!selected.includes(paper.id) && selected.length >= 4} onChange={() => toggle(paper.id)} />{paper.filename}</label>)}
+        disabled={!selected.includes(paper.id) && selected.length >= 4} onChange={() => toggle(paper.id)} />{paperTitle(paper)}</label>)}
     </fieldset>
     <label className="research-compare-question">Question
       <textarea rows={2} maxLength={1000} value={question} disabled={busy} onChange={event => setQuestion(event.target.value)}

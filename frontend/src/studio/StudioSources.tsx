@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { listPapers, paperFileUrl, type Paper } from "../services/papersApi";
+import { getPaper, listPapers, paperFileUrl, paperTitle, type Paper } from "../services/papersApi";
 import { fullTextNote, safeUrl, studioLog, type Project, type Source } from "./model";
 
 export function librarySource(paper: Paper): Source {
   const identity = paper.publication_identity;
   return {
-    id: paper.id, title: identity?.title || paper.filename, authors: identity?.authors?.join(", ") ?? "",
+    id: paper.id, title: paperTitle(paper), authors: identity?.authors?.join(", ") ?? "",
     date: identity?.year?.toString() ?? "", url: safeUrl(identity?.source_url ?? ""),
     doi: identity?.doi, venue: identity?.venue, abstract: identity?.abstract,
     identity: identity?.status?.replaceAll("_", " ") ?? "Not checked", provenance: "Library", paperId: paper.id,
@@ -46,11 +46,27 @@ export function useStudioLibrary(operation: string) {
   return { papers, state, refresh: () => setRevision(value => value + 1) };
 }
 
+/** A library source saved under its file name is shown by its publication title (display only; the project is unchanged). */
+function useDisplayTitle(source: Source) {
+  const [title, setTitle] = useState(source.title);
+  useEffect(() => {
+    setTitle(source.title);
+    if (!source.paperId || !/\.pdf$/i.test(source.title)) return;
+    let active = true;
+    getPaper(source.paperId, 0, 1).then(detail => {
+      if (active && detail.paper.filename === source.title) setTitle(paperTitle(detail.paper));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [source.paperId, source.title]);
+  return title;
+}
+
 export function SourceCard({ source, children }: { source: Source; children?: React.ReactNode }) {
   const url = safeUrl(source.url);
   const pdf = safeUrl(source.pdfUrl ?? "");
+  const title = useDisplayTitle(source);
   return <article className="studio-item">
-    <strong>{source.title}</strong>
+    <strong>{title}</strong>
     <small>{[source.authors, source.date, source.venue, source.publicationType?.replaceAll("-", " "),
       source.providers?.join(" / ") || source.provenance, source.identity].filter(Boolean).join(" · ")}</small>
     {source.doi && <small>DOI {source.doi}</small>}

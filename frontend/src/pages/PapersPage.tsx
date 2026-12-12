@@ -5,7 +5,7 @@ import type { ConversationState } from "../components/WorkspaceLayout";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import PaperDiscovery from "../components/PaperDiscovery";
 import { getCurrentUser, SignedInUser } from "../services/authApi";
-import { choosePublicationEdition, deletePaper, getLibraryPaper, invalidateReadyPapers, listPapers, paperFileUrl, Paper, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
+import { choosePublicationEdition, deletePaper, getLibraryPaper, invalidateReadyPapers, listPapers, paperFileUrl, paperTitle, Paper, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
 
 export default function PapersPage() {
   const { demoMode } = useOutletContext<ConversationState>();
@@ -324,7 +324,7 @@ export default function PapersPage() {
                       <button type="button" disabled={busy || deletingId !== null} aria-pressed={selected?.paper.id === paper.id}
                         onClick={() => void selectPaper(paper)}>
                         <span className="library-file-icon"><WorkspaceIcon name="file" size={21} /></span>
-                        <span className="library-file-name"><strong>{paper.filename}</strong><small>{paper.page_count} pages</small></span>
+                        <span className="library-file-name"><strong>{paperTitle(paper)}</strong><small>{paperTitle(paper) !== paper.filename ? `${paper.filename} · ` : ""}{paper.page_count} pages</small></span>
                         <span className={`paper-status ${paper.status}`}>{paper.status === "not_research" ? "Not a research paper" : paper.status === "ready" ? "Ready for Research" : paper.status === "needs_review" ? "Needs Review" : paper.status}</span>
                       </button>
                       {(paper.status === "ready" || paper.status === "not_research") && <button type="button" className="secondary-button paper-list-view" disabled={busy || deletingId !== null}
