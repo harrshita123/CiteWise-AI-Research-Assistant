@@ -132,7 +132,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   async function previewAs(final: boolean, allowUnverifiedDraft = false) {
     setBlocked(undefined);
     try {
-      await renderPreview(await syncProject(project), final, allowUnverifiedDraft);
+      // A draft preview is always a marked draft: unverified references are flagged in the PDF instead of blocking it.
+      // Final validation keeps every publication requirement.
+      await renderPreview(await syncProject(project), final, allowUnverifiedDraft || !final);
     } catch (failure) {
       if (!final && failure instanceof UnverifiedReferencesError) {
         setBlocked({ format: "preview", references: failure.references });

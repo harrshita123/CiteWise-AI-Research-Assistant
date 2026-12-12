@@ -134,6 +134,15 @@ class RenderingTests(unittest.TestCase):
         lncs = {row["code"] for row in structural_checks(canonical(project, META), PROFILES["springer_lncs"], final=False)}
         self.assertIn("missing_disclosure_of_interests", lncs)
 
+    def test_general_article_renders_and_validates_for_the_preview(self):
+        from app.routers.formatting import FORMATTED
+        self.assertIn("article", FORMATTED)
+        from app.services.orchestra_export import manuscript_files
+        files = manuscript_files(PROJECT, META, "article")
+        self.assertIn("\\documentclass", files["manuscript.tex"].decode())
+        codes = {row["code"] for row in structural_checks(canonical(PROJECT, META), PROFILES["article"], final=False)}
+        self.assertNotIn("missing_disclosure_of_interests", codes)
+
     def test_user_text_cannot_inject_latex_commands(self):
         hostile = {**PROJECT, "title": "\\input{/etc/passwd} \\write18{rm -rf /}", "sections": [
             {"id": "intro", "title": "Introduction \\def\\x{y}", "body": "Text with \\immediate\\write18{id} and $math$ and }{ braces."}]}
@@ -211,12 +220,15 @@ class ServiceTests(unittest.TestCase):
             first = await format_manuscript(state, settings, "owner", "p", record, META, "ieee_conference")
             second = await format_manuscript(state, settings, "owner", "p", record, META, "springer_lncs")
             again = await format_manuscript(state, settings, "owner", "p", record, META, "ieee_conference")
-            return first, second, again
-        first, second, again = asyncio.run(scenario())
+            article = await format_manuscript(state, settings, "owner", "p", record, META, "article")
+            return first, second, again, article
+        first, second, again, article = asyncio.run(scenario())
+        self.assertEqual(article["model_calls"], 0)
+        self.assertNotEqual(article["_id"], first["_id"])
         self.assertEqual(transport.mock_calls, [])
         self.assertEqual((first["model_calls"], second["model_calls"]), (0, 0))
         self.assertEqual(again["_id"], first["_id"])
-        self.assertEqual(len(state.formatting_artifacts.rows), 2)
+        self.assertEqual(len(state.formatting_artifacts.rows), 3)
         self.assertEqual(first["validation"]["status"], "compiler_unavailable")
         self.assertNotEqual(first["validation"]["label"], "Template validation completed")
 

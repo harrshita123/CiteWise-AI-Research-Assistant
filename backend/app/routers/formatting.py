@@ -22,7 +22,7 @@ from ..telemetry import event
 
 router = APIRouter(prefix="/api/v1/studio/projects", tags=["formatting"])
 Template = Literal["article", "ieee_conference", "springer_lncs", "cvpr2025", "iclr2025"]
-FORMATTED = {"ieee_conference", "springer_lncs"}
+FORMATTED = {"article", "ieee_conference", "springer_lncs"}
 
 
 class FormatRequest(BaseModel):
@@ -71,7 +71,7 @@ async def format_project(project_id: UUID, body: FormatRequest, request: Request
     check_origin(request)
     app, project_id = state(request), str(project_id)
     if body.template not in FORMATTED:
-        raise HTTPException(422, "Use Export for this template; the formatting preview supports IEEE Conference and Springer LNCS.")
+        raise HTTPException(422, "Use Export for this template; the formatting preview supports General Article, IEEE Conference and Springer LNCS.")
     record = await project_record(app, user.id, project_id, body.version)
     project = record["project"]
     references = [{"id": row["id"], "paperId": row.get("paperId")} for row in project.get("candidates", [])

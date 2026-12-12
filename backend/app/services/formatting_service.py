@@ -14,8 +14,9 @@ from .compile_queue import compile_queue
 from .orchestra_compiler import CompileFailed, compile_pdf_with_log, compiler_available
 from .orchestra_export import UnverifiedReferences
 from .writing_errors import WritingProviderError
-from .publication_templates import (PROFILES, RENDERER_VERSION, log_checks, manuscript_revision, pdf_checks, render_latex,
-                                    structural_checks)
+from .orchestra_export import manuscript_files
+from .publication_templates import (PROFILES, RENDERER_VERSION, canonical, log_checks, manuscript_revision, pdf_checks,
+                                    render_latex, structural_checks)
 
 
 async def originality_gate(state, owner, project_id, project) -> dict:
@@ -76,7 +77,12 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
         return cached
     event("MANUSCRIPT_RENDER_STARTED", project_id=project_id, template=template)
     try:
-        files, doc = render_latex(project, paper_meta, template, figures, disclosure, citation_style, allow_unverified, revision)
+        if profile["renderer"] == "orchestra":
+            # General Article: the same LaTeX source as its export, validated against the article profile.
+            doc = canonical(project, paper_meta, citation_style, allow_unverified)
+            files = manuscript_files(project, paper_meta, template, figures, disclosure, citation_style, allow_unverified)
+        else:
+            files, doc = render_latex(project, paper_meta, template, figures, disclosure, citation_style, allow_unverified, revision)
     except UnverifiedReferences:
         raise
     issues = structural_checks(doc, profile, final)

@@ -15,7 +15,7 @@ export default function PublicationFormatting({ project, updatePublication: setP
   const authors = publication.authors ?? [];
   const profile = templates.find(row => row.id === template);
   const wide = publication.full_width_figures ?? [];
-  const previewSupported = template === "ieee_conference" || template === "springer_lncs";
+  const previewSupported = template === "article" || template === "ieee_conference" || template === "springer_lncs";
   const previewUrl = artifact?.has_pdf && !artifact.outdated ? formattedPdfUrl(id, artifact.id) : "";
   const issues = artifact?.validation.issues ?? [];
   const blocking = issues.filter(row => row.severity === "blocking");
