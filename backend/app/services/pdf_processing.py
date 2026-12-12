@@ -58,6 +58,17 @@ _MAJOR_SECTION = re.compile(
 _BOLD_FONT = re.compile(r"bold|black|heavy|semibold|demibold|[-.,_]B$|[-.,_]Bd$|[-.,_]BI$", re.I)
 # A line that is only "References" starts the reference list whatever its typeface (some journals set it small).
 _REFERENCE_LIST = re.compile(r"(?:\d{1,2}\.?\s+)?(?:references|bibliography|literature cited|works cited)", re.I)
+# The opening of a reference entry: "1. Akdogan, Z.;", "[3] A. Smith,", "Morgan A." or "Smith, J." followed by a year.
+_REFERENCE_ENTRY = re.compile(
+    r"(?:\[\d{1,3}\]|\d{1,3}\.)\s+\S|[A-Z][A-Za-z'’\-]+,?\s+(?:[A-Z]\.?\s*){1,3}[,.;]")
+_YEAR = re.compile(r"\b(?:1[89]|20)\d\d\b")
+
+
+def _starts_reference_list(following, repeated_margins) -> bool:
+    """A "References" line starts the reference list when what follows reads like a reference entry, or nothing follows
+    on the page (the list continues overleaf). A table column of that name is followed by cells such as "[22–25]"."""
+    text = " ".join(" ".join(line.split()) for line, key, *_ in following[:4] if key not in repeated_margins).strip()
+    return not text or bool(_REFERENCE_ENTRY.match(text) and _YEAR.search(text[:400]))
 
 
 _SCRIPT_DIGITS = "0123456789+-"
@@ -168,12 +179,17 @@ def extract_pages(source: Path | bytes, max_pages: int, max_characters: int) -> 
             parts = []
             headings = []
             position = 0
-            for line, key, size, bold in lines:
+            for line_index, (line, key, size, bold) in enumerate(lines):
                 if key in repeated_margins:
                     continue
                 normalized = " ".join(line.split())
                 if parts:
                     position += 1
+                if _REFERENCE_LIST.fullmatch(normalized) and not _starts_reference_list(lines[line_index + 1:], repeated_margins):
+                    # A table column titled "References" (cells of citation numbers) is not the reference list.
+                    parts.append(normalized)
+                    position += len(normalized)
+                    continue
                 # Font-size is a layout hint, not proof of a semantic section.
                 if (_REFERENCE_LIST.fullmatch(normalized)
                         or bold and (EXPERIMENT_HEADING.fullmatch(normalized) or _EXPERIMENT_SUBSECTION.fullmatch(normalized)

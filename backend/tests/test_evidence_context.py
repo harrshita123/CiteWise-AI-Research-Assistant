@@ -156,6 +156,24 @@ class PublisherStyleTests(unittest.TestCase):
         _, pages = extract_pages(document.tobytes(), 10, 100000)
         self.assertEqual([heading for _, heading in pages[0].headings], ["Methods", "References"])
 
+    def test_table_column_named_references_does_not_start_the_reference_list(self):
+        document = pymupdf.open()
+        page = document.new_page()
+        page.insert_textbox(pymupdf.Rect(72, 72, 520, 92), "Methods", fontsize=10, fontname="hebo")
+        page.insert_textbox(pymupdf.Rect(72, 100, 520, 200), "Microplastics are particles under 5 mm in size. " * 3,
+                            fontsize=9.5, fontname="helv")
+        for y, cell in ((210, "Plastic Type"), (225, "Health Impacts"), (240, "References"), (255, "[22–25]"),
+                        (270, "1 Polyethylene 0.06 to 11.06 µm"), (285, "[26–30]")):
+            page.insert_textbox(pymupdf.Rect(72, y, 520, y + 14), cell, fontsize=9.5, fontname="helv")
+        page.insert_textbox(pymupdf.Rect(72, 320, 520, 336), "References", fontsize=9.5, fontname="helv")
+        page.insert_textbox(pymupdf.Rect(72, 340, 520, 400), "1. Akdogan, Z.; Guven, B. Microplastics in the environment. 2019.",
+                            fontsize=9.5, fontname="helv")
+        _, pages = extract_pages(document.tobytes(), 10, 100000)
+        headings = pages[0].headings
+        self.assertEqual([heading for _, heading in headings], ["Methods", "References"])
+        self.assertIn("Akdogan", pages[0].text[headings[-1][0]:])
+        self.assertNotIn("Polyethylene", pages[0].text[headings[-1][0]:])
+
 
 class ReferenceExclusionTests(unittest.TestCase):
     def test_reference_entries_are_not_answer_evidence_unless_asked(self):
