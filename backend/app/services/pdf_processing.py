@@ -58,9 +58,9 @@ _MAJOR_SECTION = re.compile(
 _BOLD_FONT = re.compile(r"bold|black|heavy|semibold|demibold|[-.,_]B$|[-.,_]Bd$|[-.,_]BI$", re.I)
 # A line that is only "References" starts the reference list whatever its typeface (some journals set it small).
 _REFERENCE_LIST = re.compile(r"(?:\d{1,2}\.?\s+)?(?:references|bibliography|literature cited|works cited)", re.I)
-# The opening of a reference entry: "1. Akdogan, Z.;", "[3] A. Smith,", "Morgan A." or "Smith, J." followed by a year.
+# The opening of a reference entry: "1. Akdogan, Z.;", "[3] A. Smith,", "Acemoglu, Daron," or "Morgan A." with a year.
 _REFERENCE_ENTRY = re.compile(
-    r"(?:\[\d{1,3}\]|\d{1,3}\.)\s+\S|[A-Z][A-Za-z'’\-]+,?\s+(?:[A-Z]\.?\s*){1,3}[,.;]")
+    r"(?:\[\d{1,3}\]|\d{1,3}\.)\s+\S|[A-Z][A-Za-z'’\-]+(?:,\s+[A-Z]|\s+[A-Z]{1,3}[.,\s])")
 _YEAR = re.compile(r"\b(?:1[89]|20)\d\d\b")
 
 

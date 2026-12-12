@@ -174,6 +174,18 @@ class PublisherStyleTests(unittest.TestCase):
         self.assertIn("Akdogan", pages[0].text[headings[-1][0]:])
         self.assertNotIn("Polyethylene", pages[0].text[headings[-1][0]:])
 
+    def test_author_name_reference_list_still_starts_the_reference_list(self):
+        document = pymupdf.open()
+        page = document.new_page()
+        page.insert_textbox(pymupdf.Rect(72, 72, 520, 92), "Methods", fontsize=10, fontname="hebo")
+        page.insert_textbox(pymupdf.Rect(72, 100, 520, 200), "Agents resolved more chats per hour. " * 3,
+                            fontsize=9.5, fontname="helv")
+        page.insert_textbox(pymupdf.Rect(72, 210, 520, 226), "References", fontsize=9.5, fontname="helv")
+        page.insert_textbox(pymupdf.Rect(72, 230, 520, 290), "Acemoglu, Daron, “The Simple Macroeconomics of AI,” 2024.",
+                            fontsize=9.5, fontname="helv")
+        _, pages = extract_pages(document.tobytes(), 10, 100000)
+        self.assertEqual([heading for _, heading in pages[0].headings], ["Methods", "References"])
+
 
 class ReferenceExclusionTests(unittest.TestCase):
     def test_reference_entries_are_not_answer_evidence_unless_asked(self):
