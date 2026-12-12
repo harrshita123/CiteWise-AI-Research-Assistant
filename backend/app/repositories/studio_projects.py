@@ -23,6 +23,13 @@ class StudioProjectRepository:
         cursor = self.collection.find({"owner_id": owner, "deleted_at": {"$exists": False}}).sort([("saved_at", -1), ("_id", 1)]).skip(offset).limit(limit)
         return [self.public(row) async for row in cursor]
 
+    async def titles_using(self, owner, paper_id, limit=5):
+        """Titles of the owner's projects that approve this library paper as a source."""
+        cursor = self.collection.find({"owner_id": owner, "deleted_at": {"$exists": False}, "project.approved": paper_id},
+                                      {"project.title": 1, "project.topic": 1}).limit(limit)
+        return [(row.get("project") or {}).get("title") or (row.get("project") or {}).get("topic") or "Untitled project"
+                async for row in cursor]
+
     async def find(self, owner, project_id):
         row = await self.collection.find_one({"_id": f"{owner}:{project_id}", "owner_id": owner, "deleted_at": {"$exists": False}})
         return self.public(row) if row else None

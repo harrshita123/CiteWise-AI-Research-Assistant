@@ -272,6 +272,7 @@ async def view_paper_file(
 async def delete_paper(
     paper_id: str,
     request: Request,
+    force: bool = False,
     user: UserResponse = Depends(get_current_user),
     repository: PaperRepository = Depends(get_paper_repository),
     ingestion: IngestionService = Depends(get_ingestion_service),
@@ -285,6 +286,18 @@ async def delete_paper(
         raise HTTPException(404, "Paper not found.")
     if paper["status"] == "processing":
         raise HTTPException(409, "Wait until this paper finishes processing before deleting it.")
+    if not force:
+        # Deleting a paper that a project or conversation relies on breaks their evidence links: ask once more.
+        studio = getattr(request.app.state, "studio_repository", None)
+        conversations = getattr(request.app.state, "conversation_repository", None)
+        projects = await studio.titles_using(user.id, paper_id) if studio else []
+        chats = await conversations.count_for_paper(user.id, paper_id) if conversations else 0
+        if projects or chats:
+            uses = ([f"a source in {len(projects)} research project{'s' if len(projects) > 1 else ''} ("
+                     + "; ".join(title[:80] for title in projects) + ")"] if projects else []) + \
+                   ([f"used by {chats} saved conversation{'s' if chats > 1 else ''}"] if chats else [])
+            raise HTTPException(409, "This paper is " + " and ".join(uses)
+                                + ". Deleting it removes the evidence they cite, and their saved results stop working.")
 
     try:
         await run_in_threadpool(ingestion.cleanup, user.id, paper_id, paper.get("storage_provider", "local"))

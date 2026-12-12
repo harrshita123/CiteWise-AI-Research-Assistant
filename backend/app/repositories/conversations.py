@@ -125,6 +125,9 @@ class ConversationRepository:
         )
         return result.matched_count == 1
 
+    async def count_for_paper(self, owner_id: str, paper_id: str) -> int:
+        return await self.collection.count_documents({"owner_id": owner_id, "paper_id": paper_id})
+
     async def list_for_user(self, owner_id: str) -> list[dict[str, Any]]:
         cursor = self.collection.find(
             {"owner_id": owner_id}, {"messages": {"$slice": -1}},

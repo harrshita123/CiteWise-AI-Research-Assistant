@@ -150,8 +150,8 @@ export function uploadPaper(file: File, correlationId?: string) {
   return request<PaperDetail>("", { method: "POST", body: form }, correlationId).then(notifyPaperChange);
 }
 
-export function deletePaper(id: string) {
-  return request<null>(`/${encodeURIComponent(id)}`, { method: "DELETE" }).then(notifyPaperChange);
+export function deletePaper(id: string, force = false) {
+  return request<null>(`/${encodeURIComponent(id)}${force ? "?force=true" : ""}`, { method: "DELETE" }).then(notifyPaperChange);
 }
 
 export function retryPublicationVerification(id: string) {

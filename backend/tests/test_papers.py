@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import asyncio
 import tempfile
 import unittest
@@ -628,6 +629,19 @@ class PaperApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/v1/papers/{paper_id}/file").status_code, 404)
         self.assertEqual(self.client.delete(f"/api/v1/papers/{paper_id}").status_code, 404)
         self.assertEqual(self.upload().status_code, 201)
+
+    def test_deleting_a_paper_a_project_or_conversation_uses_needs_confirmation(self):
+        from unittest.mock import AsyncMock
+        paper_id = self.upload().json()["paper"]["id"]
+        self.app.state.studio_repository = SimpleNamespace(titles_using=AsyncMock(return_value=["Generative AI at work review"]))
+        self.app.state.conversation_repository = SimpleNamespace(count_for_paper=AsyncMock(return_value=2))
+        refused = self.client.delete(f"/api/v1/papers/{paper_id}")
+        self.assertEqual(refused.status_code, 409)
+        self.assertIn("Generative AI at work review", refused.json()["detail"])
+        self.assertIn("2 saved conversations", refused.json()["detail"])
+        self.assertEqual(self.cloudinary_destroy.call_count, 0)
+        self.assertEqual(self.client.delete(f"/api/v1/papers/{paper_id}?force=true").status_code, 204)
+        self.cloudinary_destroy.assert_called_once()
 
     def test_delete_is_owner_only_and_blocks_processing_papers(self):
         paper_id = self.upload().json()["paper"]["id"]

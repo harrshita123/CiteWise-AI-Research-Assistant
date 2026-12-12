@@ -5,7 +5,7 @@ import type { ConversationState } from "../components/WorkspaceLayout";
 import WorkspaceIcon from "../components/WorkspaceIcon";
 import PaperDiscovery from "../components/PaperDiscovery";
 import { getCurrentUser, SignedInUser } from "../services/authApi";
-import { choosePublicationEdition, deletePaper, getLibraryPaper, invalidateReadyPapers, listPapers, paperFileUrl, paperTitle, Paper, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
+import { choosePublicationEdition, deletePaper, getLibraryPaper, invalidateReadyPapers, listPapers, paperFileUrl, paperTitle, Paper, PaperApiError, PaperDetail, retryPublicationVerification, uploadPaper } from "../services/papersApi";
 
 export default function PapersPage() {
   const { demoMode } = useOutletContext<ConversationState>();
@@ -266,7 +266,14 @@ export default function PapersPage() {
     setError("");
     setDeletingId(paper.id);
     try {
-      await deletePaper(paper.id);
+      try {
+        await deletePaper(paper.id);
+      } catch (inUse) {
+        // The server names the projects and conversations that rely on this paper; deleting needs a second confirmation.
+        if (!(inUse instanceof PaperApiError && inUse.status === 409 && inUse.message.startsWith("This paper is"))) throw inUse;
+        if (!window.confirm(`${inUse.message}\n\nDelete it anyway?`)) return;
+        await deletePaper(paper.id, true);
+      }
       if (selected?.paper.id === paper.id) {
         selectionRequest.current += 1;
         setSelected(null);
