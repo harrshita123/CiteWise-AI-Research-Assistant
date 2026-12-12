@@ -59,7 +59,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const style = publication.citation_style ?? "numeric";
   const includeFigures = publication.include_figures !== false;
   const [figurePreset, setFigurePreset] = useState<OrchestraFigure>();
-  const [blocked, setBlocked] = useState<{ format: ExportFormat | "preview"; references: UnverifiedReference[] }>();
+  const [blocked, setBlocked] = useState<{ format: ExportFormat | "preview" | "final"; references: UnverifiedReference[] }>();
   const [recheck, setRecheck] = useState<Record<string, string>>({});
   const disclosureBase = publication.ai_disclosure ?? "This manuscript was drafted with AI assistance in CiteWise from the cited open-access sources.";
   const authorReviewed = Boolean(project.authorReviewed);
@@ -136,8 +136,9 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
       // Final validation keeps every publication requirement.
       await renderPreview(await syncProject(project), final, allowUnverifiedDraft || !final);
     } catch (failure) {
-      if (!final && failure instanceof UnverifiedReferencesError) {
-        setBlocked({ format: "preview", references: failure.references });
+      if (failure instanceof UnverifiedReferencesError) {
+        // Final validation never passes with unverified publication details; say why, next to the references.
+        setBlocked({ format: final ? "final" : "preview", references: failure.references });
         return;
       }
       throw failure;
@@ -318,7 +319,7 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
     </details>
 
     {blocked && <section className="studio-item studio-stack" role="alert" aria-label="References needing verification">
-      <h3>References need verification before final export</h3>
+      <h3>{blocked.format === "final" ? "Final validation stopped: references need verification" : "References need verification before final export"}</h3>
       <p>CiteWise could not confirm the publication details of {blocked.references.length === 1 ? "this cited source" : "these cited sources"}.
         Re-check the identity, replace the source in Research, or export a clearly marked draft.</p>
       <ul>{blocked.references.map(reference => <li key={reference.sourceId}>{reference.title}
@@ -329,9 +330,10 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
           onClick={() => recheckReference(reference.sourceId, reference.paperId!)}>Re-check publication identity</button>}
         {recheck[reference.sourceId] && <small> {recheck[reference.sourceId]}</small>}</li>)}</ul>
       <div className="studio-actions">
-        <button type="button" className="studio-button secondary" onClick={() => { const format = blocked.format; void act(format === "preview" ? "format" : "export",
-          () => format === "preview" ? previewAs(false, true) : exportAs(format, true)); }}>
-          {blocked.format === "preview" ? "Preview draft with these marked" : "Export as draft with these marked"}</button>
+        {blocked.format !== "final" && <button type="button" className="studio-button secondary" onClick={() => { const format = blocked.format;
+          void act(format === "preview" ? "format" : "export",
+          () => format === "preview" ? previewAs(false, true) : exportAs(format as ExportFormat, true)); }}>
+          {blocked.format === "preview" ? "Preview draft with these marked" : "Export as draft with these marked"}</button>}
         <button type="button" className="studio-button secondary" onClick={() => onWrite()}>Return to the manuscript</button>
       </div>
     </section>}
