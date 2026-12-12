@@ -654,7 +654,13 @@ def evaluate(manuscript: list[dict], docs: list[SourceDoc], claims: list[dict], 
     metrics = similarity_metrics(manuscript, matches, decisions)
     by_section = {row["id"]: row for row in manuscript}
     records = []
-    for row in sorted(matches, key=lambda item: (item.section_id, item.start, item.method)):
+    reported = set()
+    for row in sorted(matches, key=lambda item: (item.section_id, item.start, item.method, -item.words, item.doc.id)):
+        # Overlapping chunks of one paper can yield the same span twice; report it once (metrics merge spans anyway).
+        span = (row.section_id, row.start, row.end, row.method, row.doc.paper_id or row.doc.id)
+        if span in reported:
+            continue
+        reported.add(span)
         identifier = match_id(row)
         decision = decisions.get(identifier) or {}
         records.append({

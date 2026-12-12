@@ -65,6 +65,14 @@ class PreprocessingTests(unittest.TestCase):
 
 
 class MatchingTests(unittest.TestCase):
+    def test_a_span_found_in_two_overlapping_chunks_of_one_paper_is_reported_once(self):
+        first, second = doc("Intro text. " + COPIED, doc_id="s1:0"), doc(COPIED + " Later text.", doc_id="s1:1", page=3)
+        other_paper = doc(COPIED, source_id="s2")
+        report = run(COPIED, [first, second, other_paper])
+        exact = [row for row in report["matches"] if row["method"] == "exact"]
+        self.assertEqual(sorted(row["source"]["paper_id"] for row in exact), ["p-s1", "p-s2"])
+        self.assertEqual(report["metrics"]["matched_words_exact"], 17)
+
     def test_exact_copied_sentence_is_measured_by_hand(self):
         report = run(f"{COPIED} {OWN}", [doc("Background. " + COPIED + " Further text follows here.")])
         self.assertEqual(report["metrics"]["eligible_words"], 29)
