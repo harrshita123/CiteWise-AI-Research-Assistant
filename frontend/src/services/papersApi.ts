@@ -160,7 +160,8 @@ export function retryPublicationVerification(id: string) {
 
 export function choosePublicationEdition(id: string, key: string) {
   return request<{ publication_identity: NonNullable<Paper["publication_identity"]> }>(
-    `/${encodeURIComponent(id)}/verification/edition`, { method: "POST", body: JSON.stringify({ key }) })
+    `/${encodeURIComponent(id)}/verification/edition`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) })
     .then(notifyPaperChange);  // other views show the newly verified identity
 }
 
