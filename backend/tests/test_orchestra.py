@@ -456,6 +456,71 @@ class EndpointTests(unittest.TestCase):
         app.state.orchestra_runs.create.assert_awaited_once()
 
 
+class AssistantReuseTests(unittest.TestCase):
+    def project(self, body="Seedling survival was 80 percent in shaded plots."):
+        from copy import deepcopy
+        project = deepcopy(PROJECT)
+        project["sections"][0]["body"] = body
+        return project
+
+    def test_reusable_requests_are_keyed_by_content_not_by_the_save_counter(self):
+        ask = StartRun(task="assist", version=3, section_id="abstract", instructions="Compare the studies.")
+        first = new_job("owner", "project", {"version": 3, "project": self.project()}, ask, {"paper": PAPER})
+        autosaved = new_job("owner", "project", {"version": 9, "project": self.project()},
+                            ask.model_copy(update={"version": 9}), {"paper": PAPER})
+        edited = new_job("owner", "project", {"version": 9, "project": self.project("Survival was 70 percent.")},
+                         ask.model_copy(update={"version": 9}), {"paper": PAPER})
+        other = new_job("owner", "project", {"version": 3, "project": self.project()},
+                        ask.model_copy(update={"instructions": "Explain the selected text."}), {"paper": PAPER})
+        self.assertEqual(first["_id"], autosaved["_id"])
+        self.assertNotEqual(first["_id"], edited["_id"])
+        self.assertNotEqual(first["_id"], other["_id"])
+        manuscript = StartRun(task="manuscript", version=3, materials=Materials())
+        self.assertNotEqual(new_job("owner", "project", {"version": 3, "project": self.project()}, manuscript, {})["_id"],
+                            new_job("owner", "project", {"version": 4, "project": self.project()},
+                                    manuscript.model_copy(update={"version": 4}), {})["_id"])
+
+    def test_saved_result_is_returned_without_a_new_job_and_a_failed_one_is_retried(self):
+        record = {"version": 3, "project": self.project()}
+        app = FastAPI()
+        app.include_router(router)
+        target = uuid4()
+        async def find(owner, key):
+            return record if key == str(target) else None
+        saved = {}
+        app.state.studio_repository = SimpleNamespace(find=find)
+        app.state.paper_repository = SimpleNamespace(find=AsyncMock(return_value=PAPER))
+        app.state.orchestra_runs = SimpleNamespace(create=AsyncMock(side_effect=lambda job: saved.setdefault("job", job)),
+                                                   find=AsyncMock(return_value=None))
+        app.state.orchestra_transport = SimpleNamespace(name="Ollama", model="qwen3:4b-instruct", budget_version="v",
+                                                        request_capacity=1000)
+        app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="owner@example.org", role="user")
+        url = f"/api/v1/studio/projects/{target}/orchestra/runs"
+        request = {"version": 3, "task": "assist", "section_id": "abstract", "instructions": "Compare the studies."}
+        with TestClient(app) as client:
+            created = client.post(url, json=request)
+            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "completed"}
+            record["version"] = 4  # an autosave in between
+            reused = client.post(url, json={**request, "version": 4})
+            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "failed"}
+            retried = client.post(url, json={**request, "version": 4})
+            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "awaiting_review", "decision": "rejected"}
+            after_reject = client.post(url, json={**request, "version": 4})
+            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "completed"}
+            app.state.orchestra_transport = None  # the model is unavailable: the saved result is still returned
+            offline = client.post(url, json={**request, "version": 4})
+        self.assertEqual(created.status_code, 202)
+        self.assertEqual(reused.status_code, 202)
+        self.assertEqual(reused.json()["id"], created.json()["id"])
+        self.assertEqual(reused.json()["status"], "completed")
+        self.assertEqual(retried.status_code, 202)
+        self.assertEqual(after_reject.status_code, 202)
+        self.assertEqual(offline.status_code, 202)
+        self.assertEqual(offline.json()["id"], created.json()["id"])
+        self.assertEqual(app.state.orchestra_runs.create.await_count, 3)
+        self.assertNotEqual(app.state.orchestra_runs.create.await_args.args[0]["_id"], created.json()["id"])
+
+
 class RepeatedImproveTests(unittest.TestCase):
     def test_improve_on_text_it_already_could_not_improve_is_refused_without_a_job(self):
         from copy import deepcopy

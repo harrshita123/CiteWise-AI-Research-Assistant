@@ -60,6 +60,8 @@ REVISE_MAX_CLAIMS = 8
 ESTIMATED_REVISION_CALLS = 2 * -(-REVISE_MAX_CLAIMS // REVISE_BATCH_CLAIMS)
 SUMMARY_ROLES = {"abstract", "conclusion"}
 MAX_SECTIONS = 16  # Matches the outline limit accepted by the project validator.
+# Read-only requests whose saved result is reused when the same request is made on unchanged content.
+REUSABLE_TASKS = {"assist", "refine", "refine_text"}
 # Per-section writing targets: (evidence passages offered, sentences requested).
 LENGTHS = {"concise": (6, "four to seven"), "standard": (8, "seven to ten"),
            "detailed": (10, "ten to fourteen, in two or three paragraphs")}
@@ -267,7 +269,15 @@ def new_job(owner, project, record, requested, papers, provider=None):
         stages.append({"role": "originality_check", "attempt": 0})
     calls = sum(task.get("estimated_batches", 1) for task in stages if task["role"] not in NO_MODEL or task.get("assisted"))
     versions = {key: version(value) for key, value in papers.items()}
-    scope = [UPSTREAM, owner, project, record["version"], inputs, versions, ORCHESTRA_VERSION, provider]
+    if inputs["task"] in REUSABLE_TASKS:
+        # Assistant and refinement requests only read the project: identify them by what they read (section text,
+        # sources, plan, instructions, selection, model, pipeline version), not by the save counter, which every
+        # autosave advances. The same request on unchanged content then returns its saved result without a model call.
+        request_key = {key: value for key, value in inputs.items() if key != "version"}
+        scope = [UPSTREAM, owner, project, "content", stable_hash(materials), request_key, versions, ORCHESTRA_VERSION,
+                 provider]
+    else:
+        scope = [UPSTREAM, owner, project, record["version"], inputs, versions, ORCHESTRA_VERSION, provider]
     if inputs["task"] in {"section", "refine", "literature", "refine_text"}:
         scope.append(stages)
     stamp = now()

@@ -65,7 +65,10 @@ export default function ResearchAssistant({ project, sectionId, selection, updat
       const selected = selection && section.body.includes(selection) ? `\nSelected text: "${selection.slice(0, 600)}"` : "";
       const run = await startOrchestra(project.id, { version, task: action.task, section_id: section.id,
         instructions: (action.instructions + selected).slice(0, 900), venue: "article" });
-      setRunning({ run, action: action.label, sectionId: section.id });
+      const saved = ["awaiting_review", "completed"].includes(run.status) ? run.artifacts?.at(-1) : undefined;
+      // The same request on unchanged text returns its saved result: show it at once, with no model call.
+      if (saved) setResult({ run, artifact: saved, action: action.label, sectionId: section.id });
+      else setRunning({ run, action: action.label, sectionId: section.id });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The assistant could not start.");
     }

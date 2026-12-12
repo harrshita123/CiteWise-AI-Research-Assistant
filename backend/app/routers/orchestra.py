@@ -31,8 +31,9 @@ from ..services.orchestra_docx import manuscript_docx
 from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, manuscript_markdown, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
 from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, source_versions_match
-from ..services.orchestra_runs import (CALL_TOKEN_RESERVATION, hosted_studio, new_job, owned_papers,
-                                       required_hosted_routes, source_profiles, studio_model_available, studio_provider)
+from ..services.orchestra_runs import (CALL_TOKEN_RESERVATION, REUSABLE_TASKS, hosted_studio, new_job, owned_papers,
+                                       required_hosted_routes, source_profiles, stable_hash, studio_model_available,
+                                       studio_provider)
 from ..services.studio_writing import WritingProviderError
 from ..telemetry import event, request_id
 
@@ -281,6 +282,17 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
         job = new_job(user.id, project, record, body, papers, provider if isinstance(provider, str) else None)
     except WritingProviderError as exc:
         raise HTTPException(422, exc.category) from None
+    if body.task in REUSABLE_TASKS:
+        existing = await app.orchestra_runs.find(user.id, project, job["_id"])
+        if existing and (existing.get("status") in {"failed", "cancelled"} or existing.get("decision") == "rejected"):
+            # A failed or rejected attempt is kept for the audit trail; asking again starts a fresh attempt.
+            job["_id"] = stable_hash([job["_id"], job["created"]])
+        elif existing:
+            # The same request on unchanged content: return its saved (or still running) result. No model call is
+            # made, so this also works while the model is unavailable.
+            event("orchestra_job_reused", component="JOB REUSE", project_id=project, run_id=existing["_id"],
+                  task=body.task, status=existing.get("status"))
+            return public(existing, True)
     if (job["requires_model"] and getattr(getattr(app, "ollama_admission", None), "admin_only", False) is True
             and user.role != "admin"):
         raise HTTPException(403, "Model-assisted writing is limited to pilot administrators.")
