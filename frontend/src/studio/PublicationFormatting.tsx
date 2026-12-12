@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { Project } from "./model";
 import type { ExportVenue, OrchestraRun } from "./orchestraApi";
 import { formattedPdfUrl } from "./originalityApi";
@@ -17,6 +18,25 @@ export default function PublicationFormatting({ project, updatePublication: setP
   const wide = publication.full_width_figures ?? [];
   const previewSupported = template === "article" || template === "ieee_conference" || template === "springer_lncs";
   const previewUrl = artifact?.has_pdf && !artifact.outdated ? formattedPdfUrl(id, artifact.id) : "";
+  // The panel loads the PDF itself and shows it from a local object URL: a frame pointed at the server URL while the
+  // page is still loading can stay blank in Chrome's PDF viewer (seen after a refresh).
+  const [frame, setFrame] = useState<{ url: string; source: string; error?: string }>();
+  useEffect(() => {
+    if (!previewUrl) { setFrame(undefined); return; }
+    let objectUrl = "";
+    let active = true;
+    setFrame({ url: "", source: previewUrl });
+    fetch(previewUrl, { credentials: "include" }).then(async response => {
+      if (!response.ok) throw new Error(`The formatted PDF could not be loaded (HTTP ${response.status}).`);
+      const blob = await response.blob();
+      if (!active) return;
+      objectUrl = URL.createObjectURL(blob.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" }));
+      setFrame({ url: objectUrl, source: previewUrl });
+    }).catch(failure => {
+      if (active) setFrame({ url: "", source: previewUrl, error: failure instanceof Error ? failure.message : "The formatted PDF could not be loaded." });
+    });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [previewUrl]);
   const issues = artifact?.validation.issues ?? [];
   const blocking = issues.filter(row => row.severity === "blocking");
   const advisory = issues.filter(row => row.severity === "advisory");
@@ -112,8 +132,9 @@ export default function PublicationFormatting({ project, updatePublication: setP
             {artifact.outdated && <small className="studio-status-warning">Settings or manuscript changed. Update the preview.</small>}
           </> : <small>{pdfPreview ? "Generate a preview to inspect the selected template." : "PDF preview is unavailable here. The supported source downloads are below."}</small>}
         </div>
-        {previewUrl ? <iframe key={artifact!.id} className="studio-format-frame" title={`${profile?.name ?? "Formatted"} preview`} src={previewUrl} />
-          : <div className="studio-format-empty">{busy === "format" ? "Compiling…" : "The formatted PDF appears here."}</div>}
+        {previewUrl && frame?.url ? <iframe key={frame.url} className="studio-format-frame" title={`${profile?.name ?? "Formatted"} preview`} src={frame.url} />
+          : previewUrl && frame?.error ? <div className="studio-format-empty" role="alert">{frame.error} Use Open PDF, or click Preview draft again.</div>
+          : <div className="studio-format-empty">{busy === "format" ? "Compiling…" : previewUrl ? "Loading the formatted PDF…" : "The formatted PDF appears here."}</div>}
         <div className="studio-actions studio-format-downloads">
           {previewUrl && <a className="studio-button secondary" href={previewUrl} target="_blank" rel="noreferrer">Open PDF</a>}
           {previewUrl && <a className="studio-button secondary" href={previewUrl}
