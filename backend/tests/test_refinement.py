@@ -910,6 +910,9 @@ class RunListingTests(unittest.IsolatedAsyncioTestCase):
         rows = [{"_id": "old-proposal", "owner": "u", "project": "p", "status": "awaiting_review", "created": start}]
         rows += [{"_id": f"run-{i}", "owner": "u", "project": "p", "status": "completed", "created": start + timedelta(minutes=i + 1)}
                  for i in range(15)]
+        # Many newer answers waiting for the author must not push the older proposal out of the listing.
+        rows += [{"_id": f"answer-{i}", "owner": "u", "project": "p", "status": "awaiting_review", "created": start + timedelta(seconds=i + 1)}
+                 for i in range(45)]
         rows.append({"_id": "other", "owner": "u", "project": "q", "status": "awaiting_review", "created": start})
 
         class Cursor:
@@ -929,7 +932,7 @@ class RunListingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ids[:12], [f"run-{i}" for i in range(14, 2, -1)])
         self.assertEqual(ids[-1], "old-proposal")
         self.assertNotIn("other", ids)
-        self.assertEqual(len(ids), 13)
+        self.assertEqual(len(ids), 13 + 45)
 
 
 class RefinementRetryTests(unittest.IsolatedAsyncioTestCase):

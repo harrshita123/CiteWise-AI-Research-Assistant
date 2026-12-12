@@ -15,6 +15,10 @@ def now():
     return datetime.now(timezone.utc)
 
 
+# Proposals awaiting the author stay listed so they restore on reopen; assistant answers also wait here.
+WAITING_LIMIT = 200
+
+
 class OrchestraRunRepository:
     def __init__(self, collection):
         self.collection = collection
@@ -48,7 +52,7 @@ class OrchestraRunRepository:
         base = {"owner": owner, "project": project}
         recent = await self.collection.find(base).sort("created", -1).limit(12).to_list(12)
         waiting = await self.collection.find({**base, "status": {"$in": ["awaiting_review", "running", "queued", "pending"]}}
-                                             ).sort("created", -1).limit(40).to_list(40)
+                                             ).sort("created", -1).limit(WAITING_LIMIT).to_list(WAITING_LIMIT)
         listed = {row["_id"] for row in recent}
         rows = recent + [row for row in waiting if row["_id"] not in listed]
         return sorted(rows, key=lambda row: (row.get("created") is not None, row.get("created") or 0), reverse=True)
