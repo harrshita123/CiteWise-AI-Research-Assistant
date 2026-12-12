@@ -388,11 +388,13 @@ export default function PapersPage() {
                   <p>These records match this PDF's title and authors. Choosing one records which edition you read; it does not change the PDF.</p>
                   <ul>{identity!.editions!.map(edition => <li key={edition.key}>
                     <strong>{edition.venue || (edition.arxiv_id ? "arXiv preprint" : "Publication record")}{edition.year ? ` (${edition.year})` : ""}</strong>
-                    <small>{edition.status === "verified_preprint" ? "Preprint" : edition.status === "verified_published" ? "Published version" : "Record without confirmed publication status"}
+                    <small>{edition.status === "verified_preprint" ? "Preprint" : edition.status === "verified_published" ? "Published version"
+                      : edition.status === "registry_record" && edition.publication_type === "posted-content" ? "Working paper or preprint (registry record)" : "Record without confirmed publication status"}
                       {edition.doi ? ` · DOI ${edition.doi}` : edition.arxiv_id ? ` · arXiv ${edition.arxiv_id}` : ""}</small>
                     {edition.source_url && <a href={edition.source_url} target="_blank" rel="noopener noreferrer">Open record</a>}
                     {identity?.selected_edition === edition.key ? <span role="status">Selected</span>
-                      : ["verified_preprint", "verified_published"].includes(edition.status) &&
+                      : (["verified_preprint", "verified_published"].includes(edition.status)
+                        || (edition.status === "registry_record" && edition.publication_type === "posted-content" && Boolean(edition.doi))) &&
                         <button type="button" className="secondary-button small" onClick={() => void chooseEdition(edition.key)}>I read this edition</button>}
                   </li>)}</ul>
                 </details>}

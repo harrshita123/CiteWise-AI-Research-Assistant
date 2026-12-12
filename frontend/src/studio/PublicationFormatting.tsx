@@ -115,7 +115,9 @@ export default function PublicationFormatting({ project, updatePublication: setP
         {previewUrl ? <iframe key={artifact!.id} className="studio-format-frame" title={`${profile?.name ?? "Formatted"} preview`} src={previewUrl} />
           : <div className="studio-format-empty">{busy === "format" ? "Compiling…" : "The formatted PDF appears here."}</div>}
         <div className="studio-actions studio-format-downloads">
-          {previewUrl && <a className="studio-button secondary" href={previewUrl} target="_blank" rel="noreferrer">Full screen</a>}
+          {previewUrl && <a className="studio-button secondary" href={previewUrl} target="_blank" rel="noreferrer">Open PDF</a>}
+          {previewUrl && <a className="studio-button secondary" href={previewUrl}
+            download={`manuscript-${template.replaceAll("_", "-")}${artifact?.validation.status === "passed" ? "" : "-draft"}.pdf`}>Download PDF</a>}
           {previewUrl && artifact?.validation.status !== "passed" && <small>Complete final validation before submitting.</small>}
         </div>
         {(blocking.length > 0 || advisory.length > 0) && <div className="studio-format-issues">

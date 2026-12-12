@@ -660,6 +660,15 @@ def edition_summary(key, record):
 
 
 SELECTABLE_EDITIONS = {"verified_published", "verified_preprint"}
+# A registry record of posted content (a working paper or preprint with its own DOI) can be chosen as the edition read.
+# It is recorded as a preprint, never as the published version.
+WORKING_PAPER_TYPES = {"posted-content"}
+
+
+def selectable_edition(edition):
+    return edition.get("status") in SELECTABLE_EDITIONS or (
+        edition.get("status") == "registry_record" and edition.get("publication_type") in WORKING_PAPER_TYPES
+        and edition.get("doi") and edition.get("title"))
 
 
 def select_edition(identity, key, now):
@@ -670,15 +679,20 @@ def select_edition(identity, key, now):
     if identity.get("reason_code") not in {"ambiguous_editions", "edition_selected_by_author"}:
         return None
     edition = next((row for row in editions if row.get("key") == key), None)
-    if not edition or edition.get("status") not in SELECTABLE_EDITIONS:
+    if not edition or not selectable_edition(edition):
         return None
+    working_paper = edition.get("status") == "registry_record"
     fields = {field: edition[field] for field in ("authors", "year", "venue", "publisher") if edition.get(field)}
-    return {**fields, "status": edition["status"], "verification_scope": "publication_record",
+    return {**fields, "status": "verified_preprint" if working_paper else edition["status"],
+            **({"publication_type": edition["publication_type"]} if working_paper else {}),
+            "verification_scope": "publication_record",
             "title": edition.get("title"), "doi": edition.get("doi"), "arxiv_id": edition.get("arxiv_id"),
             "pmid": edition.get("pmid"), "pmcid": edition.get("pmcid"),
             "evidence": {"authors_matched": edition.get("matched_authors") or []},
             "source": edition.get("source"), "source_url": edition.get("source_url"),
             "reason_code": "edition_selected_by_author",
-            "reason": "Several editions matched this PDF's title and authors. You selected this edition.",
+            "reason": ("Several editions matched this PDF's title and authors. You selected this working paper (a registered "
+                       "preprint, not the published version)." if working_paper else
+                       "Several editions matched this PDF's title and authors. You selected this edition."),
             "editions": editions, "selected_edition": key, "selected_at": now.isoformat(),
             "checked_at": identity.get("checked_at")}

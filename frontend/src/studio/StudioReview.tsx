@@ -12,7 +12,7 @@ import { orchestraCapabilities, orchestraExport, orchestraRun, orchestraRuns, re
 import { retryPublicationVerification } from "../services/papersApi";
 import { friendlyReasons } from "./ManuscriptGenerator";
 import { getStudioProject } from "./studioApi";
-import { formatManuscript, formattedPdfUrl, originalityReport, publicationTemplates } from "./originalityApi";
+import { formatManuscript, formattedPdfUrl, latestFormatting, originalityReport, publicationTemplates } from "./originalityApi";
 import { openScientificIssues } from "./scientificIssues";
 import { headline, type FormattingArtifact, type OriginalityReport, type TemplateProfile } from "./originality";
 
@@ -72,6 +72,19 @@ export default function StudioReview({ project, update, onWrite, accountReady, s
   const formatting = preview?.artifact.template === venue
     ? { ...preview.artifact, outdated: preview.artifact.outdated || preview.key !== previewKey } : null;
   const renderOptions = { disclosure, citation_style: style, figures: figureIds };
+  // Reopening Review & Export, refreshing the page or switching templates shows the template's saved preview at once,
+  // when the server confirms it still matches the current manuscript revision. No compile, no model call.
+  const keyRef = useRef(previewKey);
+  keyRef.current = previewKey;
+  useEffect(() => {
+    if (!["article", "ieee_conference", "springer_lncs"].includes(venue)) return;
+    let active = true;
+    latestFormatting(project.id, venue).then(({ artifact }) => {
+      if (!active || !artifact?.has_pdf || artifact.outdated || artifact.template !== venue) return;
+      setPreview(current => current?.artifact.template === venue ? current : { key: keyRef.current, artifact });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [project.id, venue]);
   const [message, setMessage] = useState("");
 
   const bodies = new Map(project.sections.map(section => [section.id, section.body]));

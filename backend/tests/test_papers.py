@@ -546,6 +546,26 @@ class PaperApiTests(unittest.TestCase):
                          ("verified_published", "10.18653/v1/2021.acl-long.353", "edition_selected_by_author"))
         self.assertEqual(self.client.post(url, json={"key": editions[0]["key"]}).json()["publication_identity"]["status"], "verified_preprint")
 
+    def test_author_can_choose_the_working_paper_but_it_is_never_the_published_version(self):
+        paper_id = self.upload(make_pdf("Abstract\nAn experiment on writing tasks with an assistive chatbot and timed work.\nIntroduction\nScope.\nMethods\nTasks.")).json()["paper"]["id"]
+        url = f"/api/v1/papers/{paper_id}/verification/edition"
+        editions = [{"key": "doi:10.1126/science.adh2586", "status": "verified_published", "title": "Experimental evidence", "venue": "Science",
+                     "doi": "10.1126/science.adh2586", "year": 2023, "authors": ["Shakked Noy", "Whitney Zhang"], "publication_type": "journal-article"},
+                    {"key": "doi:10.2139/ssrn.4375283", "status": "registry_record", "title": "Experimental Evidence", "doi": "10.2139/ssrn.4375283",
+                     "year": 2023, "authors": ["Shakked Noy", "Whitney Zhang"], "publication_type": "posted-content"},
+                    {"key": "doi:10.1/unknown", "status": "registry_record", "title": "Experimental Evidence", "doi": "10.1/unknown",
+                     "publication_type": "other"}]
+        self.repository.papers[paper_id]["publication_identity"] = {
+            "status": "conflicting", "reason_code": "ambiguous_editions", "editions": editions, "checked_at": "2026-12-12"}
+        self.assertEqual(self.client.post(url, json={"key": "doi:10.1/unknown"}).status_code, 409)
+        chosen = self.client.post(url, json={"key": "doi:10.2139/ssrn.4375283"})
+        self.assertEqual(chosen.status_code, 200)
+        identity = self.repository.papers[paper_id]["publication_identity"]
+        self.assertEqual((identity["status"], identity["doi"], identity["publication_type"]),
+                         ("verified_preprint", "10.2139/ssrn.4375283", "posted-content"))
+        self.assertNotIn("venue", identity)
+        self.assertIn("not the published version", identity["reason"])
+
     def test_old_paper_schedules_metadata_recovery_without_reindex(self):
         paper_id = self.upload(make_pdf("Abstract\nAn older study with enough readable first page text.\nIntroduction\nScope.\nMethods\nMeasurements.")).json()["paper"]["id"]
         self.repository.papers[paper_id].pop("identity_input")
