@@ -30,6 +30,7 @@ from ..services.publication_templates import PROFILES as PUBLICATION_PROFILES, m
 from ..services.orchestra_docx import manuscript_docx
 from ..services.orchestra_export import (UnverifiedReferences, archive, manuscript_files, manuscript_markdown, reference_records,
                                          unverified_records, verification_state, with_claim_citations)
+from ..services.manuscript_engine import plain_artifact_data
 from ..services.orchestra_materials import UPSTREAM, figure_data, snapshot, source_versions_match
 from ..services.orchestra_runs import (CALL_TOKEN_RESERVATION, REUSABLE_TASKS, hosted_studio, new_job, owned_papers,
                                        required_hosted_routes, source_profiles, stable_hash, studio_model_available,
@@ -222,7 +223,7 @@ def public(job, details=False):
         result["progress"] = job["progress"]
     if details:
         result["artifacts"] = [
-            {**row, "data": {key: value for key, value in row["data"].items() if key != "image_png"}}
+            {**row, "data": plain_artifact_data({key: value for key, value in row["data"].items() if key != "image_png"})}
             for row in job["artifacts"]]
     return result
 

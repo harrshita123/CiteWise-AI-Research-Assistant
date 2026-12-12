@@ -39,6 +39,7 @@ from ..providers.external_search import TavilyExternalSearch
 from ..repositories.papers import PaperRepository
 from ..repositories.conversations import ConversationRepository
 from ..repositories.vectors import VectorRepository
+from ..services.manuscript_engine import plain_dashes
 from ..services.ingestion import IngestionService
 from ..services.direct_counts import count_pattern, direct_counts, numerical_question as _numerical_question
 from ..services.evidence_coverage import CoveragePassage, coverage_report, missing_coverage, requested_coverage
@@ -1850,6 +1851,11 @@ async def _ask_paper(payload: AskRequest, request: Request, response: Response,
 
     async def save_result(result: AskResponse) -> AskResponse:
         retryable_draft = result.verification_status == "unavailable"
+        # CiteWise prose avoids em dashes; quoted source text is kept exactly (plain_dashes skips quotations).
+        if result.answer:
+            result.answer = plain_dashes(result.answer)
+        for claim in result.claims:
+            claim.text = plain_dashes(claim.text)
         if not demo_mode and not retryable_draft:
             response.delete_cookie(_OPENROUTER_COOLDOWN_COOKIE, path="/api/v1/research")
         result.question = payload.question.strip()
@@ -2977,6 +2983,9 @@ async def compare_papers(payload: CompareRequest, request: Request, user: UserRe
                       and any(quote.source_id == item for quote in claim.supporting)]
         shown = _statement_excerpt(statements, sources[item].text)
         used.append(sources[item].model_copy(update={"highlight_text": shown}) if shown else sources[item])
+    answer = plain_dashes(answer) if answer else answer
+    for claim in claims:
+        claim.text = plain_dashes(claim.text)
     response = CompareResponse(question=question, status=status if answer else "insufficient_evidence",
                                answer=answer or "The selected papers' passages do not establish an answer to this question.",
                                papers=papers_out, sources=used, claims=claims, model_calls=calls,

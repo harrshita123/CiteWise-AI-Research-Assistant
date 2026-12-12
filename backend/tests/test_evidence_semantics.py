@@ -680,3 +680,29 @@ class PlainDashTests(unittest.TestCase):
         self.assertEqual(plain_dashes("Scores rose by 5—10 points."), "Scores rose by 5–10 points.")
         self.assertEqual(plain_dashes("The authors wrote “a — b” here — notably."), "The authors wrote “a — b” here, notably.")
         self.assertEqual(clean_generated_sentence("Retrieval — when grounded — helped.")[0], "Retrieval, when grounded, helped.")
+
+
+class PlainArtifactTests(unittest.TestCase):
+    def test_model_written_fields_lose_em_dashes_but_author_text_and_quotes_are_kept(self):
+        from app.services.manuscript_engine import plain_artifact_data
+        data = {"text": "Gains were large — mainly for novices.", "points": ["Speed rose — quality held."],
+                "missing": ["Long-run effects — not studied."], "summary": "Short — clear.",
+                "claims": [{"text": "Agents improved — on average.", "passage": "Source text — verbatim."}],
+                "segments": [{"before": "Your own text — kept.", "after": "Rewritten — text."}],
+                "evidence": [{"text": "Passage — exact."}], "quote": "The authors wrote “a — b”."}
+        out = plain_artifact_data(data)
+        self.assertEqual(out["text"], "Gains were large, mainly for novices.")
+        self.assertEqual(out["points"], ["Speed rose, quality held."])
+        self.assertEqual(out["missing"], ["Long-run effects, not studied."])
+        self.assertEqual(out["claims"][0]["text"], "Agents improved, on average.")
+        self.assertEqual(out["claims"][0]["passage"], "Source text — verbatim.")
+        self.assertEqual(out["segments"][0], {"before": "Your own text — kept.", "after": "Rewritten, text."})
+        self.assertEqual(out["evidence"], data["evidence"])
+        self.assertEqual(out["quote"], data["quote"])
+        self.assertEqual(plain_artifact_data({"text": "He said “x — y” — then left."})["text"], "He said “x — y”, then left.")
+
+    def test_prompts_ask_for_no_em_dashes(self):
+        from app.services.orchestra_agents import POLICY, REFINE_POLICY
+        self.assertIn("Do not use em dashes", POLICY)
+        self.assertIn("Do not add em dashes", REFINE_POLICY)
+        self.assertNotIn("—", POLICY + REFINE_POLICY)

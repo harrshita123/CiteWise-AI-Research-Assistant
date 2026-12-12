@@ -1,7 +1,7 @@
 /**
  * Where each approved source stands before writing. The states are distinct and only move forward on recorded facts:
  * a full-text link is not retrieval, retrieval is not indexing, and a verified publication identity says the
- * document is the publication it claims to be — not that its findings are correct.
+ * document is the publication it claims to be, not that its findings are correct.
  */
 import type { Paper } from "../services/papersApi";
 import type { Project, Source } from "./model";

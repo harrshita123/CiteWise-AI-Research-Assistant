@@ -141,8 +141,8 @@ test("the scope follows the selection: nothing selected is the section, a select
   assert.equal(passage.kind, "passage");
   assert.equal(refine.autoScope(text, { start: 0, end: text.length }).kind, "section");
   assert.equal(refine.autoScope(text, { start: 3, end: 3 }).kind, "section");
-  assert.equal(refine.scopeLabel("Improving", "Abstract", refine.autoScope(text, null)), "Improving Abstract — 13 words");
-  assert.equal(refine.scopeLabel("Checking", "Abstract", word), "Checking selected sentence — 3 words");
+  assert.equal(refine.scopeLabel("Improving", "Abstract", refine.autoScope(text, null)), "Improving Abstract: 13 words");
+  assert.equal(refine.scopeLabel("Checking", "Abstract", word), "Checking selected sentence: 3 words");
 });
 
 test("a proposal belongs to one request: another style, range, section or text is a different request", () => {

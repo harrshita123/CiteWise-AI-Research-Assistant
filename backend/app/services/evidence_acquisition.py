@@ -36,7 +36,7 @@ class AcquiredEvidence:
     content: bytes      # raw PDF bytes, or JATS XML bytes
     provider: str       # arXiv | OpenAlex | Unpaywall | PMC
     locator_kind: str   # "page" | "section"
-    source_ref: str     # host or PMC id — provenance only, never a signed URL
+    source_ref: str     # host or PMC id, provenance only, never a signed URL
 
 
 def _log(component, message, operation, **fields):
@@ -167,7 +167,7 @@ def acquire_evidence(grant, limit, client=None, operation=None):
         if not pmcid:
             pmcid = _pmcid_via_esearch(grant["doi"], client, operation)
 
-    # 4. PMC structured full text (JATS) — reliable where open, with section locators.
+    # 4. PMC structured full text (JATS): reliable where open, with section locators.
     if pmcid and client is not None:
         attempted = True
         content = _fetch_jats(pmcid, client, limit, operation)

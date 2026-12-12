@@ -660,7 +660,7 @@ class OpenRouterAnswerProvider:
                 record["role"] = "structured_output_fallback" if route.structured_recovery else "fast_generation"
             structured = model in STRUCTURED_MODELS
             plain_pdf_answer = model == PDF_FALLBACK_MODEL and name == "citewise_answer"
-            system_prompt = system
+            system_prompt = system + "\nDo not use em dashes; use commas, colons or full stops instead."
             if route in (self.router.simple_generation, self.router.simple_external):
                 system_prompt += "\nAnswer the single question directly in one short paragraph or less."
             if plain_pdf_answer:

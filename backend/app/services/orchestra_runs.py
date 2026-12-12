@@ -28,6 +28,7 @@ from .literature_matrix import (ASSISTED_VERSION, DESIGN_COLUMN, EMPTY_VALUES, F
                                 assisted_cells, candidate_sentences, cell_summary, design_candidates, design_label, design_summary,
                                 extract_paper, guard as matrix_guard, locator as matrix_locator)
 from .manuscript_engine import (GENERATED, REMOVE_STATUSES, apply_verification, claim_passages, clean_generated_sentence,
+                                plain_artifact_data,
                                 clear_generated_section, map_author_claims, preserve_verified, snapshot_section, unmapped_sentences,
                                 complete_sentence, frame_summary, mark_section_insufficient, LIMITATION_CUE,
                                 deterministic_text, pending_claims, persist, verification_summary,
@@ -726,7 +727,7 @@ async def execute_step(app, job):
                     project, step["section"], job["_id"], "Comparable evidence from at least two indexed sources"))
                 data = {"kind": "draft", "section": step.get("section"), "text": "", "claims": [], "written": written,
                         "skipped": "single_source_comparison", "retry": bool(step.get("retry"))}
-                artifact = {"role": role, "section": step.get("section"), "data": data, "usage": {}}
+                artifact = {"role": role, "section": step.get("section"), "data": plain_artifact_data(data), "usage": {}}
                 await store.finish_step(job, artifact, final_status="completed")
                 return
             needs_evidence = role in {"literature", "section", "refine", "verify", "assist"} or (
@@ -852,7 +853,7 @@ async def execute_step(app, job):
                   duration_ms=round((monotonic() - began) * 1000, 2))
         if role == "final_verify" and step.get("originality_attempt"):
             event("EVIDENCE_RECHECK_COMPLETED", project_id=job["project"], run_id=operation, attempt=step["originality_attempt"])
-        artifact = {"role": role, "section": step.get("section"), "data": data, "usage": artifact_usage}
+        artifact = {"role": role, "section": step.get("section"), "data": plain_artifact_data(data), "usage": artifact_usage}
         if await store.finish_step(job, artifact, final_status="completed" if progressive else "awaiting_review", extend=extension):
             event("orchestra_artifact_save", component="ARTIFACT SAVE", operation_id=operation, project_id=job["project"],
                   agent=role, outcome="complete", duration_ms=round((monotonic() - began) * 1000, 2))

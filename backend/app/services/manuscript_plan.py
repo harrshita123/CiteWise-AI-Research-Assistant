@@ -247,7 +247,7 @@ def person_names(values, limit=20):
 
 
 def reference_entry(identity, source=None):
-    """Author (Year). Title. Venue. Link — from validated metadata only, describing the version actually read.
+    """Author (Year). Title. Venue. Link, from validated metadata only, describing the version actually read.
 
     Registry fields from the approved source fill gaps only when they describe the same version: never for a
     verified preprint (the discovery record may be the later journal version) and never across differing DOIs.

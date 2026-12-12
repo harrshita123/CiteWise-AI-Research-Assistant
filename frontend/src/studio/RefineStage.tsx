@@ -513,7 +513,7 @@ export default function RefineStage({ project, update, accountReady, syncProject
       <div className="rf-head-row">
         <label className="rf-field"><span>Section</span>
           <select className="rf-section" value={section.id} onChange={event => changeSection(event.target.value)}>
-            {sections.map(row => <option key={row.id} value={row.id}>{row.title || "Untitled section"}{statusOf(row.id) ? ` — ${statusOf(row.id)}` : ""}</option>)}
+            {sections.map(row => <option key={row.id} value={row.id}>{row.title || "Untitled section"}{statusOf(row.id) ? ` · ${statusOf(row.id)}` : ""}</option>)}
           </select></label>
         <span className={`rf-saved${dirty ? " unsaved" : ""}`} role="status">{dirty ? "Unsaved edits" : "Saved"}</span>
         <button type="button" className="rf-protect" aria-pressed={panel === "protected"} onClick={() => setPanel(panel === "protected" ? null : "protected")}>

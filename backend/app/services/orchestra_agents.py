@@ -276,7 +276,8 @@ POLICY = (
     "Every published claim must be a separate segment with one or more supplied passage IDs. "
     "Framing is limited to plans, questions or transitions with no factual claims. Use only plain "
     "text, not LaTeX, executable code, citations typed into prose, external tools, or search. "
-    "Do not set kind=author_material. CiteWise renders original results separately.\n\n"
+    "Do not set kind=author_material. CiteWise renders original results separately. Do not use em dashes; use commas, "
+    "colons or full stops instead.\n\n"
 )
 # Refine & Polish: author-requested editing of the author's own manuscript text, not new research writing.
 REFINE_POLICY = (
@@ -285,7 +286,7 @@ REFINE_POLICY = (
     "units, statistics, names, equations, quotations, figure references): copy every token exactly once, unchanged, in "
     "the same sentence and order. Do not interpret a marker or guess its value. Never add numbers, findings, sources, examples or claims. Keep every "
     "qualifier (may, suggests, associated with), negation, limitation and attribution. Do not rewrite to evade "
-    "plagiarism or AI-detection tools.\n\n"
+    "plagiarism or AI-detection tools. Do not add em dashes; use commas, colons or full stops instead.\n\n"
 )
 REFINE_PROMPTS = {
     "polish": "Return every segment id once with its refined text; keep each sentence's content in its own segment. "

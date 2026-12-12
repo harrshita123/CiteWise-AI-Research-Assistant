@@ -180,6 +180,28 @@ def plain_dashes(text):
     return re.sub(r"^\s*,\s*", "", out)
 
 
+# Model-written fields of a stored step result. Source passages, quotes and the author's own text ("before") are kept.
+_GENERATED_TEXT = ("text", "refined", "summary", "after")
+_GENERATED_LISTS = ("points", "missing")
+
+
+def plain_artifact_data(data):
+    """Apply plain_dashes to the model-written text of a step result, recursively through claims and segments."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for key in _GENERATED_TEXT:
+        if isinstance(out.get(key), str):
+            out[key] = plain_dashes(out[key])
+    for key in _GENERATED_LISTS:
+        if isinstance(out.get(key), list):
+            out[key] = [plain_dashes(item) if isinstance(item, str) else item for item in out[key]]
+    for key in ("claims", "segments"):
+        if isinstance(out.get(key), list):
+            out[key] = [plain_artifact_data(item) for item in out[key]]
+    return out
+
+
 def clean_generated_sentence(text):
     """Remove copied citation markers and writing-process phrases. Returns (text, problem) where problem names a
     rejected sentence: one in a source's own voice, or one that still talks about the prompt (a placeholder such

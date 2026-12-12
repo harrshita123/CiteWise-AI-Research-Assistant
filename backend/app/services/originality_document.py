@@ -125,7 +125,7 @@ def originality_document(report: dict, project: dict, history: list[dict] | None
             f"{'cited' if match.get('attributed') else 'not cited'} in the manuscript",
             f"- Source: {_cell('Earlier in this manuscript: ' + source.get('title', '') if source.get('kind') == 'section' else source.get('title') or 'Source')}"
             + (f" ({', '.join(where)})" if where else "") + (f" · {reference}" if reference else ""),
-            f"- Status: {status}" + (f" — {_cell(match.get('review_reason'))}" if match.get("review_reason") else ""),
+            f"- Status: {status}" + (f": {_cell(match.get('review_reason'))}" if match.get("review_reason") else ""),
             "", f"> Manuscript: {_quote(match.get('text', ''))}", ">",
             f"> Source: {_quote((source.get('excerpt') or {}).get('matched') or '')}", "",
         ]
@@ -158,14 +158,14 @@ def originality_document(report: dict, project: dict, history: list[dict] | None
 
     lines += ["## Sources compared", ""]
     for row in coverage.get("available") or []:
-        lines.append(f"- {_cell(row.get('title'))} — full text ({_cell(row.get('basis'))})" + (f" · doi:{row['doi']}" if row.get("doi") else ""))
+        lines.append(f"- {_cell(row.get('title'))}: full text ({_cell(row.get('basis'))})" + (f" · doi:{row['doi']}" if row.get("doi") else ""))
     for row in coverage.get("abstract_only") or []:
-        lines.append(f"- {_cell(row.get('title'))} — abstract only")
+        lines.append(f"- {_cell(row.get('title'))}: abstract only")
     for row in coverage.get("unavailable") or []:
-        lines.append(f"- {_cell(row.get('title'))} — not compared: {_cell(row.get('reason'))}")
+        lines.append(f"- {_cell(row.get('title'))}: not compared: {_cell(row.get('reason'))}")
     external = coverage.get("external") or {}
     for row in external.get("compared_sources") or []:
-        lines.append(f"- {_cell(row.get('title'))} — additional open-access publication, full text")
+        lines.append(f"- {_cell(row.get('title'))}: additional open-access publication, full text")
     if coverage.get("scope"):
         lines += ["", coverage["scope"]]
     if history:

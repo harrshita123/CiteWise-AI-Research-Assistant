@@ -1,7 +1,7 @@
 """Extract evidence from JATS XML full text (e.g. PMC via NCBI efetch).
 
 Produces the same TextChunk shape as the PDF path so downstream indexing,
-retrieval, and citation are unchanged — but the locator is a section path
+retrieval, and citation are unchanged, but the locator is a section path
 (carried in `section`) with page_number=0, since XML has no fixed pages.
 """
 from hashlib import sha256
@@ -74,7 +74,7 @@ def matches_jats(xml: bytes | str, grant: dict) -> bool:
     # legitimate title variants, e.g. preprint vs published); a mismatch rejects it.
     if expected_doi and actual_doi:
         return expected_doi == actual_doi
-    # No DOI to compare — require the document's own title to agree.
+    # No DOI to compare: require the document's own title to agree.
     actual_title = normalized_title(extracted.get("title") or "")
     expected_title = normalized_title(grant.get("title") or "")
     return bool(actual_title and expected_title and actual_title == expected_title)

@@ -364,7 +364,7 @@ export function autoScope(body: string, selection: { start: number; end: number 
 }
 export function scopeLabel(verb: string, sectionTitle: string, scope: AutoScope) {
   const where = scope.kind === "section" ? sectionTitle || "this section" : `selected ${scope.kind}`;
-  return `${verb} ${where} — ${scope.words} word${scope.words === 1 ? "" : "s"}`;
+  return `${verb} ${where}: ${scope.words} word${scope.words === 1 ? "" : "s"}`;
 }
 /** A proposal belongs to one request: section, exact range and text, tool and style. Anything else is a different request. */
 export function requestKey(sectionId: string, body: string, scope: AutoScope, tool: string, mode: string) {
