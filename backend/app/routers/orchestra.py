@@ -37,6 +37,8 @@ from ..services.orchestra_runs import (CALL_TOKEN_RESERVATION, REUSABLE_TASKS, h
 from ..services.studio_writing import WritingProviderError
 from ..telemetry import event, request_id
 
+MAX_REUSE_ATTEMPTS = 20
+
 router = APIRouter(prefix="/api/v1/studio/projects", tags=["paper-orchestra"])
 Venue = Literal["article", "cvpr2025", "iclr2025"]
 ExportVenue = Literal["article", "cvpr2025", "iclr2025", "ieee_conference", "springer_lncs"]
@@ -283,16 +285,23 @@ async def start_run(project_id: UUID, body: StartRun, request: Request, user: Us
     except WritingProviderError as exc:
         raise HTTPException(422, exc.category) from None
     if body.task in REUSABLE_TASKS:
-        existing = await app.orchestra_runs.find(user.id, project, job["_id"])
-        if existing and (existing.get("status") in {"failed", "cancelled"} or existing.get("decision") == "rejected"):
-            # A failed or rejected attempt is kept for the audit trail; asking again starts a fresh attempt.
-            job["_id"] = stable_hash([job["_id"], job["created"]])
-        elif existing:
-            # The same request on unchanged content: return its saved (or still running) result. No model call is
-            # made, so this also works while the model is unavailable.
+        # The same request on unchanged content returns its saved (or still running) result, with no model call, so it
+        # also works while the model is unavailable. A failed or rejected attempt is kept for the audit trail and the
+        # request moves on to the next numbered attempt, which a later identical request then finds and reuses.
+        base = job["_id"]
+        for attempt in range(MAX_REUSE_ATTEMPTS):
+            candidate = base if attempt == 0 else stable_hash([base, "attempt", attempt])
+            existing = await app.orchestra_runs.find(user.id, project, candidate)
+            if existing is None:
+                job["_id"] = candidate
+                break
+            if existing.get("status") in {"failed", "cancelled"} or existing.get("decision") == "rejected":
+                continue
             event("orchestra_job_reused", component="JOB REUSE", project_id=project, run_id=existing["_id"],
                   task=body.task, status=existing.get("status"))
             return public(existing, True)
+        else:
+            job["_id"] = stable_hash([base, job["created"]])
     if (job["requires_model"] and getattr(getattr(app, "ollama_admission", None), "admin_only", False) is True
             and user.role != "admin"):
         raise HTTPException(403, "Model-assisted writing is limited to pilot administrators.")

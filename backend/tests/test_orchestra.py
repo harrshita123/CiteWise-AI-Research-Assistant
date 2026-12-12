@@ -481,44 +481,49 @@ class AssistantReuseTests(unittest.TestCase):
                                     manuscript.model_copy(update={"version": 4}), {})["_id"])
 
     def test_saved_result_is_returned_without_a_new_job_and_a_failed_one_is_retried(self):
+        from app.services.orchestra_runs import stable_hash
         record = {"version": 3, "project": self.project()}
         app = FastAPI()
         app.include_router(router)
         target = uuid4()
-        async def find(owner, key):
+        async def find_project(owner, key):
             return record if key == str(target) else None
-        saved = {}
-        app.state.studio_repository = SimpleNamespace(find=find)
+        runs = {}
+        async def find_run(owner, project, run):
+            return runs.get(run)
+        async def create(job):
+            runs[job["_id"]] = {**job, "status": "completed"}
+            return job
+        app.state.studio_repository = SimpleNamespace(find=find_project)
         app.state.paper_repository = SimpleNamespace(find=AsyncMock(return_value=PAPER))
-        app.state.orchestra_runs = SimpleNamespace(create=AsyncMock(side_effect=lambda job: saved.setdefault("job", job)),
-                                                   find=AsyncMock(return_value=None))
+        app.state.orchestra_runs = SimpleNamespace(create=AsyncMock(side_effect=create), find=AsyncMock(side_effect=find_run))
         app.state.orchestra_transport = SimpleNamespace(name="Ollama", model="qwen3:4b-instruct", budget_version="v",
                                                         request_capacity=1000)
         app.dependency_overrides[get_current_user] = lambda: UserResponse(id="owner", email="owner@example.org", role="user")
         url = f"/api/v1/studio/projects/{target}/orchestra/runs"
         request = {"version": 3, "task": "assist", "section_id": "abstract", "instructions": "Compare the studies."}
         with TestClient(app) as client:
-            created = client.post(url, json=request)
-            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "completed"}
+            created = client.post(url, json=request).json()["id"]
             record["version"] = 4  # an autosave in between
             reused = client.post(url, json={**request, "version": 4})
-            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "failed"}
-            retried = client.post(url, json={**request, "version": 4})
-            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "awaiting_review", "decision": "rejected"}
-            after_reject = client.post(url, json={**request, "version": 4})
-            app.state.orchestra_runs.find.return_value = {**saved["job"], "status": "completed"}
-            app.state.orchestra_transport = None  # the model is unavailable: the saved result is still returned
+            runs[created]["decision"] = "rejected"
+            after_reject = client.post(url, json={**request, "version": 4}).json()["id"]
+            again = client.post(url, json={**request, "version": 4}).json()["id"]
+            runs[after_reject]["status"] = "failed"
+            after_failure = client.post(url, json={**request, "version": 4}).json()["id"]
+            # New model jobs would now be refused (pilot-admin admission); the saved result is still returned.
+            app.state.ollama_admission = SimpleNamespace(admin_only=True)
             offline = client.post(url, json={**request, "version": 4})
-        self.assertEqual(created.status_code, 202)
-        self.assertEqual(reused.status_code, 202)
-        self.assertEqual(reused.json()["id"], created.json()["id"])
+            refused = client.post(url, json={**request, "version": 4, "instructions": "A new question."})
+        self.assertEqual(reused.json()["id"], created)
         self.assertEqual(reused.json()["status"], "completed")
-        self.assertEqual(retried.status_code, 202)
-        self.assertEqual(after_reject.status_code, 202)
+        self.assertEqual(after_reject, stable_hash([created, "attempt", 1]))
+        self.assertEqual(again, after_reject)
+        self.assertEqual(after_failure, stable_hash([created, "attempt", 2]))
         self.assertEqual(offline.status_code, 202)
-        self.assertEqual(offline.json()["id"], created.json()["id"])
+        self.assertEqual(offline.json()["id"], after_failure)
+        self.assertEqual(refused.status_code, 403)
         self.assertEqual(app.state.orchestra_runs.create.await_count, 3)
-        self.assertNotEqual(app.state.orchestra_runs.create.await_args.args[0]["_id"], created.json()["id"])
 
 
 class RepeatedImproveTests(unittest.TestCase):
