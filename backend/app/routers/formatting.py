@@ -107,7 +107,11 @@ async def latest(project_id: UUID, request: Request, template: Template | None =
     app, project_id = state(request), str(project_id)
     record = await project_record(app, user.id, project_id)
     artifact = await app.formatting_artifacts.latest(user.id, project_id, template)
-    return {"artifact": public_artifact(artifact, record["project"], record["version"]),
+    project = record["project"]
+    references = [{"id": row["id"], "paperId": row.get("paperId")} for row in project.get("candidates", [])
+                  if row["id"] in project.get("approved", [])][:100]
+    metadata = await owned_papers(app.paper_repository, user.id, references)
+    return {"artifact": public_artifact(artifact, project, record["version"], metadata),
             "revision": manuscript_revision(record["project"], record["version"])}
 
 

@@ -51,6 +51,16 @@ def validation_summary(issues: list[dict], compiled: bool, sandbox: bool, final:
     return {"status": status, "label": label, "blocking": len(blocking), "advisory": len(issues) - len(blocking), "issues": issues}
 
 
+def references_digest(paper_meta: dict) -> str:
+    """The cited papers' publication details. A preview made before an edition was chosen or a record was verified is
+    not reused, because its references and draft notice would be out of date."""
+    rows = sorted([paper_id, identity.get("status"), identity.get("title"), identity.get("doi"), identity.get("year"),
+                   identity.get("venue"), identity.get("arxiv_id"), identity.get("authors"), identity.get("selected_edition")]
+                  for paper_id, identity in ((key, (paper or {}).get("publication_identity") or {})
+                                             for key, paper in (paper_meta or {}).items()))
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
+
+
 async def format_manuscript(state, settings, owner, project_id, record, paper_meta, template, *, citation_style="numeric",
                             allow_unverified=False, disclosure="", figures=(), final=False) -> dict:
     """Render and validate; an identical request (same revision, template and options) reuses the stored artifact."""
@@ -65,7 +75,9 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
                "scientific": scientific}
     service_socket = getattr(settings, "orchestra_latex_socket", "")
     sandbox = compiler_available(settings.orchestra_latex_image, service_socket)
-    cache_identity = [RENDERER_VERSION, template, profile["version"], revision["fingerprint"], options, settings.orchestra_latex_image]
+    references = references_digest(paper_meta)
+    cache_identity = [RENDERER_VERSION, template, profile["version"], revision["fingerprint"], options, settings.orchestra_latex_image,
+                      references]
     if service_socket:
         cache_identity.extend(("socket", sandbox))
     key = hashlib.sha256(json.dumps(cache_identity, sort_keys=True).encode()).hexdigest()
@@ -123,7 +135,8 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     artifact = await repository.create({
         "owner": owner, "project": project_id, "cache_key": key if not retryable else None,
         "template": template, "template_version": profile["version"],
-        "renderer_version": RENDERER_VERSION, "revision": revision, "options": {k: v for k, v in options.items() if k != "figures"},
+        "renderer_version": RENDERER_VERSION, "revision": revision, "references_digest": references,
+        "options": {k: v for k, v in options.items() if k != "figures"},
         "figure_count": len(figures), "publication": {"authors": doc["authors"], "keywords": doc["keywords"],
                                                        "running_title": doc.get("running_title", "")},
         "validation": validation, "measurements": measurements, "has_pdf": bool(pdf), "model_calls": 0,
@@ -133,11 +146,14 @@ async def format_manuscript(state, settings, owner, project_id, record, paper_me
     return artifact
 
 
-def public_artifact(artifact: dict | None, project: dict | None = None, version: int | None = None) -> dict | None:
+def public_artifact(artifact: dict | None, project: dict | None = None, version: int | None = None,
+                    paper_meta: dict | None = None) -> dict | None:
     if not artifact:
         return None
-    body = {key: value for key, value in artifact.items() if key not in {"owner", "cache_key", "_id", "pdf"}}
+    body = {key: value for key, value in artifact.items() if key not in {"owner", "cache_key", "_id", "pdf", "references_digest"}}
     body["id"] = artifact["_id"]
     if project is not None:
         body["outdated"] = manuscript_revision(project, version)["fingerprint"] != (artifact.get("revision") or {}).get("fingerprint")
+        if paper_meta is not None and artifact.get("references_digest") != references_digest(paper_meta):
+            body["outdated"] = True
     return body

@@ -233,6 +233,28 @@ class ServiceTests(unittest.TestCase):
         self.assertNotEqual(first["validation"]["label"], "Template validation completed")
 
 
+class ReferenceChangeTests(unittest.TestCase):
+    def test_a_changed_publication_record_is_not_served_from_an_old_preview(self):
+        from copy import deepcopy
+        from app.services.formatting_service import public_artifact
+        state = SimpleNamespace(formatting_artifacts=Artifacts(), orchestra_transport=Mock())
+        settings = SimpleNamespace(orchestra_latex_image="", orchestra_latex_workdir="")
+        record = {"version": 4, "project": PROJECT}
+        chosen = deepcopy(META)
+        for paper in chosen.values():
+            paper["publication_identity"] = {**paper["publication_identity"], "selected_edition": "doi:10.2139/ssrn.1"}
+
+        async def scenario():
+            before = await format_manuscript(state, settings, "owner", "p", record, META, "ieee_conference")
+            after = await format_manuscript(state, settings, "owner", "p", record, chosen, "ieee_conference")
+            return before, after
+        before, after = asyncio.run(scenario())
+        self.assertNotEqual(before["_id"], after["_id"])
+        self.assertTrue(public_artifact(before, PROJECT, 4, chosen)["outdated"])
+        self.assertFalse(public_artifact(after, PROJECT, 4, chosen)["outdated"])
+        self.assertNotIn("references_digest", public_artifact(after, PROJECT, 4, chosen))
+
+
 class EndpointTests(unittest.TestCase):
     def setUp(self):
         from app.routers.formatting import router
